@@ -55,9 +55,10 @@ Linux captures show Mazda Raceway Laguna Seca at 1,980, the displacement
 selector at 2,160, the Honda FTR '05 at 2,520, Tricolore at 2,700 and
 the rider equipment menu at 2,880. The riding options appear at 3,060,
 the loading screen at 3,420 and the Laguna Seca Single Race screen with
-Start selected at 3,600. Linux reached the requested limit in 17,694,793,180
-guest cycles with no missing EE dispatches. All 20 captured frames were
-verified. The race itself has not started yet.
+Start selected at 3,600. Windows and Linux reached the requested limit in
+17,694,793,180 guest cycles each with no missing EE dispatches. All 20 PPMs
+matched byte for byte between hosts, bringing the total to 45 matching
+samples across three runs. The race itself has not started yet.
 
 ## Acceptance still open
 
