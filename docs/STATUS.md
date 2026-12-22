@@ -41,6 +41,20 @@ an early dispatch halt despite a zero process exit, recorded misses, incomplete
 or flat captures and a one-pixel reference mismatch. The Linux host tools also
 built using the two pinned source checkouts without the original sibling snapshot.
 
+### Arcade route (no memory card)
+
+For the longer route, keep the five `--press` arguments from the README,
+change the frame budget to `--frames 3600 --every 180`, drop the short
+reference and append:
+
+```text
+--press 1800:cross:12 --press 2040:cross:12 --press 2280:cross:12 --press 2520:cross:12 --press 2760:cross:12 --press 3000:cross:12 --press 3240:cross:12
+```
+
+Linux captures show Mazda Raceway Laguna Seca at 1,980, the displacement
+selector at 2,160, the Honda FTR '05 at 2,520, Tricolore at 2,700 and
+the rider equipment menu at 2,880. These are menu and 3D preview checks.
+
 ## Acceptance still open
 
 1. Verify Options navigation, a complete Arcade race and a saved result after a
