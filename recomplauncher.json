@@ -1,0 +1,20 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Tourist Trophy Recomp",
+  "repo": "PipeKnight/tourist-trophy",
+  "inputs": [{
+    "id": "game",
+    "label": "Tourist Trophy USA PS2 DVD",
+    "formats": [{"type": "file", "extensions": ["iso"]}],
+    "check": {"iso9660": "TT.VOL", "ids": ["SCUS-97502"]}
+  }],
+  "prepare": {
+    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
+    "args": ["--prepare", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
+  },
+  "start": {
+    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
+    "args": ["--direct", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
+  }
+}

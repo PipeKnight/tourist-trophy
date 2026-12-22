@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+case "$(uname -s)" in
+    Darwin)
+        root="$dir/../Resources"
+        export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+        TT_DATA="${TT_DATA:-$HOME/Library/Application Support/TouristTrophyRecomp}"
+        if [ "$#" = 0 ]; then
+            disc=$(osascript -e 'POSIX path of (choose file with prompt "Select your Tourist Trophy USA disc image")')
+            set -- --disc "$disc"
+        fi
+        ;;
+    *)
+        root="$dir/support"
+        TT_DATA="${TT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/TouristTrophyRecomp}"
+        if [ "$#" = 0 ] && command -v zenity >/dev/null; then
+            disc=$(zenity --file-selection --title="Select your Tourist Trophy USA disc image" --file-filter='*.ISO *.iso')
+            set -- --disc "$disc"
+        fi
+        ;;
+esac
+export TT_DATA
+if [ "${1:-}" = --version ]; then
+    echo "Tourist Trophy Recomp $(cat "$root/VERSION")"
+    exit 0
+fi
+if [ "${1:-}" = --inspect-disc ] && [ "${2:-}" = --disc ]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    "$root/tt-disc" "$3" "$tmp"
+    exit 0
+fi
+exec python3 -I -B "$root/tools/desktop.py" --gt4 "$root/gt4" --disc-tool "$root/tt-disc" "$@"

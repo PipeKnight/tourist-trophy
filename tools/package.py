@@ -1,0 +1,161 @@
+"""Build developer installers from a strict list of non-game inputs."""
+import argparse
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+import backend
+from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
+from translate import fingerprint
+
+
+VERSION = "0.1.0-dev"
+NAME = "TouristTrophy"
+PROFILE = ROOT / "recomplauncher.json"
+LAUNCH = ROOT / "packaging"
+
+
+def support(dest, work, gt4, tool):
+    dest.mkdir(parents=True)
+    if not gt4:
+        gt4 = dependency(work / "gt4", "AlexWooz/gt4-staticrecomp", GT4)
+    if not tool:
+        tool = build_disc_tool(gt4, work)
+    shutil.copy2(tool, dest / ("tt-disc" + EXE))
+    archive = backend.fetch(work / "downloads", backend.ARCHIVE, backend.ORIGIN, backend.SHA256)
+    shutil.copyfile(archive, dest / backend.ARCHIVE)
+    if os.name == "nt":
+        with zipfile.ZipFile(archive) as source:
+            data = source.read(backend.ARCHIVE[:-4] + "/scripts/portable.ps1")
+            (dest / "portable.ps1").write_bytes(data)
+    for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE", backend.PATCH / "order.txt",
+                 *backend.patches(), *(ROOT / "tools" / (name + ".py") for name in
+                                       ("desktop", "backend", "build", "routes", "probe", "translate"))]:
+        target = dest / path.relative_to(ROOT)
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(path, target)
+    (dest / "gt4/scripts").mkdir(parents=True)
+    for name in ("LICENSE", "scripts/spec2_entry_seeds.py", "scripts/ee_entry_ledger.py", "scripts/ee_symbols.py"):
+        shutil.copyfile(gt4 / name, dest / "gt4" / name)
+    (dest / "VERSION").write_text(VERSION + "\n")
+
+
+def smoke(program, temp):
+    version = subprocess.check_output([program, "--version"], text=True).strip()
+    if version != "Tourist Trophy Recomp " + VERSION:
+        raise RuntimeError(f"Unexpected version: {version}")
+    wrong = temp / "not a DVD [test].iso"
+    wrong.write_bytes(b"invalid")
+    check = subprocess.run([program, "--inspect-disc", "--disc", wrong], capture_output=True)
+    if not check.returncode or b"Error:" not in check.stderr:
+        raise RuntimeError(f"Expected a disc inspection error, got {check}")
+    print(f"{version}: {program.name} started and rejected the invalid disc")
+
+
+def windows(stage, app, output):
+    payload = shutil.make_archive(str(stage / "support"), "zip", app / "support")
+    csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    binary = output / f"{NAME}-Windows-x64.exe"
+    run(csc, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/r:System.Windows.Forms.dll",
+        "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
+        f"/resource:{payload},Support", f"/out:{binary}", LAUNCH / "Launcher.cs")
+    bundle = output / f"{NAME}-Easy-Setup-Windows-x64.zip"
+    with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(binary, binary.name)
+        z.write(PROFILE, PROFILE.name)
+    with zipfile.ZipFile(bundle) as z:
+        z.extractall(stage / "extracted")
+    extracted = stage / "extracted" / binary.name
+    if fingerprint(extracted) != fingerprint(binary):
+        raise RuntimeError("The ZIP contains a different executable")
+    smoke(extracted, stage)
+    return [binary, bundle]
+
+
+def linux(stage, app, output, cache):
+    shutil.copyfile(LAUNCH / "AppRun", app / "AppRun")
+    (app / "AppRun").chmod(0o755)
+    (app / "tt.desktop").write_text("[Desktop Entry]\nType=Application\nName=Tourist Trophy Recomp\n"
+                                    "Exec=AppRun\nIcon=tt\nCategories=Game;SportsGame;\nTerminal=true\n")
+    (app / "tt.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">'
+                               '<rect width="128" height="128" rx="26" fill="#192337"/>'
+                               '<path d="M22 39H110 M48 39L32 92 M90 39L74 92" fill="none" '
+                               'stroke="#e9b847" stroke-width="15"/></svg>')
+    (app / ".DirIcon").symlink_to("tt.svg")
+    prefix = "https://github.com/AppImage/"
+    tool = backend.fetch(cache, "appimagetool", prefix + "appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage",
+                         "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03")
+    runtime = backend.fetch(cache, "runtime-x86_64", prefix + "type2-runtime/releases/download/continuous/runtime-x86_64",
+                            "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46")
+    tool.chmod(0o755)
+    image = output / f"{NAME}-Linux-x64.AppImage"
+    bundle = output / f"{NAME}-Linux-x64.tar.gz"
+    os.environ.update(ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")
+    run(tool, "--runtime-file", runtime, app, image)
+    with tarfile.open(bundle, "w:gz") as archive:
+        archive.add(app, arcname=NAME)
+    run("tar", "-xzf", bundle, "-C", stage)
+    smoke(stage / NAME / "AppRun", stage)
+    smoke(image, stage)
+    return [image, bundle]
+
+
+def macos(stage, app, output):
+    contents = stage / "distribution" / f"{NAME}.app/Contents"
+    folder = contents / "MacOS"
+    folder.mkdir(parents=True)
+    (app / "support").rename(contents / "Resources")
+    shutil.copyfile(LAUNCH / "AppRun", folder / NAME)
+    (folder / NAME).chmod(0o755)
+    (contents / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleName": "Tourist Trophy Recomp", "CFBundleExecutable": NAME,
+        "CFBundleIdentifier": "io.github.pipeknight.tourist-trophy", "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": VERSION.split("-")[0], "CFBundleVersion": "1",
+        "LSMinimumSystemVersion": "15.0",
+    }))
+    image = output / f"{NAME}-macOS-arm64.dmg"
+    run("codesign", "--force", "--sign", "-", contents.parent)
+    run("codesign", "--verify", "--strict", contents.parent)
+    run("hdiutil", "create", "-quiet", "-ov", "-volname", NAME, "-srcfolder", stage / "distribution",
+        "-format", "UDZO", image)
+    mount = stage / "mount"
+    run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+    try:
+        smoke(mount / f"{NAME}.app/Contents/MacOS" / NAME, stage)
+    finally:
+        run("hdiutil", "detach", "-quiet", mount)
+    return [image]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work", type=Path, default=ROOT / "local")
+    parser.add_argument("--gt4", type=Path)
+    parser.add_argument("--disc-tool", type=Path)
+    args = parser.parse_args()
+    work = args.work.resolve()
+    output = work / "packages"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work, prefix="install test [QA] ") as tmp:
+        stage = Path(tmp)
+        app = stage / "AppDir"
+        support(app / "support", work, args.gt4, args.disc_tool)
+        if sys.platform == "win32":
+            files = windows(stage, app, output)
+        elif sys.platform == "linux":
+            files = linux(stage, app, output, work / "downloads")
+        else:
+            files = macos(stage, app, output)
+    sums = "".join(f"{fingerprint(f)}  {f.name}\n" for f in files)
+    (output / "SHA256SUMS").write_text(sums, newline="\n")
+    print(sums)
+
+
+if __name__ == "__main__":
+    main()

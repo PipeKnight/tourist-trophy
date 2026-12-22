@@ -1,0 +1,25 @@
+--- a/runtime/src/vu_live.cpp
++++ b/runtime/src/vu_live.cpp
+@@ -344,10 +344,18 @@
+ bool drain() {
+     if (!g) return false;
+     std::unique_lock lock(g->mutex);
+-    const bool ready = g->idle.wait_for(lock, std::chrono::seconds(90), [] {
+-        return !g->worker || (!g->building && g->pending.empty());
+-    });
+-    return ready && g->worker && !g->build_failed;
++    // A cold race can enqueue several expensive batches. Bound each wait
++    // separately so finishing a batch renews the stall deadline.
++    while (g->worker && (g->building || !g->pending.empty())) {
++        const auto remaining = g->pending.size();
++        if (!g->idle.wait_for(lock, std::chrono::minutes(10), [remaining] {
++                return !g->worker || (!g->building && g->pending.empty()) || g->pending.size() < remaining;
++            })) {
++            say("timed out waiting for the vector compiler, %zu programs pending", remaining);
++            return false;
++        }
++    }
++    return g->worker && !g->build_failed;
+ }
+ 
+ void note_call(std::uint64_t key) {

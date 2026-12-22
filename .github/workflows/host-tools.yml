@@ -1,8 +1,10 @@
-name: Host tools
+name: Desktop packages
 on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 jobs:
   native:
@@ -31,3 +33,26 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then test "$(uname -m)" = arm64; fi
           CXX=clang++ python tools/build.py --tools-only
+      - name: Package clean host tools and test entry points
+        shell: bash
+        run: |
+          tool=local/tt-disc
+          if [ "$RUNNER_OS" = Windows ]; then tool="$tool.exe"; fi
+          python tools/package.py --disc-tool "$tool"
+          cd local/packages
+          if [ "$RUNNER_OS" = macOS ]; then
+            shasum -a 256 -c SHA256SUMS
+          else
+            sha256sum --check SHA256SUMS
+          fi
+      - name: Attest public main builds
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: local/packages/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TouristTrophy-${{ runner.os }}-${{ runner.arch }}
+          path: local/packages/*
+          if-no-files-found: error
+          compression-level: 0

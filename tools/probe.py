@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 
-def verify(folder, frames, reference=None):
+def verify(folder, frames, reference=None, *, captures=True):
     log = (folder / "boot.log").read_bytes()
     # The donor returns zero even when dispatch stopped on a missing entry.
     stop = re.search(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: ([^\r\n]+)", log)
@@ -16,6 +16,9 @@ def verify(folder, frames, reference=None):
         raise RuntimeError(f"Unexpected halt; inspect {folder / 'boot.log'}")
     if (folder / "misses.txt").exists() or b"cannot open disc image" in log:
         raise RuntimeError("Missing EE code or unreadable image")
+    if not captures:
+        print(f"{frames} frames, {int(stop[2])} cycles, no dispatch misses")
+        return
     hashes = []
     visible = False
     for path in sorted(folder.glob("frame_*.ppm")):

@@ -38,6 +38,7 @@ def main():
     parser.add_argument("gt4", type=Path)
     parser.add_argument("translator", type=Path)
     parser.add_argument("work", type=Path)
+    parser.add_argument("--desktop", action="store_true", help="use ps2-native-recomp coverage")
     args = parser.parse_args()
     sys.path.insert(0, str(args.gt4.resolve() / "scripts"))
     import spec2_entry_seeds as seeds
@@ -68,7 +69,10 @@ def main():
         if missing := required - registered:
             raise RuntimeError(f"Missing TT entry at {min(missing):#010x}")
         units = list(staged.glob("unit_*.cpp"))
-        if len(units) != 287 or len(addresses) != 992 or len(registered) != 129566:
+        # Native analysis already finds 901 of the older scanner's 992 targets.
+        # Both sets of seeds produced the same 132,084 native dispatch labels.
+        expected = (287, 91, 132084) if args.desktop else (287, 992, 129566)
+        if (len(units), len(addresses), len(registered)) != expected:
             raise RuntimeError("Unexpected translation coverage for the SCUS-97502 baseline")
         if not all((staged / name).is_file() for name in ("table.cpp", "units.hpp")):
             raise RuntimeError("Incomplete dispatch table")
