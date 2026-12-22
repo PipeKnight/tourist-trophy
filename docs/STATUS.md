@@ -27,7 +27,7 @@ copy prevented cache reuse.
 **Execution.** Software GS, ahead-of-time EE, interpreted VU microcode and
 IOP runtime with native service replacements. No card mounted. These checks
 use the original TT preparation and entry recovery, not the old Windows-only
-renderer build or its optional gameplay hooks. The two frame lists under
+renderer build or its optional gameplay hooks. The three frame lists under
 `tests/` record complete PPM hashes, not game assets or a console reference.
 
 | Host | Evidence |
@@ -44,8 +44,8 @@ built using the two pinned source checkouts without the original sibling snapsho
 ### Arcade route (no memory card)
 
 For the longer route, keep the five `--press` arguments from the README,
-change the frame budget to `--frames 3600 --every 180`, drop the short
-reference and append:
+change the frame budget to `--frames 3600 --every 180`, use
+`--reference tests/laguna-ntsc.sha256 --timeout 900` and append:
 
 ```text
 --press 1800:cross:12 --press 2040:cross:12 --press 2280:cross:12 --press 2520:cross:12 --press 2760:cross:12 --press 3000:cross:12 --press 3240:cross:12
@@ -53,7 +53,11 @@ reference and append:
 
 Linux captures show Mazda Raceway Laguna Seca at 1,980, the displacement
 selector at 2,160, the Honda FTR '05 at 2,520, Tricolore at 2,700 and
-the rider equipment menu at 2,880. These are menu and 3D preview checks.
+the rider equipment menu at 2,880. The riding options appear at 3,060,
+the loading screen at 3,420 and the Laguna Seca Single Race screen with
+Start selected at 3,600. Linux reached the requested limit in 17,694,793,180
+guest cycles with no missing EE dispatches. All 20 captured frames were
+verified. The race itself has not started yet.
 
 ## Acceptance still open
 
