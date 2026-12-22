@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.PipeKnight.TouristTrophy</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Tourist Trophy Recomp</name>
+  <summary>Prepare and play Tourist Trophy from your own USA PS2 disc image</summary>
+  <description>
+    <p>This independent port compiles the game locally and reads assets from
+    your DVD image. It supports keyboard, controller and wheel input.
+    No game data is included.</p>
+  </description>
+  <launchable type="desktop-id">io.github.PipeKnight.TouristTrophy.desktop</launchable>
+  <developer id="io.github.pipeknight"><name>PipeKnight</name></developer>
+  <url type="homepage">https://github.com/PipeKnight</url>
+  <categories><category>Game</category><category>SportsGame</category></categories>
+</component>

@@ -9,7 +9,7 @@ platform does not certify the other. These are development results.
 | Required area | Evidence so far | Next check for acceptance |
 | --- | --- | --- |
 | Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
-| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Linux interruption and repair passed below. Concurrent Windows installers downloaded four archives once. VU drain completed a 122.6 s batch. | Complete Windows recovery and repeat on release packages. |
+| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Linux interruption and both repair tests passed below. Concurrent Windows installers downloaded four archives once. VU drain completed a 122.6 s batch. | Verify Windows resume after interruption and repeat on release packages. |
 | Graphics | Windows Vulkan viewport, pause menu, recovery, resolution and matched-image checks below. | Movie sync, mirrors, glass and distant detail in motion. Recheck on packaged build. |
 | Timing and sound | Original limiter, mixed and device WAV, frame distribution and display progress measured below. | Isolated cold/warm trials, Standard vs SDL, VSync, first present, audio content and sync. Target ≥40 FPS on UHD 770 at 1×. |
 | Classic | Windows and Linux: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. | Confirm physical hotplug and menus on release. |
@@ -17,10 +17,20 @@ platform does not certify the other. These are development results.
 | Wheels | Both: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
 | Saves | Windows 87/87, Linux 85/85 card checks. Earlier backend card opened read-only. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. | Test settings and mods through package update. |
-| Distribution | [Actions 51161393025](https://github.com/PipeKnight/tourist-trophy/actions/runs/51161393025) on `fa1eae9`: five checksums and entry points passed. Local Linux qualification below. | Repeat on release commit with provenance. macOS real-disc preparation and gameplay untested. |
+| Distribution | [Actions 51198696805](https://github.com/PipeKnight/tourist-trophy/actions/runs/51198696805) on `05ae30d`: five checksums and entry points passed. Local Windows and Linux qualification below. | Repeat on release commit with provenance. macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-23: profile passed published schema. No submitted version; score and missing features unknown. | Test each integration in the client against the release. Record the matching Developer Hub version, date, missing features and score ≥5/6. |
 
 ## Windows 11 x64, i7-12700, 32 GB
+
+`tools/check_install.py`, local pre-`05ae30d` Windows EXE and matching ZIP,
+Vulkan, 3 jobs, gold card copy in a path containing spaces and brackets.
+Cold setup took 5,113.5 seconds under load, warm verification 32.2 s, direct
+play 21.4 s. With a corrupt EE unit and missing VU library and runner, direct
+play refused in 8.4 s and cleared the receipt. Repair took 747.3 s, relaunch
+20.5 s. Both runs loaded 66 programs from 12 libraries, reached 600 frames,
+594 pictures and 2,949,134,438 cycles, and read 391 card pages without writes.
+9.86 seconds of sound in 9.79 and 9.87 seconds, no underruns or drops. The
+card, key settings and unrelated mod retained their hashes throughout.
 
 RTX 4070, driver 621.47, Vulkan. A 2560×1440 window at 4:3 used
 1920×1440. 3840×2160 filled at 16:9. 3440×1440 and 5120×1440 both
@@ -51,6 +61,16 @@ matched exactly. Final-second SPU2 RMS attenuation relative to 0 dB measured
 passed. The SPU2 test across 120 setups yielded 1,873,728 samples and
 fingerprint `64EFDF5544AA83C0` including sound memory.
 
+Shared cadence and injected-stall tests: 104 and 136 cases, zero failures.
+At 40 FPS with 512-frame blocks the 50/60 Hz simulations measured mean
+tempos 0.8022/0.6661, queues 79/72 ms, zero underruns and drops. Only NTSC
+gameplay has been tested. In a loaded RTX 4070 boot with extra shader
+prewarming disabled, `tools/check_movie.py` found 36 exact PCM matches
+from frame 600 to 2700, with 4.450 ms relative device/frame drift range.
+This run **failed** overall: a 3,384.86 ms stall at frame 44 drained the
+queue before audible music. The measurement does not establish absolute
+screen-to-speaker latency.
+
 ### Preliminary integrated GPU timing
 
 UHD 770, driver 101.7092. Concurrent compilation; unsuitable for choosing
@@ -70,6 +90,26 @@ raster dispatches. Fifo spent 11.59 s waiting for the window vs 3.97 s
 with Immediate. In 42 of 52 Fifo stalls the window wait exceeded 90 ms.
 This localizes most stalls to presentation under load. Zero underruns does
 not imply original playback speed.
+
+### Matched input and end of presentation
+
+A threaded SDL input script sometimes reported both pedals at frame 4250
+instead of changing directly from gas to brake. `tools/check_timing.py` now
+replays the latched controller data from the single-threaded capture using
+`tests/laguna-pressure.inputs`. Use the 4050 state with SHA-256
+`a20d4d9dd45e8216ad5ee84e3a738987044d624010c0d270b1811e09ed0a1800`.
+The threaded replay matched all 36 chained checks and all 432,000 stereo
+SPU2 frames from the capture. The SDL virtual-input tests remain separate.
+
+The window could exit with up to two pictures still queued (539 display
+dispatches for 540 new pictures observed). `final-present.patch` drains
+both queues before collecting final statistics. On UHD 770 DX12, one
+loaded diagnostic round with `--single-scale` gave 540 display dispatches
+and 36 equal checkpoints in all four cases, identical guest PCM and no
+interpreted VU calls. Standard Immediate/Fifo: 46.30/35.52 FPS, 1/3 stalls
+over 100 ms and 0/1 underruns. SDL Immediate/Fifo: 60.01/59.95 FPS, no
+stalls over 50 ms, underruns or drops. Dispatches are not scan-out counts.
+Repeat without concurrent builds before choosing a default.
 
 ## Linux x64, Ubuntu 24.04 WSL2
 
@@ -98,6 +138,22 @@ runner's 4,620 frames and 22,708,306,573 cycles. Both displayed 0:28.032.
 At frame 4620 the 640×448 CPU GS and Windows Vulkan images differed by
 0.00131 / 0.00010 / 0.00142 levels per channel on average. The card did
 not change.
+
+## Package and Apple Silicon checks
+
+`05ae30d` (0.1.0-dev): all five downloaded SHA-256 values matched Actions.
+The EXE inside Easy Setup matched the portable EXE. Windows EXE, Linux
+AppImage and AppRun recognized the USA disc. Of 242 embedded runtime files,
+42 differed only in line endings across Windows and Linux. The updated
+packager normalizes text before archiving; local rebuilds matched all 242
+files exactly. The Linux PNG icon and AppStream metadata passed appimagetool.
+
+On macOS 15 arm64, job `158145667652`, sdl2-compat 2.32.76 passed the
+previously failing virtual motor stop. Classic 78/78, triggers 89/89,
+wheel 22/22, saves 87/87, EI and both pace tests passed. SPU2 fingerprint
+matched Windows. The synthetic EE program reached 9,830,403 cycles in
+two frames and wrote the expected word. The mounted DMG reported the
+version and rejected the invalid disc. No retail data was used in CI.
 
 ## PCSX2 comparison: loading the same result
 

@@ -41,6 +41,12 @@ def portable_installer(source):
     return script + "\n"
 
 
+def source_bytes(path):
+    # git apply and checkout can inherit core.autocrlf on the build host.
+    # Normalize only the allowlisted text inputs, before hashing or shipping.
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def runtime_bundle(dest, work):
     # Apply the patch stack once at package time. Ship only build inputs.
     # Fixed ZIP metadata keeps the player's cache key stable across repacks.
@@ -55,7 +61,7 @@ def runtime_bundle(dest, work):
         with zipfile.ZipFile(dest / backend.BUNDLE.name, "w") as archive:
             for path in sorted(paths, key=lambda p: p.relative_to(src).as_posix()):
                 archive.writestr(zipfile.ZipInfo(path.relative_to(src).as_posix()),
-                                 path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+                                 source_bytes(path), compress_type=zipfile.ZIP_DEFLATED)
         if os.name == "nt":
             (dest / "portable.ps1").write_text(portable_installer(src), encoding="utf-8-sig")
 
@@ -73,11 +79,11 @@ def support(dest, work, gt4, tool):
                                        ("desktop", "backend", "build", "routes", "probe", "translate"))]:
         target = dest / path.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(path, target)
+        target.write_bytes(source_bytes(path))
     (dest / "gt4/scripts").mkdir(parents=True)
     for name in ("LICENSE", "scripts/spec2_entry_seeds.py", "scripts/ee_entry_ledger.py", "scripts/ee_symbols.py"):
-        shutil.copyfile(gt4 / name, dest / "gt4" / name)
-    (dest / "VERSION").write_text(VERSION + "\n")
+        (dest / "gt4" / name).write_bytes(source_bytes(gt4 / name))
+    (dest / "VERSION").write_text(VERSION + "\n", newline="\n")
 
 
 def smoke(program, temp):
@@ -115,13 +121,21 @@ def windows(stage, app, output):
 def linux(stage, app, output, cache):
     shutil.copyfile(LAUNCH / "AppRun", app / "AppRun")
     (app / "AppRun").chmod(0o755)
-    (app / "tt.desktop").write_text("[Desktop Entry]\nType=Application\nName=Tourist Trophy Recomp\n"
-                                    "Exec=AppRun\nIcon=tt\nCategories=Game;SportsGame;\nTerminal=true\n")
-    (app / "tt.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">'
+    app_id = "io.github.PipeKnight.TouristTrophy"
+    desktop = app / "usr/share/applications" / (app_id + ".desktop")
+    desktop.parent.mkdir(parents=True)
+    desktop.write_text("[Desktop Entry]\nType=Application\nName=Tourist Trophy Recomp\n"
+                       "Exec=AppRun\nIcon=tt\nCategories=Game;SportsGame;\nTerminal=true\n")
+    (app / desktop.name).symlink_to(desktop.relative_to(app))
+    (stage / "tt.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">'
                                '<rect width="128" height="128" rx="26" fill="#192337"/>'
                                '<path d="M22 39H110 M48 39L32 92 M90 39L74 92" fill="none" '
                                'stroke="#e9b847" stroke-width="15"/></svg>')
-    (app / ".DirIcon").symlink_to("tt.svg")
+    run("rsvg-convert", "-w", "256", "-h", "256", stage / "tt.svg", "-o", app / "tt.png")
+    (app / ".DirIcon").symlink_to("tt.png")
+    metainfo = app / "usr/share/metainfo"
+    metainfo.mkdir(parents=True)
+    shutil.copyfile(LAUNCH / "tt.appdata.xml", metainfo / (app_id + ".appdata.xml"))
     prefix = "https://github.com/AppImage/"
     tool = backend.fetch(cache, "appimagetool", prefix + "appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage",
                          "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03")

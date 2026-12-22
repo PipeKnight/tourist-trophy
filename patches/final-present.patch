@@ -1,0 +1,13 @@
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1216,6 +1216,10 @@
+                 break;
+         }
+     }
++    // post_present allows two outstanding pictures. Send the idle fence
++    // through the VU and render queues before reading their counters and
++    // before run_window stops pumping the renderer.
++    if (gs::queue::active()) gs::flush_and_wait();
+     quick::finish();  // a quick save or a report that is still being written to the disk
+     kernel::dump();
+     iop::dump();

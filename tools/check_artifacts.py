@@ -1,0 +1,83 @@
+"""Verify an unpacked Actions run against its source checkout, without game files."""
+import argparse
+import hashlib
+import io
+from pathlib import Path
+import tarfile
+import zipfile
+
+from package import PROFILE, ROOT, VERSION, source_bytes
+from translate import fingerprint
+
+
+EXE = "TouristTrophy-Windows-x64.exe"
+EASY = "TouristTrophy-Easy-Setup-Windows-x64.zip"
+TAR = "TouristTrophy-Linux-x64.tar.gz"
+EXPECTED = {"Windows-X64": {EXE, EASY}, "Linux-X64": {TAR, "TouristTrophy-Linux-x64.AppImage"},
+            "macOS-ARM64": {"TouristTrophy-macOS-arm64.dmg"}}
+
+
+def sources(payload):
+    with zipfile.ZipFile(io.BytesIO(payload)) as runtime:
+        names = runtime.namelist()
+        if len(set(names)) != len(names) or not {"CMakeLists.txt", "LICENSE", "runtime/src/ipu/NOTICE",
+                                                "host/main.cpp", "host/window.cpp"} <= set(names):
+            raise RuntimeError("Incomplete or duplicate runtime inputs")
+        for name in names:
+            path = Path(name)
+            if (path.anchor or ".." in path.parts or "\\" in name or
+                    (name not in ("CMakeLists.txt", "LICENSE") and
+                     (path.parts[0] not in ("host", "runtime", "recomp", "tests", "cmake") or
+                      (path.suffix not in (".hpp", ".cpp", ".inc", ".wgsl", ".cmake") and
+                       path.name not in ("LICENSE", "NOTICE"))))):
+                raise RuntimeError(f"Unexpected runtime file: {name}")
+        return {name: hashlib.sha256(runtime.read(name)).digest() for name in names}
+
+
+def verify(root):
+    files = {}
+    for platform, expected in EXPECTED.items():
+        folder = root / ("TouristTrophy-" + platform)
+        lines = (folder / "SHA256SUMS").read_text().splitlines()
+        if (len(lines) != len(expected) or {p.name for p in folder.iterdir()} != expected | {"SHA256SUMS"} or
+                set(lines) != {f"{fingerprint(folder / name)}  {name}" for name in expected}):
+            raise RuntimeError(f"Unexpected files or checksums in {folder}")
+        for line in lines:
+            print(line)
+        files.update({name: folder / name for name in expected})
+    with zipfile.ZipFile(files[EASY]) as archive:
+        if (sorted(archive.namelist()) != sorted((EXE, PROFILE.name)) or
+                archive.read(EXE) != files[EXE].read_bytes() or archive.read(PROFILE.name) != PROFILE.read_bytes()):
+            raise RuntimeError("Easy Setup differs from portable EXE or profile")
+    # .NET embeds the support ZIP as an assembly resource.
+    with zipfile.ZipFile(files[EXE]) as archive:
+        win = {p.filename: archive.read(p) for p in archive.infolist() if not p.is_dir()}
+    with tarfile.open(files[TAR]) as archive:
+        prefix = "TouristTrophy/support/"
+        if (archive.getmember("TouristTrophy/.DirIcon").linkname != "tt.png" or
+                archive.extractfile("TouristTrophy/tt.png").read(8) != b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Missing or invalid AppDir PNG icon")
+        linux = {p.name[len(prefix):]: archive.extractfile(p).read() for p in archive
+                 if p.isfile() and p.name.startswith(prefix)}
+        if archive.extractfile("TouristTrophy/AppRun").read() != (ROOT / "packaging/AppRun").read_bytes():
+            raise RuntimeError("Wrong Linux entry point")
+    tools = {f"tools/{name}.py" for name in ("backend", "build", "desktop", "probe", "routes", "translate")}
+    common = tools | {"LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runtime.zip",
+                      "gt4/scripts/ee_entry_ledger.py", "gt4/scripts/ee_symbols.py", "gt4/scripts/spec2_entry_seeds.py"}
+    if set(win) != common | {"portable.ps1", "tt-disc.exe"} or set(linux) != common | {"tt-disc"}:
+        raise RuntimeError("Unexpected package support files")
+    for name in common - {"runtime.zip"}:
+        if win[name] != linux[name] or (name in tools and win[name] != source_bytes(ROOT / name)):
+            raise RuntimeError(f"Different package input: {name}")
+    if win["VERSION"].decode().strip() != VERSION or b"bypass" in win["portable.ps1"].lower():
+        raise RuntimeError("Version or bootstrap mismatch")
+    inputs = sources(win["runtime.zip"])
+    if inputs != sources(linux["runtime.zip"]):
+        raise RuntimeError("Embedded runtime source mismatch")
+    print(f"Easy Setup matches portable EXE and profile; {len(inputs)} matching Windows/Linux runtime files")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="directory populated by gh run download RUN -D DIR")
+    verify(parser.parse_args().root)

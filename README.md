@@ -22,6 +22,8 @@ step. Subsequent launches verify the selected disc and reuse a compatible build.
 `--inspect-disc --disc IMAGE.iso` checks the image without installing.
 `--direct` requires a completed setup. Run `--prepare` again to repair missing
 or damaged generated files. Use `--data-dir DIR` consistently for a custom profile.
+After an update, keep the same profile and run `--prepare` with the new
+package. An interrupted setup can be resumed with that same command.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with
@@ -53,17 +55,28 @@ directory is for tools, generated code and warmed programs.
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
   quick state. Use the game's memory card for progress across builds.
+- **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
+  the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9
   request), `--scale 1` or `--scale 2`, `--vsync on|off`. Auto scale can
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
 
+### Finding saved results
+
+For license tests, open **Rankings** to see a saved time even if the initial
+Best field reads zero. After an Arcade race, choose **Save Replay**. In
+**Replay Theater**, select the recorded movie, move right to Play and confirm.
+For pictures saved with **Best Shot Photo**, open **Photo Lab → Photo**.
+The initial Film list can be empty even when a photo is on the card.
+
 ## Developer builds
 
 Use `python tools/desktop.py --prepare --disc IMAGE.iso` to build the desktop
 version from source. Use `--direct` in place of `--prepare` to play. On Windows
 use LLVM-MinGW for this target. Source builds also need Git, Rust and Cargo.
+Building the Linux distribution requires `rsvg-convert` (`librsvg2-bin` on Ubuntu).
 
 ### Headless reference
 

@@ -59,6 +59,10 @@ OPTIONS = ("1200:start:12", "1560:down:12", "1680:down:12", "1800:down:12",
 TIME_TRIAL = ("1200:start:12", "1560:cross:12", "1680:right:12", "1740:right:12",
               *(f"{frame}:cross:12" for frame in range(1860, 3541, 240)),
               "3960:cross:12", "4140:cross:540")
+MOTEGI_CAMERAS = (*TIME_TRIAL[:5], *(f"{frame}:right:10" for frame in range(2040, 2521, 60)),
+                  *(f"{frame}:cross:12" for frame in range(2640, 4081, 240)),
+                  "4500:cross:12", "4680:cross:2900",
+                  *(f"{frame}:select:12" for frame in range(5220, 6841, 540)))
 CREATE = (
     "660:cross:12", "1160:left:12", "1220:cross:12", "1280:start:12",
     "1340:cross:12", "1620:right:12", "1680:cross:12", "2160:cross:12",
@@ -179,6 +183,14 @@ def timing(out):
         print(f"{field}: {stats[field]:.2f}")
     stats["interpreted"] = sum(int(row["interpreted"]) for row in rows)
     print("Interpreted VU calls:", stats["interpreted"])
+    stretch = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s, "
+                        r"([\d.]+) s of that stretched \(slowest tempo x[\d.]+; ([\d.]+) s at the limit", log)
+    stats.update(zip(("consumed_s", "played_s", "stretched_s", "at_limit_s"),
+                     map(float, stretch.groups()) if stretch else (None,) * 4))
+    stats["dry_frames"] = [int(f) for f in re.findall(r"sound ran dry at frame (\d+)", log)]
+    stats["worst_frame"] = int(max(rows, key=lambda row: float(row["wall_ms"]))["frame"])
+    stats["queue_min_ms"] = min(float(row["audio_ms"]) for row in rows)
+    stats["queue_max_ms"] = max(float(row["audio_ms"]) for row in rows)
     for tap in ("chip", "mixed", "heard"):
         if tap == "chip" and not (out / "chip.wav").exists() and "PS2_DUMP_AUDIO=" not in log:
             continue  # Older two-tap traces.
@@ -237,7 +249,7 @@ def main():
                "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA,
                "motegi": MOTEGI, "save-replay": SAVE_REPLAY, "play-replay": PLAY_REPLAY,
                "save-photo": SAVE_PHOTO, "photo-lab": PHOTO_LAB,
-               "options": OPTIONS, "time-trial": TIME_TRIAL}
+               "options": OPTIONS, "time-trial": TIME_TRIAL, "motegi-cameras": MOTEGI_CAMERAS}
     parser.add_argument("--route", choices=scripts, default="laguna")
     parser.add_argument("--card", type=Path, help="copy an existing card for the reload route")
     parser.add_argument("--resume", type=Path)
@@ -255,6 +267,7 @@ def main():
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--triggers", action="store_true", help="drive via virtual SDL triggers")
     profile.add_argument("--wheel", action="store_true", help="drive via virtual SDL wheel and pedals")
+    profile.add_argument("--replay", type=Path, help="replay recorded guest pad samples from a matching state")
     parser.add_argument("--cache", type=Path, help="dedicated QA VU cache")
     parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
@@ -266,6 +279,8 @@ def main():
         parser.error("Use --desktop for SDL and VU cache tests")
     if virtual and args.route != "laguna":
         parser.error("The virtual input script requires the laguna route")
+    if args.replay and (not args.desktop or not args.resume or args.press or args.route != "laguna"):
+        parser.error("Replay requires the desktop Laguna checkpoint without additional presses")
     if args.timed and (args.reference or args.save):
         parser.error("Timing runs cannot capture frames or states")
     read_only = args.route in ("reload", "school", "rankings", "play-replay")
@@ -275,7 +290,7 @@ def main():
                              "school": 3120, "rankings": 4620, "braking": 9120, "tsukuba": 16200,
                              "motegi": 16200, "save-replay": 18840, "play-replay": 5220,
                              "save-photo": 25620, "photo-lab": 6720,
-                             "options": 2940, "time-trial": 4740}[args.route]
+                             "options": 2940, "time-trial": 4740, "motegi-cameras": 7620}[args.route]
     if not 0 < args.every <= frames or args.timeout < 1:
         parser.error("Invalid frame limits or timeout")
     runner = args.runner.resolve(strict=True)
@@ -294,14 +309,17 @@ def main():
         shutil.copyfile(args.card, out / "qa.ps2")
     if args.route == "create" or args.card:
         command.extend(["--memcard", "qa.ps2"])
-    command.extend(presses(scripts[args.route]))
-    if args.route == "laguna" and not virtual:
-        command.extend(presses(DRIVE))
-    command.extend(presses(args.press))
+    if args.replay:
+        command.extend(["--replay", args.replay.resolve(strict=True)])
+    else:
+        command.extend(presses(scripts[args.route]))
+        if args.route == "laguna" and not virtual:
+            command.extend(presses(DRIVE))
+        command.extend(presses(args.press))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
            k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
                  "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
-                 "PS2_PREWARM_STANDARD")}
+                 "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY")}
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_NO_LOG_COPY="1", PS2_WINDOW_TITLE="Tourist Trophy • QA")
     if args.desktop:
@@ -336,6 +354,11 @@ def main():
         subprocess.run(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
     verify(out, frames, args.reference, captures=not args.timed)
+    if args.replay:
+        text = (out / "boot.log").read_text(errors="replace")
+        if f"[replay] same to the end: frames 4050 to {frames}, 36 checkpoints all equal" not in text:
+            raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
+        print("All 36 guest checkpoints matched")
     if args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)
     if args.route == "play-replay" and not args.timed and frames >= 5220:

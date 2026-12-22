@@ -14,8 +14,8 @@ jobs:
         os: [windows-2022, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Check boot validation
@@ -39,7 +39,7 @@ jobs:
             export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
           else
             sudo apt-get update
-            sudo apt-get install -y libsdl2-dev ninja-build
+            sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin
           fi
           CXX=clang++ python tools/check_runtime.py local/desktop
       - name: Build Windows x64 tools
@@ -67,12 +67,25 @@ jobs:
           fi
       - name: Attest public main builds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: local/packages/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: TouristTrophy-${{ runner.os }}-${{ runner.arch }}
           path: local/packages/*
           if-no-files-found: error
           compression-level: 0
+
+  verify-packages:
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: TouristTrophy-*
+          path: local/artifacts
+      - run: python3 tools/check_artifacts.py local/artifacts

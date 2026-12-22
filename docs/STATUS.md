@@ -85,8 +85,20 @@ selecting Save Replay wrote 1,526 pages and erased 133 blocks. The backup
 matched the original. Replay Theater shows Single Race, the track, bike,
 2:42.930 and 22 KB. Selecting the movie and then Play showed both riders
 in motion and multiple camera changes. `--route play-replay --card REPLAY`
-starts from boot. On the Linux CPU GS the Windows card yielded 435 reads,
-no writes or erases, 5,214 pictures and 25,657,393,046 cycles at frame 5220.
+starts from boot. On both Windows Vulkan and Linux CPU GS the same 23 KB
+recording from the packaged Windows runner yielded 435 reads, no writes or
+erases, 5,214 pictures and 25,657,393,046 cycles at frame 5220. All 43 pairs
+of images were compared. The largest mean absolute error in any RGB channel
+was 0.096 levels at frame 3840. Both playback sequences passed the motion
+check from frame 3480. Both copies of the input card were unchanged.
+
+An independent Windows `--route save-replay --card INITIAL` ran from power-on
+through both laps and the save confirmation without loading a state. 18,840
+frames, 92,602,467,789 cycles, 18,834 pictures, 731 page reads, 1,526 writes
+and 133 erases. The backup matched the input. A new process showed the 23 KB
+Single Race entry at 2:42.930 and played it through frame 5220. The card
+before and after playback had SHA-256
+`8cce610e84cf0813d38f50d7ff13b850d81a1e96ff4c062860ea18bfae5f2625`.
 
 **Photo Mode.** In a separate staged run, Best Shot Photo produced twelve
 thumbnails. Saving the front view of the Honda to slot 1 showed Save successful
@@ -95,12 +107,22 @@ select **Photo** to see the 52 KB Motegi picture and Preview to view it
 full-screen. The preview matched the rider and framing of the source.
 First entry into TT World can autosave after leaving License School. Both
 the initial photo save and that autosave retained exact pre-write backups.
+The packaged Windows runner's `--route photo-lab --card PHOTO` reproduced
+the preview from power-on in 6,720 frames (33,030,242,133 cycles, 907 reads,
+694 writes and 53 erases). The final image matched the staged preview byte
+for byte. The saved picture is compressed: the upper 390 lines differed
+from the original shot by 2.126 / 1.908 / 3.403 levels on average.
 
 **Other routes.** From TT World after N-1, Right opens Challenge Mode and
 its bike manufacturer selector, Down opens Practice and its circuit list,
 Down then Right opens Photo Mode. A fresh card showed empty photo and replay
 lists. Additional routes reached Options, Music Theater (20 tracks), the
 N-1 demonstration and the Laguna Seca Time Trial.
+`--route motegi-cameras --card INITIAL --every 120` ran the Motegi Time
+Trial for 7,620 frames (37,453,876,024 cycles, 391 card reads and no writes).
+Select cycled through chase, handlebars and road views. The clock started
+after the line and advanced from 0:00.663 at frame 6240 to 0:20.663 at 7440.
+The stand, chain-link fence, distant hills and rider shadow are visible.
 
 ## 2026-12-22 · US NTSC headless reference
 

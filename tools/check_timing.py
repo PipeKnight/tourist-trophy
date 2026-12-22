@@ -26,6 +26,7 @@ def main():
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
     p.add_argument("--single-scale", action="store_true", help="skip initial compilation of 2×–4× pipelines")
+    p.add_argument("--latency", type=int, choices=range(1, 9), help="WebGPU maximum queued frames")
     args = p.parse_args()
     compiler = shutil.which("clang++")
     if not compiler or args.rounds < 1:
@@ -54,16 +55,22 @@ def main():
             cache = stage / f"vu-{device}-{api}"
         env = dict(os.environ, PS2_VU_CXX=compiler, PS2_SCALE="1", PS2_GPU_BACKEND=api,
                    PS2_PRESENT_MODE=mode, PS2_WINDOW_SIZE="1280x720", PS2_FRAME_TIMER="0" if args.timer_off else "1")
-        for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS", "PS2_PREWARM_STANDARD"):
+        for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
+                    "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY"):
             env.pop(key, None)
+        if args.latency and presenter == "standard":
+            env["PS2_FRAME_LATENCY"] = str(args.latency)
         if args.single_scale:
             env["PS2_PREWARM_STANDARD"] = "0"
         if device == "low":
             env["PS2_GPU_LOW_POWER"] = "1"
         if presenter == "sdl":
             env["PS2_SDL_RENDERER"] = "1"
+        # SDL samples asynchronously during threaded play. Replay the exact
+        # pressure values latched in a captured, single-threaded trigger run.
+        recording = Path(__file__).resolve().parents[1] / "tests/laguna-pressure.inputs"
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
-                                 args.runner, args.disc, stage, "--desktop", "--triggers", "--timed",
+                                 args.runner, args.disc, stage, "--desktop", "--replay", recording, "--timed",
                                  "--frames", "4590", "--cache", cache, "--resume", args.state],
                                 env=env, stdout=subprocess.PIPE, text=True)
         if result.returncode:
@@ -76,6 +83,7 @@ def main():
         if not adapter or adapter[2] != ("Vulkan" if api == "vulkan" else "Direct3D 12") or marker not in log:
             raise RuntimeError(f"Unexpected GPU or presentation mode in {out}")
         if (("Intel" if device == "low" else "NVIDIA") not in adapter[1] or
+                "[video] requested 1280x720, SDL 1280x720, windowed" not in log or
                 "[video] render 1x 640x448" not in log or "[state] loaded frame 4050" not in log or
                 "[ee] stopped after 4590 frames, 22560841697 cycles" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
@@ -91,7 +99,7 @@ def main():
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
         report = stage / "results.csv"
         record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not args.single_scale,
-                      timer=not args.timer_off, **stats)
+                      latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off, **stats)
         with report.open("a", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=record)
             if not stream.tell():
