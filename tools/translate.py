@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -65,14 +66,20 @@ def main():
         staged = Path(tmp) / "generated"
         translate(args.translator, elf, staged, entries)
         registered = seeds.ledger.translated_entries(staged)
-        required = {0x00100008, 0x00202FB0, *addresses}  # Boot and Options
+        entry = struct.unpack_from("<I", elf.read_bytes(), 24)[0]
+        required = {entry, *addresses}
+        baseline = fingerprint(elf) == "97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614"
+        if baseline:
+            required.add(0x00202FB0)  # Options on USA v1.00
         if missing := required - registered:
             raise RuntimeError(f"Missing TT entry at {min(missing):#010x}")
         units = list(staged.glob("unit_*.cpp"))
         # Native analysis already finds 901 of the older scanner's 992 targets.
         # Both sets of seeds produced the same 132,084 native dispatch labels.
         expected = (287, 91, 132084) if args.desktop else (287, 992, 129566)
-        if (len(units), len(addresses), len(registered)) != expected:
+        if not units:
+            raise RuntimeError("No translated EE units")
+        if baseline and (len(units), len(addresses), len(registered)) != expected:
             raise RuntimeError("Unexpected translation coverage for the SCUS-97502 baseline")
         if not all((staged / name).is_file() for name in ("table.cpp", "units.hpp")):
             raise RuntimeError("Incomplete dispatch table")

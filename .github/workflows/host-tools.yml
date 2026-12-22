@@ -20,8 +20,28 @@ jobs:
           python-version: "3.12"
       - name: Check boot validation
         run: python -m unittest discover -s tests
+      - name: Check RecompLauncher profile
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install jsonschema==4.23.0
+          curl -fsSL --retry 3 https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/schema.json"
+          python -c 'import json, jsonschema, sys; jsonschema.validate(json.load(open("recomplauncher.json")), json.load(open(sys.argv[1])))' "$RUNNER_TEMP/schema.json"
       - name: Apply desktop runtime patches to a clean archive
+        if: runner.os == 'Windows'
         run: python tools/backend.py local/desktop/src --source-only
+      - name: Build and exercise the patched desktop host without a disc
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            command -v ninja || brew install ninja
+            brew list sdl2 >/dev/null 2>&1 || brew install sdl2
+            export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
+          else
+            sudo apt-get update
+            sudo apt-get install -y libsdl2-dev ninja-build
+          fi
+          CXX=clang++ python tools/check_runtime.py local/desktop
       - name: Build Windows x64 tools
         if: runner.os == 'Windows'
         shell: cmd

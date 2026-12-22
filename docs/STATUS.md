@@ -1,6 +1,85 @@
 # Tourist Trophy — development status
 
-## 2026-12-22 · US NTSC baseline
+## 2026-12-23 · Desktop development build
+
+The desktop target uses `ps2-native-recomp` at
+`157e1781de61c1b338986a8f6350024838c048f1` plus [the patch stack](../patches/order.txt).
+The reference below uses a different translator and renderer. Game code, screenshots,
+test profiles and checkpoints stay local. See [acceptance](ACCEPTANCE.md).
+
+**Build and dispatch.** The desktop scanner adds 91 entries after the initial
+1,131,326-instruction pass. The second pass covers 1,132,682 instructions,
+14,933 functions and 132,084 distinct labels in 287 units, including Options at
+`0x00202FB0`. No rejected seeds or explicit unsupported-instruction stops.
+The development runner built with the reference scanner's 992 seeds has
+15,771 functions and the same set of labels. Do not equate code coverage
+with complete gameplay. `PS2_EE_LIVE=0` throughout. New VU programs can run in
+the interpreter while the compiler works. Warm-up now waits for pending batches
+and checks for compiler failure. One 22-program batch took 122.6 seconds,
+exceeding the old fixed 90-second limit.
+
+**Matched Windows/Linux software GS.** Windows LLVM-MinGW 23.1.1 and Ubuntu
+24.04 WSL2 Clang 18.1.3. All 10 [boot samples](../tests/desktop-boot-ntsc.sha256)
+agree through frame 600 (2,949,146,740 cycles). With the same frame-4050
+Laguna Seca state and virtual triggers, both reached 4590 (22,560,841,697
+cycles); all [18 race captures](../tests/desktop-laguna-ntsc.sha256) agreed.
+Both produced 540 pictures in 540 refreshes. Dummy SDL video/audio and CPU GS
+are correctness controls: 9 seconds of guest sound took 199.90 s on Windows
+and 246.67 s on Linux under load, with 174 and 178 underruns respectively.
+Only the first three desktop boot captures match the old headless backend.
+
+**Tsukuba hang.** An interrupt wakeup can be pending when the lock owner
+masks interrupts again before the scheduler runs. Preempting the owner in
+that interval leaked its masked COP0 Status into the sound worker. Thread 9
+repeated GetThreadId from `0x004FA714` with return address `0x004A4E20`
+and starved thread 10. Defer asynchronous scheduling until interrupts
+are enabled; explicit blocking syscalls and idle service still run.
+
+Reproduce on Windows Vulkan with the first saved card, `--route tsukuba
+--save 12000 --frames 12300 --every 300`, then `--route idle --resume
+CHECKPOINT --card CARD --frames 13320 --every 60 --save 13260
+--press 12960:start:12 --press 13140:cross:12`. Both restored runs loaded
+82 VU programs from the same 17 libraries. The first two samples agree.
+
+| From frame 12000 | Before | With interrupt fix |
+| --- | --- | --- |
+| Observed race | Frozen at 2:17.450, ignored Start | Paused at 2:31.000, continued to 2:33.483 |
+| Status at 13260 | `70000C01` | `70010C01` |
+| Threads at 13320 | 9 running, 10 ready | Both asleep awaiting wakeup |
+| DMA starts on channels 0 / 1 / 2 | 5,100 / 151 / 9,362 | 44,880 / 1,320 / 77,203 |
+| Raster dispatches | 32,767 | 283,068 |
+| Cycles at frame limit | 65,470,566,148 | 65,470,524,873 |
+
+Both reached the host frame limit without dispatch misses. `verify_race_progress`
+rejects the old sequence (identical frames 12180–12780) and passes the corrected
+one. The automatic screen check supplements visual timer and input inspection.
+An independent boot of the fixed build with `--route tsukuba --every 180
+--frames 18000` passed the same progress test: 100 captures, 17,994 pictures,
+88,473,660,873 cycles and a running clock at 3:54.983. The bike stayed
+parked after braking; the opponent continued around the course.
+
+**Card progression.** Create the profile with `tools/routes.py RUNNER ISO GAME
+--desktop --route create --frames 4500`. Windows Vulkan showed Save successful;
+6,185 page reads, 5,600 page writes, 423 erases. A separate boot of a copy
+read 391 pages without changing the card. `--route braking --card INITIAL`
+reproduces the inputs for Novice N-1 on the Yamaha Grand Majesty 250.
+The staged run stopped in the target area at 28.032 seconds (gold: 28.270).
+Returning to TT World wrote 694 pages and erased 53 blocks. The backup matched
+the initial profile. Cold boot of the new card on Windows and Linux read 391
+pages with zero writes or erases. The gold trophy is visible at frame 2640.
+The test's initial Best field reads 0:00.000. Opening Rankings after the
+cold load shows first place, 0:28.032 and gold. `--route rankings --card GOLD
+--every 60` verified this in a single process starting at boot (4,620 frames,
+22,708,306,573 cycles, 391 page reads, zero writes and erases). The saved card remained
+byte-identical. This verifies a license result, not a race finish.
+
+**Other routes.** From TT World after N-1, Right opens Challenge Mode and
+its bike manufacturer selector, Down opens Practice and its circuit list,
+Down then Right opens Photo Mode. Photo Lab reported an empty album and
+6,522 KB free on slot 1. Replay loading also showed an empty list. Capturing
+a photo and saving and playing a replay still need checks.
+
+## 2026-12-22 · US NTSC headless reference
 
 **Input.** SCUS-97502, version 1.00, NTSC, 3,004,628,992 bytes.
 ISO SHA-256 `3d89e633ef4c6eb74d42e7a471a013c706c283fd0fff53733ab00803ddaeccdd`.
@@ -34,7 +113,7 @@ renderer build or its optional gameplay hooks. The three frame lists under
 | --- | --- |
 | Linux x64 (Ubuntu 24.04, WSL2, Clang 18.1.3, `-O1`) | 600 frames without input, 2,949,127,933 cycles. The SCEA splash and missing-card prompt are visible. With scripted input: 1,800 frames, 8,847,416,997 cycles. Opening movie, title menu and Arcade 1-on-1 selector confirmed visually. No missing EE dispatches. |
 | Windows x64 (clang-cl 21, MSVC 14.44, `/O2`) | Same ELF and entry list. The 600-frame and 1,800-frame runs matched both Linux cycle counts and all 10 + 15 sampled frames byte for byte. No missing EE dispatches. |
-| macOS arm64 | Host-tool workflow configured; build and disc run pending. |
+| macOS arm64 | Host tools and package smoke passed on Actions. Disc run pending. |
 
 Five synthetic checks passed on Windows and Linux. They cover normal completion,
 an early dispatch halt despite a zero process exit, recorded misses, incomplete
@@ -58,20 +137,6 @@ the loading screen at 3,420 and the Laguna Seca Single Race screen with
 Start selected at 3,600. Windows and Linux reached the requested limit in
 17,694,793,180 guest cycles each with no missing EE dispatches. All 20 PPMs
 matched byte for byte between hosts, bringing the total to 45 matching
-samples across three runs. The race itself has not started yet.
-
-## Acceptance still open
-
-1. Verify Options navigation, a complete Arcade race and a saved result after a
-   cold restart. Use a disposable card, then check Tourist Trophy mode,
-   challenges, license demos, time trials, replays and photo mode separately.
-2. Measure video timing and audio with an interactive window. Preserve classic
-   controls and pressure; check simultaneous buttons, partial, full and released
-   trigger input through the PS2 pad backend and in a race.
-3. Validate other disc revisions separately. Separate retail detection from
-   build compatibility and verify runner reuse against the actual code.
-4. Test native builds and local disc preparation on each OS. Package Windows
-   portable EXE and Easy Setup ZIP, Linux AppImage and tarball, and Apple Silicon
-   DMG from one commit in GitHub Actions. Verify checksums and entry points.
-   No game code in packages. No release or RecompLauncher score yet; verify
-   at least five features on the actual Developer Hub card before acceptance.
+samples across three runs. A longer Windows reference run produced race
+images through 5460, but its log lacks a final stop record after an outer
+timeout. It does not count as a verified run.

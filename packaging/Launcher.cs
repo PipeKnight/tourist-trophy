@@ -4,7 +4,11 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Tourist Trophy Recomp")]
@@ -13,6 +17,33 @@ using System.Windows.Forms;
 [assembly: AssemblyInformationalVersion("0.1.0-dev")]
 
 class Launcher {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern uint GetShortPathName(string path, StringBuilder result, uint size);
+
+    static string CMakeBin(string portable, string tmp) {
+        string root = Path.Combine(portable, "cmake");
+        // CMake 4.4 uses an unescaped glob under CMAKE_ROOT to identify Clang.
+        // Keep the actual data, build and generated source paths intact.
+        if (root.Contains("[")) {
+            var alias = new StringBuilder(32768);
+            uint length = GetShortPathName(root, alias, (uint)alias.Capacity);
+            if (length > 0 && length < alias.Capacity && !alias.ToString().Contains("[")) {
+                root = alias.ToString();
+            } else {
+                // Volumes without DOS names: stage just CMake for this invocation.
+                string copy = Path.Combine(tmp, "cmake");
+                if (copy.Contains("[")) throw new IOException("CMake needs a TEMP folder without square brackets.");
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) {
+                    string target = Path.Combine(copy, file.Substring(root.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(file, target);
+                }
+                root = copy;
+            }
+        }
+        return Path.Combine(root, "bin");
+    }
+
     static string Quote(string value) {
         return "\"" + Regex.Replace(value, "(\\\\*)(\"|$)", m =>
             m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
@@ -27,11 +58,43 @@ class Launcher {
         }
     }
 
+    static int InstallTools(string powershell, string tmp, string portable) {
+        string key;
+        using (var hash = SHA256.Create()) {
+            key = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(
+                Path.GetFullPath(portable).ToUpperInvariant())));
+        }
+        // The Python setup lock is not available until Python is installed.
+        // Protect shared download parts and the unpack directory on first run.
+        using (var gate = new Mutex(false, @"Local\TouristTrophy.Tools." + key)) {
+            try {
+                if (!gate.WaitOne(TimeSpan.FromMinutes(30)))
+                    throw new TimeoutException("Another tool installation is still running.");
+            } catch (AbandonedMutexException) {
+                // This process owns the mutex now. Recheck all install markers.
+            }
+            try {
+                return Run(powershell, new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                    "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable});
+            } finally {
+                gate.ReleaseMutex();
+            }
+        }
+    }
+
     [STAThread]
     static int Main(string[] command) {
         var args = new List<string>(command);
         if (args.Contains("--version")) {
             Console.WriteLine("Tourist Trophy Recomp 0.1.0-dev");
+            return 0;
+        }
+        if (args.Contains("--help") || args.Contains("-h")) {
+            Console.WriteLine("Tourist Trophy Recomp --disc IMAGE.iso [--inspect-disc | --prepare | --direct]");
+            Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--frames N] [--no-card]");
+            Console.WriteLine("  [--controls classic|racing-triggers|wheel] [--api auto|dx12|vulkan|software]");
+            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--widescreen] [--scale auto|1|2|3|4|6|8]");
+            Console.WriteLine("  [--presentation standard|sdl] [--vsync on|off]");
             return 0;
         }
         bool interactive = args.Count == 0;
@@ -63,19 +126,25 @@ class Launcher {
             string portable = Path.Combine(data, "cache", "portable");
             string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             if (!args.Contains("--direct")) {
-                status = Run(powershell, new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                    "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable});
+                // PowerShell 7's Utility module is incompatible with Windows PowerShell.
+                Environment.SetEnvironmentVariable("PSModulePath",
+                    Path.Combine(Path.GetDirectoryName(powershell), "Modules"));
+                status = InstallTools(powershell, tmp, portable);
                 if (status != 0) return status;
             }
             var path = new List<string>();
-            foreach (string sub in new[] {@"llvm-mingw\bin", @"cmake\bin", "ninja", "python", @"mingit\cmd"})
+            if (!args.Contains("--direct")) path.Add(CMakeBin(portable, tmp));
+            foreach (string sub in new[] {@"llvm-mingw\bin", "ninja", "python"})
                 path.Add(Path.Combine(portable, sub));
             path.Add(Environment.SystemDirectory);
             Environment.SetEnvironmentVariable("PATH", String.Join(";", path));
             Environment.SetEnvironmentVariable("CXX", "clang++");
+            string python = Path.Combine(portable, @"python\python.exe");
+            if (!File.Exists(python))
+                throw new InvalidOperationException("Setup missing or incomplete; run --prepare to install the toolchain");
             args.InsertRange(0, new[] {"-I", "-B", Path.Combine(tmp, @"tools\desktop.py"),
                 "--gt4", Path.Combine(tmp, "gt4"), "--disc-tool", tool});
-            return Run(Path.Combine(portable, @"python\python.exe"), args);
+            return Run(python, args);
         } catch (Exception e) {
             Console.Error.WriteLine(e.Message);
             if (interactive) MessageBox.Show(e.Message, "Tourist Trophy Recomp");

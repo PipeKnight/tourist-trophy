@@ -16,6 +16,8 @@ def verify(folder, frames, reference=None, *, captures=True):
         raise RuntimeError(f"Unexpected halt; inspect {folder / 'boot.log'}")
     if (folder / "misses.txt").exists() or b"cannot open disc image" in log:
         raise RuntimeError("Missing EE code or unreadable image")
+    if b"setup did not finish compiling" in log or b"building failed twice" in log:
+        raise RuntimeError("Incomplete background compilation")
     if not captures:
         print(f"{frames} frames, {int(stop[2])} cycles, no dispatch misses")
         return

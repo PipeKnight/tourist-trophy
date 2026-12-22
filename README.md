@@ -1,11 +1,71 @@
 # Tourist Trophy — static recompilation
 
 An independent developer build for Tourist Trophy (USA, PS2, SCUS-97502).
-The first milestone is a reproducible **headless boot**: compile the Emotion Engine
-program locally, run a fixed controller sequence and compare the captured frames
-between Windows x64, Linux x64 and macOS arm64. [Progress and limits](docs/STATUS.md).
+Supply your own DVD image. The installer reconstructs and statically translates
+the Emotion Engine program on your computer. The game uses a PS2 compatibility
+runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
+sound and WebGPU. Keep the image accessible while playing.
+See [tested routes](docs/STATUS.md) and [open checks](docs/ACCEPTANCE.md).
 
-## Local build
+## Desktop setup
+
+The Windows x64 EXE opens a disc picker. Easy Setup contains that same program
+and its RecompLauncher profile. First setup downloads build tools and graphics
+dependencies, compiles the game and warms the first race. Allow time for this
+step. Subsequent launches verify the selected disc and reuse a compatible build.
+
+```powershell
+.\TouristTrophy-Windows-x64.exe --prepare --disc "D:\Games\TouristTrophy.ISO"
+.\TouristTrophy-Windows-x64.exe --direct --disc "D:\Games\TouristTrophy.ISO" --controls racing-triggers
+```
+
+`--inspect-disc --disc IMAGE.iso` checks the image without installing.
+`--direct` requires a completed setup. Run `--prepare` again to repair missing
+or damaged generated files. Use `--data-dir DIR` consistently for a custom profile.
+
+Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
+arm64, copy the app from the DMG to Applications. Use the same arguments with
+`TouristTrophy.app/Contents/MacOS/TouristTrophy`. On both systems install
+Python 3.10+, CMake, Ninja, curl, SDL2 development files and a C++20 Clang
+toolchain. On Ubuntu 24.04 set `CXX=clang++-18` if needed. The macOS package
+is ad-hoc signed. Package tests and actual gameplay are tracked separately.
+
+| Platform | Default profile |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\TouristTrophyRecomp` |
+| Linux | `$XDG_DATA_HOME/TouristTrophyRecomp` or `~/.local/share/TouristTrophyRecomp` |
+| macOS | `~/Library/Application Support/TouristTrophyRecomp` |
+
+`TouristTrophy.ps2` is the game card. Keep it, its backups, `keys.ini` and
+`wheel.ini` when upgrading. Session logs are under `logs/`. The `cache/`
+directory is for tools, generated code and warmed programs.
+
+### Riding
+
+- **Classic** is the default. Use the D-pad or arrow keys for menus, the left
+  stick or WASD to steer, Cross (Space/Enter) to accelerate, Square (B or left
+  click) to brake, Triangle (Z or right click), Circle (E) and Start (Escape).
+  Existing key files take priority.
+- **Racing triggers** map RT to Cross and LT to Square with analog pressure.
+  The face buttons still work. Hold Back and press LB/RB for L2/R2.
+- **Wheel**: `--controls wheel`, then F6 to calibrate. Center steering and
+  release pedals before driving. A combined axis cannot give independent
+  simultaneous gas and brake. Motor output is off.
+- **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
+  quick state. Use the game's memory card for progress across builds.
+- **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9
+  request), `--scale 1` or `--scale 2`, `--vsync on|off`. Auto scale can
+  drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
+  Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
+  `--api dx12` overrides automatic selection for one launch.
+
+## Developer builds
+
+Use `python tools/desktop.py --prepare --disc IMAGE.iso` to build the desktop
+version from source. Use `--direct` in place of `--prepare` to play. On Windows
+use LLVM-MinGW for this target. Source builds also need Git, Rust and Cargo.
+
+### Headless reference
 
 Use Python 3.10+, Git, Rust 1.92+ with Cargo, CMake 3.24+, Ninja and a Clang
 C++20 toolchain with `std::format`. On Windows use the Visual Studio x64 developer
@@ -55,6 +115,9 @@ The repository and host-tools workflow contain no game data.
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).
 - [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp/tree/1b4808793a12c45125262fd2d5f50a9ec9f7c020)
   by Samir Nuri: offline EE translator, runtime, software renderer and native host.
+- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
+  desktop backend. [Local patches](patches/order.txt) include shared PS2 racing
+  improvements and Tourist Trophy fixes.
 
 Unofficial fan project, unaffiliated with Sony Interactive Entertainment or
 Polyphony Digital. Supply your own disc image.

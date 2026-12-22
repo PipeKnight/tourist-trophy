@@ -29,6 +29,12 @@ class BootChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Missing EE"):
             verify(self.folder, 60)
 
+    def test_completed_frame_budget_with_pending_compilation(self):
+        with self.log.open("ab") as log:
+            log.write(b"[vu-live] setup did not finish compiling the queued programs\n")
+        with self.assertRaisesRegex(RuntimeError, "background compilation"):
+            verify(self.folder, 60, captures=False)
+
     def test_reference_detects_one_changed_pixel(self):
         verify(self.folder, 60)
         reference = self.folder / "baseline"

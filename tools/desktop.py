@@ -25,6 +25,7 @@ from translate import fingerprint
 PROGRAM = "SCUS_975.02"
 RUNNER = "ps2run" + EXE
 TOOL = "tt-disc" + EXE
+DEPENDENCIES = "dependencies.sha256"
 LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
 
 
@@ -54,11 +55,20 @@ def valid(slot):
     try:
         receipt = json.loads((slot / "ready.json").read_text())
         required = {f"build/{RUNNER}", f"game/{PROGRAM}", "game/translation.json",
-                    "game/entries.txt", "game/generated/table.cpp"}
-        return (isinstance(receipt, dict) and required <= receipt.keys()
-                and any(k.startswith("vu/") and k.endswith(LIB) for k in receipt)
+                    "game/entries.txt", f"game/{DEPENDENCIES}", "game/generated/table.cpp",
+                    "game/generated/units.hpp"}
+        if os.name == "nt":
+            required.update(f"build/{name}.dll" for name in ("SDL2", "libwinpthread-1", "dxcompiler", "dxil"))
+        units = json.loads((slot / "game/translation.json").read_text())["units"]
+        if not isinstance(units, dict) or not any(name.startswith("unit_") for name in units):
+            return False
+        if not isinstance(receipt, dict) or not required <= receipt.keys():
+            return False
+        if any(receipt.get(f"game/generated/{name}") != digest for name, digest in units.items()):
+            return False
+        return (any(k.startswith("vu/") and k.endswith(LIB) for k in receipt)
                 and all(fingerprint(slot / k) == digest for k, digest in receipt.items()))
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
@@ -68,7 +78,7 @@ def publish(slot):
         raise RuntimeError("No warmed vector libraries found")
     game = slot / "game"
     build = slot / "build"
-    files = [build / RUNNER, game / PROGRAM, game / "entries.txt", game / "translation.json",
+    files = [build / RUNNER, game / PROGRAM, game / DEPENDENCIES, game / "entries.txt", game / "translation.json",
              *(game / "generated").iterdir(), *libs]
     if os.name == "nt":
         files.extend(build.glob("*.dll"))
@@ -78,6 +88,9 @@ def publish(slot):
     tmp = slot / "ready.tmp"
     tmp.write_text(json.dumps(receipt, sort_keys=True, indent=2))
     tmp.replace(slot / "ready.json")
+    if not valid(slot):
+        (slot / "ready.json").unlink()
+        raise RuntimeError("The installed files failed verification")
 
 
 def compile_runner(src, gt4, slot, compiler, jobs):
@@ -87,6 +100,9 @@ def compile_runner(src, gt4, slot, compiler, jobs):
                  f"-DCMAKE_CXX_COMPILER={compiler}", "-DCMAKE_CXX_FLAGS=-ffp-contract=off",
                  "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON"]
     make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
+    if (build / "CMakeCache.txt").exists() and not (build / "build.ninja").exists():
+        # A failed compiler probe leaves an empty compiler ID cached.
+        (build / "CMakeCache.txt").unlink()
     run(*configure, "-DPS2_GENERATED=")
     run(*make, "eerecomp")
     translator = build / ("eerecomp" + EXE)
@@ -108,6 +124,8 @@ def compile_runner(src, gt4, slot, compiler, jobs):
         for name in ("entries.txt", "translation.json"):
             (stage / name).replace(game / name)
     run(*configure, f"-DPS2_GENERATED={generated}")
+    # Ninja cannot detect a truncated output with a newer modification time.
+    (build / RUNNER).unlink(missing_ok=True)
     run(*make, "ps2run")
     if os.name == "nt":
         for dll in (compiler.parent / "libwinpthread-1.dll", src / "third_party/sdl2/bin/SDL2.dll",
@@ -135,8 +153,14 @@ def remember_api(slot, log, requested):
     if os.name != "nt" or requested != "auto":
         return
     text = log.read_bytes()
-    if b"[gpu] graphics API: Vulkan (Direct3D 12 could not be used" in text:
-        (slot / "api.txt").write_text("vulkan")
+    preference = slot / "api.txt"
+    if b"[gs] WebGPU unavailable" in text:
+        # A driver change can invalidate a previously working fallback.
+        preference.unlink(missing_ok=True)
+    elif b"[gpu] graphics API: Vulkan (Direct3D 12 could not be used" in text:
+        preference.write_text("vulkan")
+    elif b"[gpu] graphics API: Direct3D 12 (Vulkan could not be used" in text:
+        preference.write_text("dx12")
 
 
 def warm(slot, disc, compiler, api):
@@ -157,9 +181,9 @@ def warm(slot, disc, compiler, api):
         remember_api(slot, log, api)
 
 
-def setup(args):
+def setup_locked(args):
     base = args.setup_dir
-    with locked(base):
+    with tempfile.TemporaryDirectory(dir=base) as temp:
         gt4 = args.gt4 or base / "gt4"
         tool = args.disc_tool or base / TOOL
         if not args.disc_tool and not args.direct:
@@ -172,35 +196,34 @@ def setup(args):
         if not compiler:
             raise RuntimeError("Clang++ is missing; on Windows use LLVM-MinGW")
         compiler = Path(compiler).absolute()
-        with tempfile.TemporaryDirectory(dir=base) as temp:
-            run(tool, args.disc, temp)
-            elf = Path(temp) / PROGRAM
-            key = hashlib.sha256()
-            key.update(elf.read_bytes())
-            key.update(backend.revision().encode())
-            key.update(str(compiler).encode())
-            key.update(subprocess.check_output([compiler, "--version"]))
-            for path in [ROOT / "tools/translate.py", *(gt4 / "scripts" / s for s in
-                         ("ee_entry_ledger.py", "ee_symbols.py", "spec2_entry_seeds.py"))]:
-                key.update(path.read_bytes())
-            slot = base / key.hexdigest()[:20]
-            if valid(slot) and (slot / "game" / PROGRAM).read_bytes() == elf.read_bytes():
-                print("Reusing verified EE build and warmed VU cache", flush=True)
-                return slot, compiler
-            (slot / "ready.json").unlink(missing_ok=True)
-            if args.direct:
-                raise RuntimeError("Setup missing or incomplete; run --prepare to repair it")
-            game = slot / "game"
-            game.mkdir(parents=True, exist_ok=True)
-            elf.replace(game / PROGRAM)
+        run(tool, args.disc, temp)
+        elf = Path(temp) / PROGRAM
+        deps = Path(temp) / DEPENDENCIES
+        if not deps.is_file():
+            raise RuntimeError("Rebuild tt-disc with dependency tracking before setup")
+        key = hashlib.sha256()
+        key.update(elf.read_bytes())
+        key.update(deps.read_bytes())
+        key.update(backend.revision().encode())
+        key.update(str(compiler).encode())
+        key.update(subprocess.check_output([compiler, "--version"]))
+        for path in [ROOT / "tools/translate.py", *(gt4 / "scripts" / s for s in
+                     ("ee_entry_ledger.py", "ee_symbols.py", "spec2_entry_seeds.py"))]:
+            key.update(path.read_bytes())
+        slot = base / key.hexdigest()[:20]
+        game = slot / "game"
+        if (valid(slot) and (game / PROGRAM).read_bytes() == elf.read_bytes()
+                and (game / DEPENDENCIES).read_bytes() == deps.read_bytes()):
+            print("Reusing verified EE build and warmed VU cache", flush=True)
+            return slot, compiler
+        (slot / "ready.json").unlink(missing_ok=True)
+        if args.direct:
+            raise RuntimeError("Setup missing or incomplete; run --prepare to repair it")
+        game.mkdir(parents=True, exist_ok=True)
+        elf.replace(game / PROGRAM)
+        deps.replace(game / DEPENDENCIES)
         src = base / ("src-" + backend.revision()[:12])
         downloads = base / "downloads"
-        bundled = ROOT / backend.ARCHIVE
-        if bundled.is_file() and not (downloads / backend.ARCHIVE).exists():
-            downloads.mkdir(exist_ok=True)
-            tmp = downloads / "backend.tmp"
-            shutil.copyfile(bundled, tmp)
-            tmp.replace(downloads / backend.ARCHIVE)
         backend.prepare(src, downloads)
         compile_runner(src, gt4, slot, compiler, args.jobs)
         # Never load partially written or corrupt libraries while repairing.
@@ -209,6 +232,13 @@ def setup(args):
         warm(slot, args.disc, compiler, args.api)
         publish(slot)
         return slot, compiler
+
+
+def set_vsync(env, vsync):
+    if vsync:
+        env["PS2_PRESENT_MODE"] = "fifo" if vsync == "on" else "immediate"
+        # SDL_CreateRenderer also handles fallback after a failed surface attach.
+        env["SDL_RENDER_VSYNC"] = "1" if vsync == "on" else "0"
 
 
 def play(args, slot, compiler):
@@ -221,8 +251,7 @@ def play(args, slot, compiler):
     if args.scale:
         env["PS2_SCALE"] = "2" if args.scale == "auto" else args.scale
         env["PS2_AUTO_SCALE"] = "1" if args.scale == "auto" else "0"
-    if args.vsync:
-        env["PS2_PRESENT_MODE"] = "fifo" if args.vsync == "on" else "immediate"
+    set_vsync(env, args.vsync)
     if args.presentation == "sdl":
         env["PS2_SDL_RENDERER"] = "1"
     command = [slot / "build" / RUNNER, PROGRAM, "--disc", args.disc, "--ntsc",
@@ -257,9 +286,10 @@ def main():
     p.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1))
     p.add_argument("--api", choices=("auto", "vulkan", "dx12", "software"), default="auto")
     p.add_argument("--presentation", choices=("standard", "sdl"), default="standard")
-    p.add_argument("--controls", choices=("classic", "racing-triggers", "wheel"), default="classic")
-    p.add_argument("--scale", choices=("auto", "1", "2", "3", "4", "6", "8"))
-    p.add_argument("--size", help="window width x height, e.g. 2560x1440")
+    p.add_argument("--controls", "--controller-layout", choices=("classic", "racing-triggers", "wheel"),
+                   default="classic")
+    p.add_argument("--scale", "--render-scale", choices=("auto", "1", "2", "3", "4", "6", "8"))
+    p.add_argument("--size", "--window-size", help="window width x height, e.g. 2560x1440")
     p.add_argument("--fullscreen", action="store_true")
     p.add_argument("--widescreen", action="store_true")
     p.add_argument("--vsync", choices=("on", "off"))
@@ -279,9 +309,12 @@ def main():
         args.gt4 = args.gt4.resolve()
     if args.disc_tool:
         args.disc_tool = args.disc_tool.resolve()
-    slot, compiler = setup(args)
-    if not args.prepare:
-        play(args, slot, compiler)
+    # The VU worker removes interrupted work directories on startup. A second
+    # launch must not remove the first one's pending jobs or relink its runner.
+    with locked(args.setup_dir):
+        slot, compiler = setup_locked(args)
+        if not args.prepare:
+            play(args, slot, compiler)
 
 
 if __name__ == "__main__":

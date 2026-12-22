@@ -1,0 +1,64 @@
+"""Build and run the patched desktop host without a disc, including a tiny EE program."""
+import argparse
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+import backend
+from build import EXE, run
+from probe import verify
+
+
+def fixture():
+    # Store 0x5aa5 at 0x101000 and wait for the host's NTSC frame limit.
+    code = struct.pack("<5I", 0x3C080010, 0x34095AA5, 0xAD091000, 0x1000FFFF, 0)
+    entry = 0x100000
+    header = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01", 2, 8, 1, entry,
+                         52, 0, 0, 52, 32, 1, 0, 0, 0)
+    segment = struct.pack("<8I", 1, 0x100, entry, entry, len(code), len(code), 5, 0x100)
+    return (header + segment).ljust(0x100, b"\0") + code
+
+
+def check(work, jobs):
+    source, build = work / "src", work / "build"
+    backend.prepare(source, work.parent / "downloads")
+    configure = ["cmake", "-G", "Ninja", "-S", source, "-B", build,
+                 "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
+    make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
+    run(*configure, "-DPS2_GENERATED=")
+    run(*make, "eerecomp")
+    with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=work) as tmp:
+        stage = Path(tmp)
+        program = stage / "test.elf"
+        program.write_bytes(fixture())
+        run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
+        run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
+        run(*make, "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
+        env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
+                   PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
+        runner = build / ("ps2run" + EXE)
+        with (stage / "boot.log").open("wb") as stream:
+            subprocess.run([runner, program.name, "--ntsc", "--frames", "2", "--no-record",
+                            "--misses", "misses.txt"], cwd=stage, env=env, timeout=60, check=True,
+                           stdout=stream, stderr=subprocess.STDOUT)
+        log = (stage / "boot.log").read_bytes()
+        if b"[peek] 00101000: 00005AA5" not in log:
+            raise RuntimeError(f"EE store not observed: {log[-1500:]!r}")
+        verify(stage, 2, captures=False)
+        subprocess.run([build / ("ps2eipendingtest" + EXE)], cwd=stage, env=env, check=True, timeout=30)
+        for profile in ("classic", "racing-triggers", "wheel"):
+            subprocess.run([build / ("ps2padtest" + EXE)], cwd=stage, check=True, timeout=90,
+                           env=dict(env, PS2_PAD_PROFILE=profile))
+        subprocess.run([build / ("ps2savetest" + EXE), stage / "cards"], cwd=stage,
+                       env=env, check=True, timeout=180)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--jobs", type=int, default=3)
+    args = parser.parse_args()
+    check(args.work.resolve(), args.jobs)

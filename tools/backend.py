@@ -12,6 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "patches"
+BUNDLE = ROOT / "runtime.zip"
 REV = "157e1781de61c1b338986a8f6350024838c048f1"
 ARCHIVE = f"ps2-native-recomp-{REV}.zip"
 ORIGIN = f"https://codeload.github.com/exoteric33/ps2-native-recomp/zip/{REV}"
@@ -71,7 +72,8 @@ def patches():
 
 def revision():
     digest = hashlib.sha256(SHA256.encode())
-    for path in [Path(__file__), *patches()]:
+    sources = [BUNDLE] if BUNDLE.is_file() else patches()
+    for path in [Path(__file__), *sources]:
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
@@ -85,14 +87,18 @@ def prepare(dest, cache, source_only=False):
         raise RuntimeError(f"Use a new directory for the changed backend: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        with zipfile.ZipFile(fetch(cache, ARCHIVE, ORIGIN, SHA256)) as archive:
-            archive.extractall(tmp)
         source = Path(tmp) / ARCHIVE[:-4]
-        # A parent checkout can otherwise make git skip patches silently.
-        env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(Path(tmp).resolve()))
-        for path in patches():
-            subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", path],
-                           cwd=source, env=env, check=True)
+        if BUNDLE.is_file():
+            with zipfile.ZipFile(BUNDLE) as archive:
+                archive.extractall(source)
+        else:
+            with zipfile.ZipFile(fetch(cache, ARCHIVE, ORIGIN, SHA256)) as archive:
+                archive.extractall(tmp)
+            # A parent checkout can otherwise make git skip patches silently.
+            env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(Path(tmp).resolve()))
+            for path in patches():
+                subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", path],
+                               cwd=source, env=env, check=True)
         if not (source / "host/auto_scale.hpp").is_file() or not (source / "host/wheel.hpp").is_file():
             raise RuntimeError("Desktop patches were skipped")
         if not source_only:

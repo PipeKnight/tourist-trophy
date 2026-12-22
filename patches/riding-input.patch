@@ -1,0 +1,93 @@
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -185,6 +185,6 @@
+     set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
+     set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
+-    set(Square, {kMouseLeft});
+-    set(Triangle, {kMouseRight});
++    set(Square, {SDL_SCANCODE_B, kMouseLeft});
++    set(Triangle, {SDL_SCANCODE_Z, kMouseRight});
+     set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
+     set(R1, {SDL_SCANCODE_F});
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -166,3 +166,4 @@
+ Uint32 g_menu_opened_ticks = 0;
+ bool g_block_input[2] = {};
++bool g_background = false;
+ int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+@@ -736,3 +737,7 @@
+     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
++#ifdef TT_PAD_TEST
++    const Uint8 *keys = tt_test_keys;
++#else
+     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
++#endif
+     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
+@@ -864,5 +869,6 @@
+-    if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
++    const bool unfocused = g_background && g_script.empty();
++    if (unfocused || g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+     if (g_block_input[port]) {
+-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
++        if (!unfocused && !pressed) g_block_input[port] = false;
+         pressed = 0;
+         lx = ly = rx = ry = 0x80;
+@@ -1466,3 +1472,5 @@
+         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
++            g_background = e.window.event == SDL_WINDOWEVENT_FOCUS_LOST;
++            if (g_background) g_wheel_up_until = g_wheel_down_until = 0;
+             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                 g_focus_gained_ticks = SDL_GetTicks();
+--- a/host/window.hpp
++++ b/host/window.hpp
+@@ -3,3 +3,8 @@
+ #include <functional>
+ 
++#ifdef TT_PAD_TEST
++#include <SDL_scancode.h>
++inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
++#endif
++
+ bool open_window(bool fullscreen);
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -787,3 +787,4 @@
+         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
++        target_compile_definitions(ps2padtest PRIVATE TT_PAD_TEST)
+         target_include_directories(ps2padtest PRIVATE runtime/src)
+         target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -294,3 +294,31 @@
+ 
++    set_up_pad(0);
++    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 1;
++    pump();
++    const auto brake = poll_state(0);
++    check(buttons(brake) == 0x8000 && brake[16] == 255 && brake[7] < 128, "keyboard brake and steering");
++    auto focus = [](Uint8 event) {
++        SDL_Event e{};
++        e.type = SDL_WINDOWEVENT;
++        e.window.event = event;
++        SDL_PushEvent(&e);
++        pump();
++    };
++    focus(SDL_WINDOWEVENT_FOCUS_LOST);
++    const auto lost = poll_state(0);
++    check(!buttons(lost) && !lost[16] && lost[7] == 128, "focus loss releases brake and steering");
++    focus(SDL_WINDOWEVENT_FOCUS_GAINED);
++    check(!buttons(poll_state(0)), "held brake stays blocked on refocus");
++    tt_test_keys[SDL_SCANCODE_B] = tt_test_keys[SDL_SCANCODE_A] = 0;
++    pump();
++    tt_test_keys[SDL_SCANCODE_SPACE] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x4000 && poll_state(0)[15] == 255, "keyboard throttle after release");
++    tt_test_keys[SDL_SCANCODE_SPACE] = 0;
++    tt_test_keys[SDL_SCANCODE_Z] = 1;
++    pump();
++    check(buttons(poll_state(0)) == 0x1000, "keyboard triangle");
++    tt_test_keys[SDL_SCANCODE_Z] = 0;
++    pump();
+     std::printf("controller A plugged in\n");
+     plug(0);

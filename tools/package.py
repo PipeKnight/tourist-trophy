@@ -21,6 +21,42 @@ PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
 
 
+def portable_installer(source):
+    # Keep the pinned downloader and archive verification. The game doesn't
+    # need the donor's developer shell, Bash, BusyBox or Unix build scripts.
+    script = (source / "scripts/portable.ps1").read_text(encoding="utf-8-sig")
+    script = script[script.index("param("):]
+    script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n" + \
+        script[script.index(")\n# Space to have free"):]
+    script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + \
+        script[script.index("    Set-Content -LiteralPath (Marker $tool)"):]
+    script = script[:script.index("function Write-EnvFiles")] + script[script.index("function Show-Version"):]
+    script = "\n".join(line for line in script.splitlines() if not line.strip().startswith(
+        ("Write-EnvFiles", "Show-Version 'bash'", "Show-Version 'busybox'", "Say 'Next:", "Say '  bash ")))
+    if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
+        raise RuntimeError("Unexpected portable bootstrap")
+    return script + "\n"
+
+
+def runtime_bundle(dest, work):
+    # Apply the patch stack once at package time. Ship only build inputs.
+    # Fixed ZIP metadata keeps the player's cache key stable across repacks.
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        src = Path(tmp) / "native"
+        backend.prepare(src, work / "downloads", source_only=True)
+        paths = [src / "CMakeLists.txt", src / "LICENSE"]
+        for folder in ("cmake", "runtime", "recomp", "host", "tests"):
+            paths.extend(p for p in (src / folder).rglob("*") if p.is_file() and
+                         (p.suffix in (".cmake", ".cpp", ".hpp", ".wgsl", ".inc") or
+                          p.name in ("LICENSE", "NOTICE")))
+        with zipfile.ZipFile(dest / backend.BUNDLE.name, "w") as archive:
+            for path in sorted(paths, key=lambda p: p.relative_to(src).as_posix()):
+                archive.writestr(zipfile.ZipInfo(path.relative_to(src).as_posix()),
+                                 path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+        if os.name == "nt":
+            (dest / "portable.ps1").write_text(portable_installer(src), encoding="utf-8-sig")
+
+
 def support(dest, work, gt4, tool):
     dest.mkdir(parents=True)
     if not gt4:
@@ -28,14 +64,9 @@ def support(dest, work, gt4, tool):
     if not tool:
         tool = build_disc_tool(gt4, work)
     shutil.copy2(tool, dest / ("tt-disc" + EXE))
-    archive = backend.fetch(work / "downloads", backend.ARCHIVE, backend.ORIGIN, backend.SHA256)
-    shutil.copyfile(archive, dest / backend.ARCHIVE)
-    if os.name == "nt":
-        with zipfile.ZipFile(archive) as source:
-            data = source.read(backend.ARCHIVE[:-4] + "/scripts/portable.ps1")
-            (dest / "portable.ps1").write_bytes(data)
-    for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE", backend.PATCH / "order.txt",
-                 *backend.patches(), *(ROOT / "tools" / (name + ".py") for name in
+    runtime_bundle(dest, work)
+    for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE",
+                 *(ROOT / "tools" / (name + ".py") for name in
                                        ("desktop", "backend", "build", "routes", "probe", "translate"))]:
         target = dest / path.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True)

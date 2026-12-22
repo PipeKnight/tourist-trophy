@@ -11,10 +11,64 @@
   }],
   "prepare": {
     "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
-    "args": ["--prepare", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
+    "args": ["--prepare", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"],
+    "label": "Compile the game from your DVD and warm the first race"
   },
   "start": {
     "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
     "args": ["--direct", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
-  }
+  },
+  "settings": [
+    {
+      "id": "display", "label": "Display mode", "in": "args",
+      "choices": [
+        {"label": "Windowed", "args": []},
+        {"label": "Fullscreen", "args": ["--fullscreen"]},
+        {"label": "1440p window", "args": ["--size", "2560x1440"]},
+        {"label": "4K window", "args": ["--size", "3840x2160"]},
+        {"label": "Ultrawide window", "args": ["--size", "3440x1440"]}
+      ]
+    },
+    {
+      "id": "aspect", "label": "Picture format", "in": "args",
+      "choices": [
+        {"label": "4:3", "args": []},
+        {"label": "Request 16:9", "args": ["--widescreen"]}
+      ]
+    },
+    {
+      "id": "render-scale", "label": "Internal resolution", "in": "args",
+      "choices": [
+        {"label": "Game window setting", "args": []},
+        {"label": "Native PS2", "args": ["--scale", "1"]},
+        {"label": "2x", "args": ["--scale", "2"]},
+        {"label": "Auto (2x to 1x)", "args": ["--scale", "auto"]}
+      ]
+    },
+    {
+      "id": "presentation", "label": "Window presentation", "in": "args",
+      "choices": [
+        {"label": "Standard", "args": []},
+        {"label": "SDL compatibility", "args": ["--presentation", "sdl"]}
+      ]
+    },
+    {
+      "id": "vsync", "label": "VSync", "in": "args",
+      "choices": [
+        {"label": "Default", "args": []},
+        {"label": "On", "args": ["--vsync", "on"]},
+        {"label": "Off", "args": ["--vsync", "off"]}
+      ]
+    },
+    {
+      "id": "controller-layout", "label": "Controller layout", "in": "args",
+      "choices": [
+        {"label": "Classic", "args": ["--controls", "classic"]},
+        {"label": "Racing triggers", "args": ["--controls", "racing-triggers"]},
+        {"label": "Wheel and pedals (input only)", "args": ["--controls", "wheel"]}
+      ]
+    }
+  ],
+  "saves": ["{data}/TouristTrophy.ps2", "{data}/keys.ini", "{data}/wheel.ini"],
+  "folders": {"logs": [{"path": "{data}/logs"}]}
 }

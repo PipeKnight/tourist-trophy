@@ -1,0 +1,91 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools import desktop as app
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        private = tempfile.TemporaryDirectory(prefix="TT [setup] ")
+        self.addCleanup(private.cleanup)
+        self.slot = Path(private.name)
+        self.lib = self.slot / "vu" / ("12345678-batch" + app.LIB)
+        self.unit = self.slot / "game/generated/unit_0001.cpp"
+        files = [self.unit, self.lib, self.slot / "game" / app.PROGRAM,
+                 self.slot / "game" / app.DEPENDENCIES, self.slot / "build" / app.RUNNER,
+                 self.slot / "game/entries.txt", self.unit.with_name("table.cpp"),
+                 self.unit.with_name("units.hpp")]
+        if os.name == "nt":
+            files.extend(self.slot / "build" / (name + ".dll") for name in
+                         ("libwinpthread-1", "SDL2", "dxcompiler", "dxil"))
+        for path in files:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(b"complete")
+        (self.slot / "game/translation.json").write_text(json.dumps({
+            "units": {f.name: app.fingerprint(f) for f in self.unit.parent.iterdir()}}))
+        app.publish(self.slot)
+        self.assertTrue(app.valid(self.slot))
+
+    def test_damage_and_interrupted_publish(self):
+        for path in (self.unit, self.lib, self.slot / "build" / app.RUNNER,
+                     self.slot / "game" / app.DEPENDENCIES):
+            path.write_bytes(b"corrupt!")
+            self.assertFalse(app.valid(self.slot))
+            path.unlink()
+            self.assertFalse(app.valid(self.slot))
+            path.write_bytes(b"complete")
+        ready = self.slot / "ready.json"
+        ready.rename(self.slot / "ready.tmp")
+        self.assertFalse(app.valid(self.slot))
+        ready.write_bytes(b'{"game":')
+        self.assertFalse(app.valid(self.slot))
+
+    def test_partial_receipt_cannot_hide_a_lost_unit(self):
+        receipt = self.slot / "ready.json"
+        data = json.loads(receipt.read_text())
+        del data["game/generated/" + self.unit.name]
+        self.unit.unlink()
+        receipt.write_text(json.dumps(data))
+        self.assertFalse(app.valid(self.slot))
+
+    def test_second_process_waits_and_abandoned_lock_recovers(self):
+        code = ("from tools.desktop import locked, Path, sys\n"
+                "print('ready', flush=True)\n"
+                "with locked(Path(sys.argv[1])): print('entered', flush=True)")
+        def child():
+            return subprocess.Popen([sys.executable, "-B", "-c", code, str(self.slot)],
+                                    stdout=subprocess.PIPE, text=True)
+        with app.locked(self.slot):
+            with child() as proc:
+                try:
+                    self.assertEqual(proc.stdout.readline().strip(), "ready")
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        proc.wait(timeout=0.25)
+                finally:
+                    proc.kill()
+        with child() as proc:
+            self.assertEqual(proc.communicate(timeout=90)[0], "ready\nentered\n")
+
+    def test_auto_recovery_and_manual_override(self):
+        log = self.slot / "warm.log"
+        log.write_text("[gpu] graphics API: Vulkan (Direct3D 12 could not be used, see above)\n")
+        with patch.object(app.os, "name", "nt"):
+            app.remember_api(self.slot, log, "auto")
+        self.assertEqual(app.environment(self.slot, "clang++", "auto")["PS2_GPU_BACKEND"], "vulkan")
+        self.assertEqual(app.environment(self.slot, "clang++", "dx12")["PS2_GPU_BACKEND"], "dx12")
+        self.assertNotIn("PS2_GPU_BACKEND", app.environment(self.slot, "clang++", "software"))
+        with patch.object(app.os, "name", "nt"):
+            log.write_text("[gpu] graphics API: Direct3D 12 (Vulkan could not be used, see above)\n")
+            app.remember_api(self.slot, log, "dx12")
+            self.assertEqual((self.slot / "api.txt").read_text(), "vulkan")
+            app.remember_api(self.slot, log, "auto")
+            self.assertEqual((self.slot / "api.txt").read_text(), "dx12")
+            log.write_text("[gs] WebGPU unavailable, using the software renderer\n")
+            app.remember_api(self.slot, log, "auto")
+            self.assertFalse((self.slot / "api.txt").exists())
