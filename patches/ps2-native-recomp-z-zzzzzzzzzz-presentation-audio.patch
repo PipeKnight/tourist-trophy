@@ -1,0 +1,44 @@
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -306,5 +306,4 @@
+     const double last = last_push_.load(std::memory_order_relaxed);
+     const double deadline = scale_deadline_.load(std::memory_order_relaxed);
+-    const double s_min = 1.0 / (deadline >= 0.0 && now >= deadline ? 5.0 : config_.max_ratio);
+     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
+     double s = 1.0;
+@@ -314,7 +313,13 @@
+     // producer is on time at 25 ms. Never wait beyond two PAL frames.
+     const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
+-    if (last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms) {
++    // A producer can be waiting on a full queue. Only spend the extra
++    // reserve on a short interruption to otherwise healthy playback.
++    const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
++    const bool stalled = overdue_push && rate >= kHealthy && now - last >= 0.032;
++    const bool normal = deadline >= 0.0 && now >= deadline && !stalled;
++    const double s_min = 1.0 / (normal ? 5.0 : config_.max_ratio);
++    if (overdue_push) {
+         const double usable = std::max(0.0, waiting_ms - kFloorMs);
+-        s = std::min(s, usable / 100.0);
++        s = std::min(s, usable / (stalled ? 300.0 : 100.0));
+     }
+     // Limit the historical reserve to two PAL frames. Retaining a single
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2174,3 +2174,3 @@
+     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;
+-    const bool automatic = g_auto_scale.enabled && stretch_max.empty() && config.stretch;
++    const bool automatic = (g_auto_scale.enabled || ps2::os::env("PS2_SCALE") == "4") && stretch_max.empty() && config.stretch;
+     if (automatic) config.max_ratio = 8.0;
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -6084,5 +6084,9 @@
+     if (g_dx12_compiler) {
+         const std::string no_limit = os::env("PS2_NO_LIMIT");
+-        if (!no_limit.empty() && no_limit != "0")
++        // Low Spec has little CPU headroom to absorb a blocked Mailbox
++        // present. Keep the guest frame limiter and all explicit overrides.
++        const bool low_spec = os::env("PS2_NO_VU_THREAD") == "1" &&
++                              os::env("PS2_HW_CHECK_THREADS") == "0";
++        if (low_spec || (!no_limit.empty() && no_limit != "0"))
+             for (std::size_t i = 0; i < caps.presentModeCount; ++i)
+                 if (caps.presentModes[i] == WGPUPresentMode_Immediate) g_present_mode = WGPUPresentMode_Immediate;

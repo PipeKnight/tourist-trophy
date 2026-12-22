@@ -1,0 +1,50 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -4814,5 +4814,5 @@
+ #else
+     // PS2_GPU_BACKEND=vulkan, dx12 or d3d12 (any letter case) picks the graphics API and nothing else is tried. Another value is said so
+-    // and ignored. Unset: Windows tries Direct3D 12 first and Vulkan if that cannot start (docs/speed.md: on the Intel laptop Direct3D 12
++    // and ignored. Unset: below 4x the Windows software rasterizer tries Direct3D 12 first and Vulkan if that cannot start (docs/speed.md: on the Intel laptop Direct3D 12
+     // draws the same pictures 18 to 52 % faster than Vulkan); elsewhere wgpu picks. The log line "[gpu] ... on <API>" names the API used.
+     if (std::string backend = os::env("PS2_GPU_BACKEND"); !backend.empty()) {
+@@ -4824,5 +4824,7 @@
+     if (order.empty()) {
+ #ifdef _WIN32
+-        if (hw::enabled()) {  // PS2_GPU_HW=1: on the one Windows laptop tried the card path ran faster on Vulkan while the painter is faster on Direct3D 12; PS2_GPU_BACKEND still wins.
++        // At 4x, large D3D12 shaders can block the start of a race for tens of seconds.
++        // Leave explicit requests alone and keep hardware D3D12 ahead of software adapters.
++        if (hw::enabled() || os::env("PS2_SCALE") == "4") {
+             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+@@ -5436,4 +5438,15 @@
+ #ifdef __EMSCRIPTEN__
+     if (has_mip) build_mip();  // the browser build has no threads
++#else
++    // A resumed race can need mipmaps on the first frame. Keep the wait out
++    // of live audio. Ordinary menu boots can overlap compilation with the intro.
++    const auto warm_mip = os::env("PS2_GS_WAIT_MIP");
++    if (has_mip && warm_mip != "0" &&
++        (warm_mip == "1" || !g_options.load_state_path.empty() || os::env("PS2_NO_VU_THREAD") == "1") &&
++        g_raster_mip_thread && g_raster_mip_thread->joinable()) {
++        g_raster_mip_thread->join();
++        g_raster_mip_ready.store(true, std::memory_order_release);
++        std::fprintf(stderr, "[gpu] mipmap compilation finished before gameplay\n");
++    }
+ #endif
+     release_module();
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -875,3 +875,3 @@
+         }
+-        else if (a == "--load-state" && i + 1 < argc) load_path = argv[++i];
++        else if (a == "--load-state" && i + 1 < argc) ps2::g_options.load_state_path = load_path = argv[++i];
+         else if (a == "--record" && i + 1 < argc) ps2::g_options.record_path = argv[++i];
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2007,3 +2007,6 @@
+     const std::string stretch = ps2::os::env("PS2_AUDIO_STRETCH"), stretch_max = ps2::os::env("PS2_AUDIO_STRETCH_MAX");
+     config.stretch = stretch != "0";
++    // At 4x the first heavy draws can take several device callbacks.
++    // Keep the normal latency target and stay below the producer's pacing limit.
++    if (ps2::os::env("PS2_SCALE") == "4") config.restart_ms = 75.0;
+     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;

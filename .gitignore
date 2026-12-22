@@ -18,6 +18,10 @@ SCUS_*
 *.ps2
 *.psu
 *.log
+*.state
+*.ppm
+*.raw
+*.ps2.lock
 *.exe
 *.dll
 *.lib

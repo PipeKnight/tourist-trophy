@@ -34,14 +34,15 @@ def build_disc_tool(gt4, work):
         ["cargo", "build", "--locked", "--manifest-path", gt4 / "launcher/Cargo.toml",
          "--target-dir", cargo, "-p", "gt4l-disc", "--message-format=json-render-diagnostics"],
         encoding="utf-8")
-    # Cargo can put intermediate crates outside --target-dir (build.build-dir).
-    deps = next(Path(file).parent for item in map(json.loads, artifacts.splitlines())
-                if item["reason"] == "compiler-artifact" and item["target"]["name"] == "gt4l_core"
-                for file in item["filenames"] if file.endswith(".rlib"))
+    # New Cargo layouts can put every crate in its own build/<crate>/<id>/out.
+    # rustc also needs transitive dependencies and the proc-macro libraries.
+    deps = sorted({Path(file).parent for item in map(json.loads, artifacts.splitlines())
+                   if item["reason"] == "compiler-artifact"
+                   for file in item["filenames"] if file.endswith((".rlib", ".dll", ".dylib", ".so"))})
     tool = work / ("tt-disc" + EXE)
     run("rustc", "--edition", "2021", ROOT / "tools/disc.rs",
         "--extern", f"gt4l_disc={cargo / 'debug/libgt4l_disc.rlib'}",
-        "-L", f"dependency={deps}", "-o", tool)
+        *(f"-Ldependency={directory}" for directory in deps), "-o", tool)
     return tool
 
 

@@ -1,0 +1,1060 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -156,6 +156,7 @@
+ WGPUComputePipeline g_raster_mip = nullptr;
+ // The draw program for batches whose tile lists are kept per strip (PS2_GPU_STRIPS, STRIPS in gs.wgsl), plain and with mipmap levels (built with
+ // g_raster_mip); nullptr without strips.
++WGPUComputePipeline g_color32 = nullptr;
+ WGPUComputePipeline g_raster_strips = nullptr, g_raster_strips_mip = nullptr;
+ std::thread *g_raster_mip_thread = nullptr;  // never destroyed: a running thread's destructor at exit would end the program
+ std::atomic<bool> g_raster_mip_ready{false};
+@@ -166,12 +167,15 @@
+     std::uint32_t x, y;
+     std::uint32_t param;
+     bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
+-    bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
++    bool strips = false;
++    bool color32 = false; // Plain raster, 32-bit color with 16-bit depth only.
++    // kRaster strips: the batch's tile lists are kept per strip (g_raster_strips)
+ };
+ 
+ // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, and waits here, once, until it is built.
+ WGPUComputePipeline pipeline_of(const Command &c) {
+     if (c.pipeline != kRaster) return g_pipelines[c.pipeline];
++    if (c.color32) return g_color32;
+     if (!c.mip) return c.strips ? g_raster_strips : g_pipelines[kRaster];
+     if (!g_raster_mip_ready.load(std::memory_order_acquire)) {
+         std::lock_guard<std::mutex> lock(g_raster_mip_lock);
+@@ -2997,7 +3001,12 @@
+     }
+     if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
+     const std::uint32_t groups = raster_groups(lists);
+-    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split});
++    // A batch shares the target formats. Strip and mip variants use the
++    // normal programs, including those with a table but no mip reads.
++    const bool color32 = g_color32 && g_scale == 6 && b.fpsm == PSMCT32 &&
++                         (b.zpsm == PSMZ16 || b.zpsm == PSMZ16S) &&
++                         !lists.strips && !g_split && !g_live && !hw::enabled() && mip_offset == 0xFFFFFFFFu;
++    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split, color32});
+     g_shape_params.push_back(param);
+     if (job) {  // the helper has the records; the slots wait for its numbers
+         job->param = param;
+@@ -3763,7 +3772,7 @@
+         pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+     }
+     Pipeline current = kPipelines;
+-    bool current_mip = false, current_strips = false;  // a batch kept per strip runs another program (g_raster_strips)
++    bool current_mip = false, current_strips = false, current_color32 = false;  // a batch kept per strip runs another program (g_raster_strips)
+     ++g_submits;
+     ++g_total_passes;
+     static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
+@@ -3783,12 +3792,13 @@
+         ++command_index;
+         ++g_dispatches[c.pipeline];
+         if (skip & (1u << c.pipeline)) continue;
+-        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
++        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.color32 != current_color32) {
+             wt::Scope s(wt::kSetPipeline);
+             wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+             current = c.pipeline;
+             current_mip = c.mip;
+             current_strips = c.strips;
++            current_color32 = c.color32;
+         }
+         const std::uint32_t offset = c.param * kParamStride;
+         {
+@@ -3979,17 +3989,18 @@
+         for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
+             WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
+             Pipeline current = kPipelines;
+-            bool current_mip = false, current_strips = false;
++            bool current_mip = false, current_strips = false, current_color32 = false;
+             for (std::size_t n = 0; n < g_bench.subs[i].commands.size(); ++n) {
+                 const Command &c = g_bench.subs[i].commands[n];
+                 if (skip & (1u << c.pipeline)) continue;
+                 if (size_filter && size_filter <= 2 && c.pipeline == kRaster && ((c.x * c.y <= 8u) == (size_filter == 1))) continue;  // 1: leave out the small runs (8 tiles or fewer), 2: leave out the big ones
+                 if (size_filter >= 3 && c.pipeline == kRaster && (g_bench_glow[i][n] != 0) == (size_filter == 3)) continue;  // 3: leave out the full-screen sprite passes (lane glow), 4: leave out all the others
+-                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
++                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.color32 != current_color32) {
+                     wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+                     current = c.pipeline;
+                     current_mip = c.mip;
+                     current_strips = c.strips;
++                    current_color32 = c.color32;
+                 }
+                 const std::uint32_t offset = c.param * kParamStride;
+                 wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
+@@ -4882,7 +4893,7 @@
+ // Only Auto pays the additional compilation cost at initialization.
+ struct NativePrograms {
+     WGPUComputePipeline plain[kPipelines]{};
+-    WGPUComputePipeline mip{}, strips{}, strips_mip{};
++    WGPUComputePipeline mip{}, strips{}, strips_mip{}, color32{};
+     bool ready = false;
+     void exchange() {
+         if (g_raster_mip_thread) {
+@@ -4893,6 +4904,7 @@
+         g_raster_mip_ready.store(true, std::memory_order_release);
+         for (int i = 0; i < kPipelines; ++i) std::swap(plain[i], g_pipelines[i]);
+         std::swap(mip, g_raster_mip);
++        std::swap(color32, g_color32);
+         std::swap(strips, g_raster_strips);
+         std::swap(strips_mip, g_raster_strips_mip);
+     }
+@@ -4900,11 +4912,111 @@
+         for (auto &p : plain) if (p) wgpuComputePipelineRelease(p);
+         if (mip) wgpuComputePipelineRelease(mip);
+         if (strips) wgpuComputePipelineRelease(strips);
++        if (color32) wgpuComputePipelineRelease(color32);
+         if (strips_mip) wgpuComputePipelineRelease(strips_mip);
+         *this = {};
+     }
+ };
+ static NativePrograms native_programs;
++
++static bool scope_ok(bool *rejected = nullptr) {
++    std::atomic<int> result{0};
++    WGPUPopErrorScopeCallbackInfo cb = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
++    cb.mode = WGPUCallbackMode_AllowProcessEvents;
++    cb.userdata1 = &result;
++    cb.callback = [](WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView, void *data, void *) {
++        static_cast<std::atomic<int> *>(data)->store(
++            status != WGPUPopErrorScopeStatus_Success ? -1 :
++            type == WGPUErrorType_NoError ? 1 : type == WGPUErrorType_Validation ? -2 : -1);
++    };
++    wgpuDevicePopErrorScope(g_device, cb);
++    while (!result.load()) wgpuDevicePoll(g_device, true, nullptr);
++    if (rejected) *rejected = result.load() == -2;
++    return result.load() > 0;
++}
++
++static bool reserve_scale(unsigned requested, NativeBuffers &pending) {
++    WGPULimits limits = WGPU_LIMITS_INIT;
++    const std::uint64_t scratch = 2ull * kMemorySize * requested * requested;
++    if (wgpuDeviceGetLimits(g_device, &limits) != WGPUStatus_Success ||
++        limits.maxStorageBufferBindingSize < scratch || limits.maxBufferSize < scratch ||
++        hw::enabled() || g_live || hwcache::g_on || g_bench.configured) {
++        std::fprintf(stderr, "[gpu] %ux unavailable for this device or mode\n", requested);
++        return false;
++    }
++    // Reserve all three scale-dependent buffers before committing the new size.
++    // Limits alone cannot tell us whether the driver still has space.
++    wgpuDevicePushErrorScope(g_device, WGPUErrorFilter_OutOfMemory);
++    pending.vram = make_buffer(scratch / 2, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
++    pending.scratch = make_buffer(scratch, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
++    pending.readback = make_buffer(scratch / 2, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    if (!scope_ok() || !pending.vram || !pending.scratch || !pending.readback ||
++        os::env("PS2_TEST_REJECT_ULTRA") == "1") {
++        pending.clear();
++        std::fprintf(stderr, "[gpu] %ux buffer reservation failed\n", requested);
++        return false;
++    }
++    std::fprintf(stderr, "[gpu] %ux reserved %llu MiB\n", requested, static_cast<unsigned long long>(2 * scratch >> 20));
++    return true;
++}
++
++static void install_scale(NativeBuffers &pending) {
++    g_vram = pending.vram;
++    g_scratch = pending.scratch;
++    g_readback = pending.readback;
++    pending = {};
++}
++
++static std::uint32_t startup_scale(int requested) {
++    if (requested != 6 && requested != 8) return requested >= 1 && requested <= 4 ? requested : 1;
++    NativeBuffers pending;
++    if (!reserve_scale(requested, pending)) {
++        std::fprintf(stderr, "[gpu] falling back to 1x\n");
++        return 1;
++    }
++    install_scale(pending);
++    return static_cast<unsigned>(requested);
++}
++
++// A validation failure for the embedded shader is repeatable on this device.
++// Never remember OOM, scope failures or the result of a user-supplied shader.
++static bool invalid_ultra[2]{};
++static bool unavailable_program(unsigned scale) {
++    return (scale == 6 || scale == 8) && invalid_ultra[scale == 8] && os::env("PS2_GS_SHADER").empty();
++}
++
++static bool checked_programs(std::uint32_t scale) {
++    // Error objects can be non-null. Always pop both scopes before deciding.
++    wgpuDevicePushErrorScope(g_device, WGPUErrorFilter_OutOfMemory);
++    wgpuDevicePushErrorScope(g_device, WGPUErrorFilter_Validation);
++    const bool built = compile_pipelines(scale);
++    bool rejected = false;
++    const bool valid = scope_ok(&rejected);
++    const bool allocated = scope_ok();
++    const bool inject = scale >= 6 && os::env("PS2_TEST_REJECT_PIPELINE") == "1";
++    if (scale >= 6 && allocated && (rejected || inject) && os::env("PS2_GS_SHADER").empty())
++        invalid_ultra[scale == 8] = true;
++    return built && valid && allocated && !inject;
++}
++
++// Cache the 1x return path independently of Auto's reserved native buffers.
++// Keep pipelines only, and still reserve memory transactionally on every switch.
++static NativePrograms ultra_programs[3];
++static NativePrograms &fixed_programs(unsigned scale) {
++    return ultra_programs[scale == 1 ? 2 : scale == 8 ? 1 : 0];
++}
++static bool activate_scale(unsigned scale) {
++    if (scale == 1 || scale >= 6) {
++        auto &slot = fixed_programs(scale);
++        if (slot.ready) {
++            slot.exchange();
++            slot.ready = false;
++            std::fprintf(stderr, "[gpu] reused %ux programs\n", scale);
++            return true;
++        }
++    }
++    return checked_programs(scale);
++}
+ 
+ bool init(Mode m) {
+     if (m == Mode::off) return false;
+@@ -4937,7 +5049,7 @@
+ #ifdef _WIN32
+         // At 4x, large D3D12 shaders can block the start of a race for tens of seconds.
+         // Leave explicit requests alone and keep hardware D3D12 ahead of software adapters.
+-        if (hw::enabled() || os::env("PS2_SCALE") == "4") {
++        if (hw::enabled() || os::env("PS2_SCALE") == "4" || os::env("PS2_SCALE") == "6" || os::env("PS2_SCALE") == "8") {
+             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+         } else
+@@ -4999,7 +5111,7 @@
+             g_bench.reps = std::clamp<unsigned long long>(reps, 1, 500);
+         }
+     }
+-    if (const char *scale = std::getenv("PS2_SCALE")) g_scale = std::clamp<std::uint32_t>(static_cast<std::uint32_t>(std::atoi(scale)), 1u, 4u);
++    if (const char *scale = std::getenv("PS2_SCALE")) g_scale = startup_scale(std::atoi(scale));
+     ps2::set_video_scale(g_scale);
+     // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
+     // default), 2 sharpest
+@@ -5035,7 +5147,7 @@
+     g_split = (strips_env == "2" || split_intel_default) && (g_tile == 4 || g_tile == 8) && !hw::enabled();
+     g_split_why = split_intel_default ? "Intel default; PS2_GPU_STRIPS=0 turns it off" : "PS2_GPU_STRIPS=2";
+     g_field_words = (1u << 19) * g_scale * g_scale;
+-    g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
++    if (g_scale <= 4) g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+     std::vector<std::uint32_t> tables;
+     swizzle_tables(tables);
+     g_swizzle = tables;
+@@ -5043,7 +5155,7 @@
+     g_tables = make_buffer(tables.size() * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+     wgpuQueueWriteBuffer(g_queue, g_tables, 0, tables.data(), tables.size() * 4);
+     g_clut = make_buffer(static_cast<std::uint64_t>(kClutSlots) * kClutEntries * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+-    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
++    if (g_scale <= 4) g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+     g_cache = make_buffer(static_cast<std::uint64_t>(kCacheWords) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+     init_tex_overrides();
+     const std::uint64_t decoded_words = static_cast<std::uint64_t>(kCachedWords) + kDecodedWords + (g_tex_overrides_enabled ? kDecodedOverrideWords : 0);
+@@ -5054,7 +5166,7 @@
+     g_dec_stat = !os::env("PS2_DECODE_CACHE_STAT").empty();
+     dec_reset();
+     g_cache_copy.assign(kCacheWords, 0);
+-    g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    if (g_scale <= 4) g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+     native_buffers.clear();
+ #ifdef _WIN32
+     if (g_scale == 2 && g_prime_startup_uploads && !hw::enabled() && !hwcache::g_on &&
+@@ -5101,7 +5213,47 @@
+         if (!native_programs.ready) native_programs.clear();
+         else std::fprintf(stderr, "[gpu] Auto scale prepared native programs\n");
+     }
+-    if (!compile_pipelines(g_scale)) return false;
++    for (auto &slot : ultra_programs) slot.clear();
++    for (auto &failed : invalid_ultra) failed = false;
++    if (g_scale >= 6 && !checked_programs(g_scale)) {
++        NativePrograms failed;
++        failed.exchange();
++        failed.clear();
++        NativeBuffers high{g_vram, g_scratch, g_readback};
++        high.clear();
++        g_vram = g_scratch = g_readback = nullptr;
++        NativeBuffers base;
++        if (!reserve_scale(1, base)) return false;
++        install_scale(base);
++        g_scale = 1;
++        ps2::set_video_scale(1);
++        g_copy_words = 1u << 20;
++        g_field_words = 1u << 19;
++        tiles::configure(1, g_tile, g_strips, g_strip_ratio);
++        std::fprintf(stderr, "[gpu] startup pipeline rollback to 1x\n");
++    }
++    if (g_scale <= 4 && !compile_pipelines(g_scale)) return false;
++    const auto warm = os::env("PS2_PREWARM_ULTRA");
++    if ((warm == "1" || (warm.empty() && g_scale >= 6)) && !hw::enabled() && !g_bench.configured &&
++        os::env("PS2_GS_SHADER").empty() && os::env("PS2_AUTO_SCALE") != "1") {
++        WGPULimits limits = WGPU_LIMITS_INIT;
++        if (wgpuDeviceGetLimits(g_device, &limits) == WGPUStatus_Success) {
++            NativePrograms active;
++            active.exchange();
++            for (unsigned scale : {6u, 8u, 1u}) {
++                if (scale == 1 && g_scale < 6) continue;
++                const auto bytes = 2ull * kMemorySize * scale * scale;
++                if (scale == g_scale || unavailable_program(scale) ||
++                    bytes > limits.maxStorageBufferBindingSize || bytes > limits.maxBufferSize) continue;
++                auto &slot = fixed_programs(scale);
++                slot.ready = checked_programs(scale);
++                slot.exchange();
++                if (!slot.ready) slot.clear();
++                else std::fprintf(stderr, "[gpu] prepared %ux programs\n", scale);
++            }
++            active.exchange();
++        }
++    }
+     ensure_capacity();
+     if (hw::enabled() && !g_bench.configured && os::env("PS2_GPU_HW_LIVE") != "0") {  // PS2_GPU_HW=1 without the bench draws the running game's plain shapes on the card
+         hw::Context hc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_cache, g_layout, {}, kUpload, kLoadClut, kRaster, kDecode, kSnapshot, g_scale, nullptr, bytes_of_vram(), kGsShader};
+@@ -5184,7 +5336,19 @@
+ #endif
+     // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
+     const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
++    // A group still processes 64 native pixels. At 4x and above,
++    // cooperate on each upload with four lanes instead of a long strided loop.
++    const bool wide_upload = requested_scale >= 4 &&
++        (shader_text.empty() || shader_text.find("override UPLOAD_GROUP") != std::string::npos);
+     const bool has_fma = shader_text.empty() || shader_text.find("override EXPLICIT_FMA") != std::string::npos;
++    const auto af = os::env("PS2_ROAD_AF");
++    const unsigned taps = af == "4" ? 4u : af == "2" ? 2u : 0u;
++    const auto filter = os::env("PS2_MIP_FILTER");
++    const unsigned mip_mode = filter == "base" ? 1u : filter == "blend" ? 2u : 0u;
++    const bool road_options = shader_text.empty() || (shader_text.find("override AF_TAPS") != std::string::npos &&
++        shader_text.find("override MIP_MODE") != std::string::npos);
++    if (road_options && (taps || mip_mode))
++        std::fprintf(stderr, "[gpu] perspective filter %u taps, mip mode %u\n", taps, mip_mode);
+     const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
+     const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
+     const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
+@@ -5207,13 +5371,13 @@
+     const bool edges = g_scale_edges;
+     // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one. `strips`: the draw program for
+     // lists per strip (STRIPS in gs.wgsl, PS2_GPU_STRIPS)
+-    auto make_pipeline = [=](int entry, bool mip, bool strips = false) {
++    auto make_pipeline = [=](int entry, bool mip, bool strips = false, bool color32 = false) {
+         WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+         cd.layout = g_pipeline_layout;
+         cd.compute.module = module;
+         cd.compute.entryPoint = view(kEntryPoints[entry]);
+         // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
+-        WGPUConstantEntry constants[9];
++        WGPUConstantEntry constants[14];
+         std::size_t count = 0;
+         const auto set = [&](bool declared, const char *key, double value) {
+             if (!declared) return;
+@@ -5223,10 +5387,14 @@
+             ++count;
+         };
+         set(true, "SCALE", static_cast<double>(scale));
++        set(color32, "COLOR32", 1.0);
++        set(wide_upload && entry == kUpload, "UPLOAD_GROUP", 256.0);
+         set(has_tile, "TILE", static_cast<double>(tile));
+         set(has_fma, "EXPLICIT_FMA", explicit_fma ? 1.0 : 0.0);
+         set(has_sharp, "SHARP", static_cast<double>(sharp));
+         set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
++        set(road_options && entry == kRaster, "AF_TAPS", static_cast<double>(taps));
++        set(road_options && entry == kRaster, "MIP_MODE", static_cast<double>(mip_mode));
+         set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
+         set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
+         set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
+@@ -5244,6 +5412,8 @@
+         g_raster_mip_thread = nullptr;
+     }
+     if (g_raster_mip) wgpuComputePipelineRelease(g_raster_mip);
++    if (g_color32) wgpuComputePipelineRelease(g_color32);
++    g_color32 = nullptr;
+     if (g_raster_strips) wgpuComputePipelineRelease(g_raster_strips);
+     if (g_raster_strips_mip) wgpuComputePipelineRelease(g_raster_strips_mip);
+     for (int i = 0; i < kPipelines; ++i) {
+@@ -5274,9 +5444,23 @@
+ #endif
+     for (int i = 0; i < kPipelines; ++i) {
+         g_pipelines[i] = make_pipeline(i, false);
+-        if (!g_pipelines[i]) return false;
+-    }
+-    if (strips && !(g_raster_strips = make_pipeline(kRaster, false, true))) return false;
++        if (!g_pipelines[i]) { release_module(); return false; }
++    }
++#ifdef _WIN32
++    if (scale == 6 && (taps == 2 || taps == 4) && g_vendor_id == 0x10de && shader_text.empty() && !hw::enabled() &&
++        !g_split && os::env("PS2_GS_COLOR32") != "0") {
++        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++            if (info.adapterType == WGPUAdapterType_DiscreteGPU &&
++                info.backendType == WGPUBackendType_D3D12) {
++                g_color32 = make_pipeline(kRaster, false, false, true);
++                if (g_color32) std::fprintf(stderr, "[gpu] 6x 32-bit color / 16-bit depth specialization\n");
++            }
++            wgpuAdapterInfoFreeMembers(info);
++        }
++    }
++#endif
++    if (strips && !(g_raster_strips = make_pipeline(kRaster, false, true))) { release_module(); return false; }
+     std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+ #ifdef __EMSCRIPTEN__
+     if (has_mip) build_mip();  // the browser build has no threads
+@@ -5285,7 +5469,7 @@
+     // of live audio. Ordinary menu boots can overlap compilation with the intro.
+     const auto warm_mip = os::env("PS2_GS_WAIT_MIP");
+     if (has_mip && warm_mip != "0" &&
+-        (warm_mip == "1" || !g_options.load_state_path.empty() || os::env("PS2_NO_VU_THREAD") == "1") &&
++        (warm_mip == "1" || scale >= 6 || !g_options.load_state_path.empty() || os::env("PS2_NO_VU_THREAD") == "1") &&
+         g_raster_mip_thread && g_raster_mip_thread->joinable()) {
+         g_raster_mip_thread->join();
+         g_raster_mip_ready.store(true, std::memory_order_release);
+@@ -6336,7 +6520,12 @@
+ std::uint32_t scale() { return g_scale; }
+ 
+ void set_scale(std::uint32_t new_scale) {
+-    new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);
++    if (new_scale != 6 && new_scale != 8) new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);
++    if (unavailable_program(new_scale)) {
++        std::fprintf(stderr, "[gpu] skipped rejected %ux programs, retaining %ux\n", new_scale, g_scale);
++        ps2::set_video_scale(g_scale);
++        return;
++    }
+     if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
+         ps2::set_video_scale(g_scale);
+         return;
+@@ -6362,9 +6551,27 @@
+         }
+     }
+ #endif
++    // Resolve the previous sample zero and expand it on the device. Leave
++    // instrumentation, custom shaders and the Auto Scale path untouched.
++    bool expand = false;
++    if (new_scale >= 6 && !stat::g_on && !g_tex_overrides_enabled &&
++        !g_tex_dump_enabled && os::env("PS2_GS_SHADER").empty()) {
++        const auto mode = os::env("PS2_GPU_SCALE_COPY");
++        expand = mode == "1";
++#ifdef _WIN32
++        if (mode.empty() && g_vendor_id == 0x10de) {
++            WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++            if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++                expand = info.adapterType == WGPUAdapterType_DiscreteGPU &&
++                    (info.backendType == WGPUBackendType_D3D12 || info.backendType == WGPUBackendType_Vulkan);
++                wgpuAdapterInfoFreeMembers(info);
++            }
++        }
++#endif
++    }
+     std::vector<std::uint32_t> base_vram;
+     WGPUBuffer resolved = nullptr;
+-    if (on_device) {
++    if (on_device || expand) {
+         // Resolve exactly as download() would. Retain the old scratch buffer
+         // until its contents have been queued for the new native VRAM.
+         flush_all();
+@@ -6381,6 +6588,32 @@
+     drop_stream();
+     // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
+ 
++    NativeBuffers pending;
++    const bool staged = !(new_scale == 1 && native_programs.ready);
++    if (staged) {
++        if (!reserve_scale(new_scale, pending)) {
++            ps2::set_video_scale(g_scale);
++            std::fprintf(stderr, "[gpu] retained previous scale %ux\n", g_scale);
++            return;
++        }
++        // Keep the old pipelines and every byte of VRAM until compilation succeeds.
++        NativePrograms previous;
++        previous.exchange();
++        if (!activate_scale(new_scale)) {
++            previous.exchange();
++            previous.clear();
++            pending.clear();
++            ps2::set_video_scale(g_scale);
++            std::fprintf(stderr, "[gpu] pipeline rollback to %ux\n", g_scale);
++            return;
++        }
++        if ((g_scale >= 6 || (g_scale == 1 && new_scale >= 6)) && os::env("PS2_GS_SHADER").empty()) {
++            auto &slot = fixed_programs(g_scale);
++            std::swap(previous, slot);
++            slot.ready = true;
++        }
++        previous.clear();
++    }
+     g_scale = new_scale;
+     ps2::set_video_scale(g_scale);
+     g_copy_words = (1u << 20) * g_scale * g_scale;
+@@ -6389,7 +6622,7 @@
+     g_strips = tiles::strips() != 0;
+ 
+     if (g_vram) wgpuBufferRelease(g_vram);
+-    if (g_scratch && !on_device) wgpuBufferRelease(g_scratch);
++    if (g_scratch && !on_device && !expand) wgpuBufferRelease(g_scratch);
+     // Releasing active 2x programs here can block the first native frame.
+     // Park one set after draining submissions. The prepared native set
+     // replaces the empty slots below. A later manual change releases it.
+@@ -6400,7 +6633,9 @@
+         std::fprintf(stderr, "[gpu] Auto scale retained previous programs\n");
+     }
+     if (g_readback) wgpuBufferRelease(g_readback);
+-    if (!native_buffers.take(on_device)) {
++    if (staged) {
++        install_scale(pending);
++    } else if (!native_buffers.take(on_device)) {
+         g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+         g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+         g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+@@ -6427,19 +6662,21 @@
+         native_programs.exchange();
+         native_programs.clear();
+         std::fprintf(stderr, "[gpu] Auto scale reused native programs\n");
+-    } else {
+-        compile_pipelines(g_scale);
+     }
+ 
+     g_have_previous = false;
+-    if (on_device) {
+-        copy_buffer(resolved, 0, g_vram, 0, kMemorySize);
++    if (on_device || expand) {
++        copy_buffer(resolved, 0, expand ? g_scratch : g_vram, 0, kMemorySize);
++        if (expand) {
++            dispatch_linear(kResolve, g_copy_words, push_params({0x80000000u}));
++            submit();
++        }
+         wgpuBufferRelease(resolved);
+         // Same invalidation as write_state() for a native image with no CLUT change.
+         ++g_picture_epoch;
+         dec_reset();
+         std::fill(std::begin(g_rendered), std::end(g_rendered), false);
+-        std::fprintf(stderr, "[gpu] Auto scale resolved VRAM on device\n");
++        std::fprintf(stderr, expand ? "[gpu] expanded VRAM on device\n" : "[gpu] Auto scale resolved VRAM on device\n");
+     } else {
+         write_state(base_vram, 1, {});
+     }
+@@ -6461,7 +6698,7 @@
+ }
+ 
+ void apply_pending_scale() {
+-    const std::uint32_t wanted = std::clamp<std::uint32_t>(ps2::video_scale(), 1u, 4u);
++    const std::uint32_t wanted = ps2::video_scale();
+     if (wanted != g_scale) set_scale(wanted);
+ }
+ 
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -29,6 +29,8 @@
+ // the host builds the draw program twice: HAS_MIP = false (plain, the one every draw without mipmap words uses, built at start) and
+ // HAS_MIP = true (built in the background, used by the batches that carry a mipmap table). With false every use below folds away.
+ override HAS_MIP: bool = false;
++override AF_TAPS: u32 = 0u;
++override MIP_MODE: u32 = 0u;
+ 
+ // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
+ // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
+@@ -295,14 +297,18 @@
+ }
+ 
+ 
+-// One upload command: records of 12 words (prm(0) where, prm(1) how many), one thread per pixel in the order the pixels arrive. With prm(3) = 1
++// One upload command: records of 12 words (prm(0) where, prm(1) how many), 64 native pixels per group in transfer order. With prm(3) = 1
+ // (gpu.cpp emit_pre, PS2_GPU_UPLOAD_BLOCKS) the records have 16 words and each workgroup takes an 8 x 8 square of a record's rectangle instead:
+ // word 11 is the record's first square, 12 and 13 the column and row of its top-left square, 14 the squares per row. The same pixel gets the same
+ // value through the same write as before; only which thread does it changes. The squares make the threads that run side by side write
+ // neighbouring places of graphics memory (a 32-bit texture's 8 x 8 block is 256 bytes in a row), and the search for the record and the
+ // division of a pixel's number by the row width are done once per square instead of once per pixel.
+-@compute @workgroup_size(64)
+-fn upload(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
++override UPLOAD_GROUP: u32 = 64u;
++@compute @workgroup_size(UPLOAD_GROUP)
++fn upload(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) thread: u32) {
++    let lanes = UPLOAD_GROUP / 64u;
++    let lane = thread % lanes;
++    let lid = thread / lanes;
+     let records = prm(0u);
+     var r = 0u;
+     var k = 0u;
+@@ -339,7 +345,7 @@
+         x = ux & 0x7FFu;
+         y = uy & 0x7FFu;
+     } else {
+-    let i = gid.x + gid.y * 64u * 1024u;
++    let i = gid.x / lanes + gid.y * 64u * 1024u;
+     if (i >= prm(2u)) {
+         return;
+     }
+@@ -373,12 +379,20 @@
+     // replace the finer depth of a scaled picture with one value per pixel, and the shapes drawn against it afterwards (lights
+     // a hair in front of a slanted ceiling) would fail in stripes. A changed value is written to every sample as before.
+     if (SCALE > 1u && (psm == 0x30u || psm == 0x31u || psm == 0x32u || psm == 0x3Au)) {
++        // Depth restore compares sample zero before any write. Keep one owner.
++        if (lane != 0u) { return; }
+         let l = locate(psm, data[r], data[r + 1u], x, y);
+         if (((atomicLoad(&vram[l.word * SCALE * SCALE]) >> l.shift) & l.mask) == (v & l.mask)) {
+             return;
+         }
+-    }
+-    write_pixel(psm, data[r], data[r + 1u], x, y, v);
++        write_pixel(psm, data[r], data[r + 1u], x, y, v);
++        return;
++    }
++    // Adjacent lanes write adjacent samples of a native texel.
++    let out = locate(psm, data[r], data[r + 1u], x, y);
++    for (var sample_id = lane; sample_id < SCALE * SCALE; sample_id += lanes) {
++        store(out, sample_id, v);
++    }
+ }
+ 
+ @compute @workgroup_size(64)
+@@ -978,6 +992,13 @@
+         let nyb = spread_y(yb);
+         return blend4(tap32(s, pxa + pya, nxa | nya, k), tap32(s, pxb + pya, nxb | nya, k), tap32(s, pxa + pyb, nxa | nyb, k), tap32(s, pxb + pyb, nxb | nyb, k), fx, fy);
+     }
++    if (COLOR32 != 0u && s.dec < 0x10000000u) {
++        let last = arrayLength(&decoded) - 1u;
++        let row_a = s.dec + (ya << s.tw);
++        let row_b = s.dec + (yb << s.tw);
++        return blend4(decoded[min(row_a + xa, last)], decoded[min(row_a + xb, last)],
++                      decoded[min(row_b + xa, last)], decoded[min(row_b + xb, last)], fx, fy);
++    }
+     return blend4(fetch_at(s, xa, ya, k), fetch_at(s, xb, ya, k), fetch_at(s, xa, yb, k), fetch_at(s, xb, yb, k), fx, fy);
+ }
+ 
+@@ -1057,14 +1078,15 @@
+     if (mxl == 0u) {
+         return Pick(0u, 0.0, linear);
+     }
+-    if ((mmin & 1u) == 0u) {
++    if (MIP_MODE == 1u) { return Pick(0u, 0.0, linear); }
++    if (MIP_MODE != 2u && (mmin & 1u) == 0u) {
+         return Pick(u32(min(floor(lod + 0.5), f32(mxl))), 0.0, linear);
+     }
+     let whole = floor(lod);
+     if (whole >= f32(mxl)) {
+         return Pick(mxl, 0.0, linear);
+     }
+-    return Pick(u32(whole), lod - whole, linear);
++    return Pick(u32(whole), lod - whole, select(linear, 1u, MIP_MODE == 2u));
+ }
+ 
+ fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
+@@ -1078,8 +1100,11 @@
+     return o.x | (o.y << 8u) | (o.z << 16u) | (o.w << 24u);
+ }
+ 
++override COLOR32: u32 = 0u;
++
+ fn read_frame(s: Setup, l: Loc, k: u32) -> u32 {
+     let raw = load_at(l, k);
++    if (COLOR32 != 0u) { return raw; }
+     switch s.fpsm {
+         case 0x01u {
+             return raw | 0x80000000u;
+@@ -1106,6 +1131,12 @@
+ }
+ 
+ fn write_frame(s: Setup, l: Loc, k: u32, c: u32, mask: u32) {
++    if (COLOR32 != 0u) {
++        var v = c;
++        if (mask != 0u) { v = (c & ~mask) | (load_at(l, k) & mask); }
++        store(l, k, v);
++        return;
++    }
+     switch s.fpsm {
+         case 0x02u, 0x0Au {
+             let old = load_at(l, k);
+@@ -1175,8 +1206,8 @@
+             return false;
+         }
+         if (ztst != 1u) {
+-            let z = min(zin, s.zmax);
+-            let old = load_at(pix_zl, k) & s.zmax;
++            let z = min(zin, select(s.zmax, 0xFFFFu, COLOR32 != 0u));
++            let old = load_at(pix_zl, k) & select(s.zmax, 0xFFFFu, COLOR32 != 0u);
+             if ((ztst == 2u && z < old) || (ztst == 3u && z <= old)) {
+                 return false;
+             }
+@@ -1185,10 +1216,52 @@
+     return true;
+ }
+ 
+-fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
++// Compute the major axis of the local texel footprint from the STQ Jacobian.
++// A region clamp is enforced on each bilinear tap by texel_x/texel_y.
++// A region repeat is a tile only when the mask is contiguous and the origin aligned.
++fn af_region(m: u32, mn: u32, mx: u32, size: u32) -> bool {
++    if (m < 2u) { return true; }
++    if (m == 2u) { return mx >= mn + 31u && mx < size; }
++    return mn >= 31u && (mn & (mn + 1u)) == 0u && (mn & mx) == 0u && (mn | mx) < size;
++}
++
++fn af_axis(s: Setup, t: vec4<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>,
++           dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
++    let zero = vec2<f32>(0.0);
++    // With ALPHA 0x18, RGB is source times destination alpha. This depth-
++    // writing indexed base layer is distinct from the additive pass above it.
++    let road_detail = s.tpsm == PSMT4 && !has(s, F_ZMSK) && mode(s, 12u, 8u) == 0x18u;
++    if (AF_TAPS == 0u || !has(s, F_TME) || has(s, F_FST) || upscaled_source ||
++        (has(s, F_ABE) && !road_detail) ||
++        s.tbp == s.fbp || abs(t.z) < 0.000001 || (a.z == b.z && a.z == c.z) ||
++        s.tw < 5u || s.th < 5u || !af_region(mode(s, 24u, 2u), s.minu, s.maxu, 1u << s.tw) ||
++        !af_region(mode(s, 26u, 2u), s.minv, s.maxv, 1u << s.th)) { return zero; }
++    let texels = vec2<f32>(f32(1u << s.tw), f32(1u << s.th));
++    let uv = t.xy / t.z;
++    let scale = texels / (t.z * f32(SCALE));
++    let ab = (b.xy - a.xy - uv * (b.z - a.z)) * scale;
++    let ac = (c.xy - a.xy - uv * (c.z - a.z)) * scale;
++    let gx = ab * dx.x + ac * dx.y;
++    let gy = ab * dy.x + ac * dy.y;
++    let diag = gx * gx + gy * gy;
++    let xy = gx.x * gx.y + gy.x * gy.y;
++    let d = diag.x - diag.y;
++    let gap = sqrt(d * d + 4.0 * xy * xy);
++    let hi = 0.5 * (diag.x + diag.y + gap);
++    let lo = max(1.0, hi - gap);
++    if (!(hi > 1.5 * lo && hi < 16384.0)) { return zero; }
++    let dir = select(vec2<f32>(xy, hi - diag.x), vec2<f32>(hi - diag.y, xy), d >= 0.0);
++    let length = min(sqrt(hi), f32(AF_TAPS) * 2.5) * smoothstep(1.5, 3.0, hi / lo);
++    let axis = normalize(dir) * length;
++    let edge = min(uv, 1.0 - uv) * texels;
++    if (any((edge < abs(axis) * 0.5 + 0.5) & vec2<bool>(mode(s, 24u, 2u) == 1u, mode(s, 26u, 2u) == 1u))) { return zero; }
++    return axis;
++}
++
++fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr, axis: vec2<f32>) {
+     let ux = u32(x);
+     let uy = u32(y);
+-    let z = min(at.z, s.zmax);
++    let z = min(at.z, select(s.zmax, 0xFFFFu, COLOR32 != 0u));
+     let fl = pix_fl;
+     var zl = Loc(0u, 0u, 0u);
+ 
+@@ -1258,7 +1331,15 @@
+                     lv = nv * f32(1u << l.th);
+                 }
+             }
+-            let c = sample(l, lu, lv, k);
++            let count = select(1u, AF_TAPS, AF_TAPS > 0u && any(axis != vec2<f32>(0.0)));
++            if (count > 1u) { l.flags = l.flags | F_BILINEAR; }
++            var c = 0u;
++            for (var tap = 0u; tap < count; tap++) {
++                let fraction = (f32(tap) + 0.5) / f32(count) - 0.5;
++                let delta = axis * (fraction / f32(1u << n));
++                let texel = sample(l, lu + delta.x, lv + delta.y, k);
++                c = select(texel, blend_levels(c, texel, 1.0 / f32(tap + 1u)), tap > 0u);
++            }
+             if (i == 0u) {
+                 t = c;
+             } else {
+@@ -1462,13 +1543,26 @@
+     return w > 0.0 || (w == 0.0 && inclusive != 0u);
+ }
+ 
+-fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
++fn shade_at(p: u32, setups: u32, mips: u32, x: i32, y: i32, k: u32, px: f32, py: f32) {
+     rt_copy = false;
+     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource)
+     let kind = data[p + 1u] & 0xFFu;
+     upscaled_source = (data[p + 1u] & 0x100u) != 0u;
++    var axis = vec2<f32>(0.0);
+     var at: Attr;
+     sharp_sprite = false;
++    var s: Setup;
++    // For ordinary triangles in the specialized program, reject uncovered
++    // samples before loading texture and blend state. Upright rectangle
++    // halves only need the texture flag to choose their coverage rule.
++    if (COLOR32 == 0u || kind != 0u) {
++        let si = data[p];
++        s = load_setup(setups + si * SETUP_WORDS);
++        if (HAS_MIP && mips != 0xFFFFFFFFu) {
++            s.mip_at = mips + si * MIP_WORDS;
++            s.mip = data[s.mip_at];
++        }
++    }
+     switch kind {
+         case 0u {
+             let x0 = fat(p + 4u);
+@@ -1496,56 +1590,70 @@
+             let flat = y0 == y1 || y1 == y2 || y2 == y0;
+             let upright = x0 == x1 || x1 == x2 || x2 == x0;
+             let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
+-            let rect = SCALE > 1u && flat && upright && level && has(s, F_TME);
+-            let a0 = rect && (x1 == x2 || y1 == y2);
+-            let a1 = rect && (x2 == x0 || y2 == y0);
+-            let a2 = rect && (x0 == x1 || y0 == y1);
+-            let ce0 = cross2(x1 - cx, y2 - cy, x2 - cx, y1 - cy) * inv;
+-            let ce1 = cross2(x2 - cx, y0 - cy, x0 - cx, y2 - cy) * inv;
+-            let ce2 = cross2(x0 - cx, y1 - cy, x1 - cx, y0 - cy) * inv;
+-            // Such a half covers a sample only when the console pixel's centre lies in the whole rectangle, i.e. the triangle's
+-            // bounding box (left and top inclusive, as the edge rule): the half's own two straight edges are only two of the
+-            // rectangle's four. Tested on those two alone, the half below a diagonal took the samples next to its far corner whose
+-            // pixel centre is in the rectangle to its left or above, while that rectangle took them too (its pixel), and the
+-            // samples there that neither half wanted stayed empty: every shared edge of a mesh of 2D pieces drew a line, bright
+-            // where an added glow was drawn twice (Medal of Honor: Vanguard's muzzle flash at 4x, public #114).
+-            let rx0 = min(x0, min(x1, x2));
+-            let rx1 = max(x0, max(x1, x2));
+-            let ry0 = min(y0, min(y1, y2));
+-            let ry1 = max(y0, max(y1, y2));
+-            if (rect && (cx < rx0 || cx >= rx1 || cy < ry0 || cy >= ry1)) {
+-                return;
+-            }
+-            // Inside the rectangle the diagonal decides at the sample (the two halves meet there at the finer resolution); a sample
+-            // outside the rectangle (past its right or bottom edge, in a pixel whose centre is inside) belongs to the half that holds
+-            // the pixel's centre, as on the console, and takes its colour, texture coordinates and depth from that centre, not from
+-            // beyond the shape. Both halves see the same rectangle, so each such sample is taken by exactly one of them; a sliver
+-            // whose straight edge passes a pixel centre does not spread into the rows beyond it (lines along the rain ripples).
+-            let inside = px >= rx0 && px < rx1 && py >= ry0 && py < ry1;
+-            let at_s = !rect || inside;
+-            let in0 = a0 || edge_in(select(ce0, s0, at_s), inclusive & 1u);
+-            let in1 = a1 || edge_in(select(ce1, s1, at_s), inclusive & 2u);
+-            let in2 = a2 || edge_in(select(ce2, c2, at_s), inclusive & 4u);
+-            if (!in0 || !in1 || !in2) {
+-                return;
+-            }
+-            let extended = !at_s;
+-            var qx = select(px, cx, extended);
+-            var qy = select(py, cy, extended);
+-            // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
+-            // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
+-            // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
+-            // around text and in menus at 2x and up). As for sprites: the colour, texture coordinates and depth are taken within the
+-            // native pixels the rectangle covers, so its edges end on its own texels as at native size; inside it nothing changes.
+-            // Only the last native column and row move (the samples there all take the place of its corner, which the console reads);
+-            // at 1x `rect` is false. An upscaled picture read back by its own samples (a full-screen effect drawn in strips) is left
+-            // alone, as for sprites: its samples lie inside the native pixels it covers, and flattening them would make each strip's
+-            // last column blocky.
+-            if (rect && EDGE_CLAMP && !upscaled_source) {
+-                let ax = ceil(rx0);
+-                let ay = ceil(ry0);
+-                qx = clamp(qx, ax, max(ax, ceil(rx1) - 1.0));
+-                qy = clamp(qy, ay, max(ay, ceil(ry1) - 1.0));
++            let rect = SCALE > 1u && flat && upright && level &&
++                       select(has(s, F_TME), (data[setups + data[p] * SETUP_WORDS] & F_TME) != 0u, COLOR32 != 0u);
++            // Only rectangle halves need native-centre coverage and atlas clamps.
++            // Keep the common interpolation below for the same depth rounding.
++            var qx = px;
++            var qy = py;
++            if (!rect) {
++                if (!edge_in(s0, inclusive & 1u) || !edge_in(s1, inclusive & 2u) ||
++                    !edge_in(c2, inclusive & 4u)) {
++                    return;
++                }
++            } else {
++                let a0 = (x1 == x2 || y1 == y2);
++                let a1 = (x2 == x0 || y2 == y0);
++                let a2 = (x0 == x1 || y0 == y1);
++                let ce0 = cross2(x1 - cx, y2 - cy, x2 - cx, y1 - cy) * inv;
++                let ce1 = cross2(x2 - cx, y0 - cy, x0 - cx, y2 - cy) * inv;
++                let ce2 = cross2(x0 - cx, y1 - cy, x1 - cx, y0 - cy) * inv;
++                // Such a half covers a sample only when the console pixel's centre lies in the whole rectangle, i.e. the triangle's
++                // bounding box (left and top inclusive, as the edge rule): the half's own two straight edges are only two of the
++                // rectangle's four. Tested on those two alone, the half below a diagonal took the samples next to its far corner whose
++                // pixel centre is in the rectangle to its left or above, while that rectangle took them too (its pixel), and the
++                // samples there that neither half wanted stayed empty: every shared edge of a mesh of 2D pieces drew a line, bright
++                // where an added glow was drawn twice (Medal of Honor: Vanguard's muzzle flash at 4x, public #114).
++                let rx0 = min(x0, min(x1, x2));
++                let rx1 = max(x0, max(x1, x2));
++                let ry0 = min(y0, min(y1, y2));
++                let ry1 = max(y0, max(y1, y2));
++                if ((cx < rx0 || cx >= rx1 || cy < ry0 || cy >= ry1)) {
++                    return;
++                }
++                // Inside the rectangle the diagonal decides at the sample (the two halves meet there at the finer resolution); a sample
++                // outside the rectangle (past its right or bottom edge, in a pixel whose centre is inside) belongs to the half that holds
++                // the pixel's centre, as on the console, and takes its colour, texture coordinates and depth from that centre, not from
++                // beyond the shape. Both halves see the same rectangle, so each such sample is taken by exactly one of them; a sliver
++                // whose straight edge passes a pixel centre does not spread into the rows beyond it (lines along the rain ripples).
++                let inside = px >= rx0 && px < rx1 && py >= ry0 && py < ry1;
++                let in0 = a0 || edge_in(select(ce0, s0, inside), inclusive & 1u);
++                let in1 = a1 || edge_in(select(ce1, s1, inside), inclusive & 2u);
++                let in2 = a2 || edge_in(select(ce2, c2, inside), inclusive & 4u);
++                if (!in0 || !in1 || !in2) {
++                    return;
++                }
++                let extended = !inside;
++                qx = select(px, cx, extended);
++                qy = select(py, cy, extended);
++                // The finer samples of the last native pixel row and column lie past its corner (x + 1/SCALE ...), where a 2D piece's
++                // texture coordinates run on beyond the texels the console reads: the neighbour on the texture sheet (another letter,
++                // another icon, the sheet's border) shows as a thin line along the piece's right and bottom edges, filtered or not (lines
++                // around text and in menus at 2x and up). As for sprites: the colour, texture coordinates and depth are taken within the
++                // native pixels the rectangle covers, so its edges end on its own texels as at native size; inside it nothing changes.
++                // Only the last native column and row move (the samples there all take the place of its corner, which the console reads);
++                // at 1x `rect` is false. An upscaled picture read back by its own samples (a full-screen effect drawn in strips) is left
++                // alone, as for sprites: its samples lie inside the native pixels it covers, and flattening them would make each strip's
++                // last column blocky.
++                if (EDGE_CLAMP && !upscaled_source) {
++                    let ax = ceil(rx0);
++                    let ay = ceil(ry0);
++                    qx = clamp(qx, ax, max(ax, ceil(rx1) - 1.0));
++                    qy = clamp(qy, ay, max(ay, ceil(ry1) - 1.0));
++                }
++            }
++            if (COLOR32 != 0u) {
++                s = load_setup(setups + data[p] * SETUP_WORDS);
+             }
+             let w0 = cross2(x1 - qx, y2 - qy, x2 - qx, y1 - qy) * inv;
+             let w1 = cross2(x2 - qx, y0 - qy, x0 - qx, y2 - qy) * inv;
+@@ -1564,6 +1672,7 @@
+             let t2 = vertex_tex(p, 2u);
+             var t = weighted4(t0, t1, t2, w0, w1, w2);
+             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
++            axis = af_axis(s, t, t0, t1, t2, vec2<f32>(y2 - y0, y0 - y1) * inv, vec2<f32>(x0 - x2, x1 - x0) * inv);
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
+         }
+         case 1u {
+@@ -1701,7 +1810,7 @@
+             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
+         }
+     }
+-    plot(s, x, y, k, at);
++    plot(s, x, y, k, at, axis);
+ }
+ 
+ @compute @workgroup_size(64)
+@@ -1729,7 +1838,15 @@
+ 
+ @compute @workgroup_size(64)
+ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
+-    let i = prm(0u) + gid.x + gid.y * 64u * 1024u;
++    let index = gid.x + gid.y * 64u * 1024u;
++    // A native image is exactly 1M words. The flag is outside all VRAM offsets.
++    if (prm(0u) == 0x80000000u) {
++        if (index < 1048576u * SCALE * SCALE) {
++            atomicStore(&vram[index], scratch[index / (SCALE * SCALE)]);
++        }
++        return;
++    }
++    let i = prm(0u) + index;
+     if (i >= 1048576u) {
+         return;
+     }
+@@ -1771,8 +1888,21 @@
+     // Every set-up of a batch has the same frame and depth buffer: the batch key (gpu.cpp, cache.key) is FRAME's base, width and format and
+     // ZBUF's base and format, the only inputs of a set-up's frame and depth format words (30 to 39, fmt_words). So the pixel's frame and depth
+     // places are worked out once here, from the batch's first set-up, instead of on every change of set-up.
+-    pix_fl = addr(fmt_at(setups + 30u), u32(x), u32(y));
+-    pix_zl = addr(fmt_at(setups + 35u), u32(x), u32(y));
++    if (COLOR32 != 0u) {
++        let ux = u32(x);
++        let uy = u32(y);
++        let page = ((ux >> 6u) + (uy >> 5u) * data[setups + 31u]) * 2048u;
++        let off = spread_x(ux) | spread_y(uy);
++        pix_fl = Loc(((data[setups + 30u] >> 2u) + page + off) & 0xFFFFFu, 0u, 0xFFFFFFFFu);
++        // The two depth layouts use different swizzle tables with 64x64 pages.
++        let zpage = ((ux >> 6u) + (uy >> 6u) * data[setups + 36u]) * 8192u;
++        let zoff = tables[data[setups + 37u] + ((uy & 63u) << 6u) + (ux & 63u)];
++        let zbyte = data[setups + 35u] + zpage + zoff;
++        pix_zl = Loc((zbyte & 0x3FFFFFu) >> 2u, (zbyte & 2u) << 3u, 0xFFFFu);
++    } else {
++        pix_fl = addr(fmt_at(setups + 30u), u32(x), u32(y));
++        pix_zl = addr(fmt_at(setups + 35u), u32(x), u32(y));
++    }
+     // The pixel's place packed as a shape box is (x | y << 16): a box word minus it, or it minus a box word, has its bit 15 or 31 set exactly
+     // when that side of the box excludes the pixel (all values are below 2048, a box is never empty, and a borrow out of the low half only
+     // happens when the low half already says "outside").
+@@ -1787,12 +1917,6 @@
+         // The set-up is read again for every shape that reaches the pixel, not kept from the shape before: its words are the same for the whole
+         // group of threads and come from the cache, while a set-up kept across the loop (with the index it belongs to) cost the Intel compiler
+         // more than the reads (draw program 5 to 6 % faster in the God of War fights).
+-        let si = data[p];
+-        var s = load_setup(setups + si * SETUP_WORDS);
+-        if (HAS_MIP && mips != 0xFFFFFFFFu) {
+-            s.mip_at = mips + si * MIP_WORDS;
+-            s.mip = data[s.mip_at];
+-        }
+-        shade_at(p, s, x, y, k, px, py);
+-    }
+-}
++        shade_at(p, setups, mips, x, y, k, px, py);
++    }
++}
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1049,12 +1049,14 @@
+     if (!g_menu.is_open()) return;
+     // Apply just the final choice. Intermediate F1 values can each trigger a shader build.
+     if (g_menu_scale) {
+-        g_auto_scale.enabled = g_scale_transient = false;
+-        g_keys.scale = g_scale_now = g_scale_next = g_menu_scale;
++        g_auto_scale.enabled = false;
++        g_scale_transient = g_menu_scale > 4;
++        g_scale_now = g_scale_next = g_menu_scale;
++        if (!g_scale_transient) g_keys.scale = g_menu_scale;
+         g_menu_scale = 0;
+         if (static_cast<int>(ps2::video_scale()) != g_scale_next)
+             ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
+-        rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
++        if (!g_scale_transient) rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
+         std::fprintf(stderr, "[menu] applied final resolution %dx\n", g_scale_next);
+     }
+     g_menu.close();
+@@ -1157,7 +1159,13 @@
+         return;
+     case Command::look: cycle_look(step); break;
+     case Command::scale:
+-        g_menu_scale = ((g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale())) - 1 + step + 4) % 4 + 1;
++        {
++            const int scales[] = {1, 2, 3, 4, 6, 8};
++            const int current = g_menu_scale ? g_menu_scale : static_cast<int>(ps2::video_scale());
++            int index = 0;
++            while (index < 5 && scales[index] != current) ++index;
++            g_menu_scale = scales[(index + step + 6) % 6];
++        }
+         set_notice("Resolution " + std::to_string(g_menu_scale) + "x on menu close" +
+                    (g_scale_locked ? " (launch settings still apply next time)" : ""));
+         break;
+@@ -2106,7 +2114,9 @@
+         ps2::os::set_env("PS2_PACE", g_keys.pace);
+         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
+     }
+-    g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
++    const int requested_scale = std::atoi(ps2::os::env("PS2_SCALE").c_str());
++    g_scale_now = requested_scale == 6 || requested_scale == 8 ? requested_scale : std::clamp(requested_scale, 1, 4);
++    if (g_scale_now > 4) g_scale_transient = true;
+     g_scale_next = g_scale_now;
+     g_auto_scale.enabled = g_scale_now == 2 && ps2::os::env("PS2_AUTO_SCALE") == "1";
+     if (g_auto_scale.enabled) std::fprintf(stderr, "[video] Auto scale starts at 2x\n");
+--- a/runtime/src/gs/gpu/blit.wgsl
++++ b/runtime/src/gs/gpu/blit.wgsl
+@@ -223,5 +223,5 @@
+ // per screen pixel skips the rest, which put jagged steps along thin edges such as text. Here every screen pixel is the average of
+ // the source area it covers (2 to 6 smooth reads each way), the clean reduction that upscaling is for; it needs no edge smoothing.
+-fn reduced_scene(uv: vec2<f32>) -> vec3<f32> {
++fn sampled_scene(uv: vec2<f32>) -> vec3<f32> {
+     let size = vec2<f32>(f32(blit.width), f32(blit.height));
+     let footprint = size / vec2<f32>(f32(blit.out_width), f32(blit.out_height));
+@@ -238,4 +238,39 @@
+ }
+ 
++// Integral of max(0, 1 - abs(x)) from negative infinity to t.
++fn tent_area(t: f32) -> f32 {
++    let edge = max(0.0, 1.0 - abs(t));
++    let tail = 0.5 * edge * edge;
++    return select(tail, 1.0 - tail, t >= 0.0);
++}
++
++// Integrate the same bilinear signal as smooth_at over the full output
++// pixel. Accumulate each contributing texel once, including partial edges.
++fn reduced_scene(uv: vec2<f32>) -> vec3<f32> {
++    let size = vec2<f32>(f32(blit.width), f32(blit.height));
++    let footprint = size / vec2<f32>(f32(blit.out_width), f32(blit.out_height));
++    // Keep work bounded during window minimization or extreme downsizing.
++    if (any(footprint > vec2<f32>(10.0))) {
++        return sampled_scene(uv);
++    }
++    let left = uv * size - 0.5 - 0.5 * footprint;
++    let first = floor(left);
++    let origin = vec2<i32>(first);
++    let a = left - first;
++    let b = a + footprint;
++    let last = vec2<i32>(ceil(b));
++    var total = vec3<f32>(0.0);
++    for (var j = 0; j <= last.y; j = j + 1) {
++        let wy = tent_area(b.y - f32(j)) - tent_area(a.y - f32(j));
++        var row = vec3<f32>(0.0);
++        for (var i = 0; i <= last.x; i = i + 1) {
++            let wx = tent_area(b.x - f32(i)) - tent_area(a.x - f32(i));
++            row = row + wx * scene_texel(origin.x + i, origin.y + j);
++        }
++        total = total + wy * row;
++    }
++    return total / (footprint.x * footprint.y);
++}
++
+ @fragment
+ fn fs(in: VertexOut) -> @location(0) vec4<f32> {

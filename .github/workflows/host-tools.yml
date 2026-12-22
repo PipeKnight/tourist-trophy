@@ -18,6 +18,8 @@ jobs:
           python-version: "3.12"
       - name: Check boot validation
         run: python -m unittest discover -s tests
+      - name: Apply desktop runtime patches to a clean archive
+        run: python tools/backend.py local/desktop/src --source-only
       - name: Build Windows x64 tools
         if: runner.os == 'Windows'
         shell: cmd
