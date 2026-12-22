@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from tools import desktop as app
 
@@ -46,6 +47,22 @@ class Installation(unittest.TestCase):
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
 
+    def test_repack_reuses_code_but_a_source_change_invalidates_it(self):
+        archive = self.slot / "runtime.zip"
+
+        def revision(compression, names):
+            with zipfile.ZipFile(archive, "w", compression=compression) as bundle:
+                for name, value in names:
+                    bundle.writestr(name, value)
+            with patch.object(app.backend, "BUNDLE", archive):
+                return app.backend.revision()
+
+        sources = [("runtime/src/kernel.cpp", "a"), ("host/window.cpp", "b")]
+        before = revision(zipfile.ZIP_STORED, sources)
+        self.assertEqual(before, revision(zipfile.ZIP_DEFLATED, reversed(sources)))
+        self.assertNotEqual(before, revision(zipfile.ZIP_STORED, [sources[0], ("host/window.cpp", "c")]))
+        self.assertNotEqual(before, revision(zipfile.ZIP_STORED, [sources[0], ("host/other.cpp", "b")]))
+
     def test_partial_receipt_cannot_hide_a_lost_unit(self):
         receipt = self.slot / "ready.json"
         data = json.loads(receipt.read_text())
@@ -53,6 +70,24 @@ class Installation(unittest.TestCase):
         self.unit.unlink()
         receipt.write_text(json.dumps(data))
         self.assertFalse(app.valid(self.slot))
+
+    def test_bad_download_never_replaces_cache_and_retry_recovers(self):
+        sdk = self.slot / "sdk.zip"
+        sdk.write_bytes(b"partial")
+        expected = app.fingerprint(self.unit)
+
+        def download(command, check):
+            Path(command[command.index("-o") + 1]).write_bytes(payload)
+
+        with patch.object(app.backend.subprocess, "run", side_effect=download) as curl:
+            payload = b"bad response"
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                app.backend.fetch(self.slot, sdk.name, "test", expected)
+            self.assertEqual(sdk.read_bytes(), b"partial")
+            payload = self.unit.read_bytes()
+            for _ in range(2):
+                self.assertEqual(app.backend.fetch(self.slot, sdk.name, "test", expected).read_bytes(), payload)
+            self.assertEqual(curl.call_count, 2)
 
     def test_second_process_waits_and_abandoned_lock_recovers(self):
         code = ("from tools.desktop import locked, Path, sys\n"

@@ -1,14 +1,40 @@
 """Cold install, warm start and damaged-cache repair in a new disposable profile."""
 import argparse
 import json
+import os
 from pathlib import Path
+import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
 import zipfile
 
 from desktop import LIB, RUNNER, fingerprint, valid
+
+
+def simultaneous_bootstrap(programs, root, data, disc):
+    # Force both launchers through the actual PowerShell download stage.
+    # The invalid job count stops Python before either starts compilation.
+    jobs = []
+    for i, program in enumerate(programs):
+        path = root / f"bootstrap-{i}.log"
+        with path.open("wb") as stream:
+            child = subprocess.Popen([program, "--disc", disc, "--data-dir", data, "--prepare",
+                                      "--jobs", "0"], cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+        jobs.append((child, path))
+    counts = []
+    for child, path in jobs:
+        code = child.wait(timeout=3600)
+        text = path.read_text(errors="replace")
+        if code != 2 or "Expected positive jobs" not in text or "Checking that every tool starts:" not in text:
+            raise RuntimeError(f"Bootstrap did not reach argument validation: {path} (exit {code})")
+        counts.append((text.count("checksum ok"), text.count(": already there")))
+    tools = data / "cache/portable"
+    if sorted(counts) != [(0, 4), (4, 0)] or (tools / ".unpack").exists() or list(tools.rglob("*.part")):
+        raise RuntimeError(f"Expected one clean install and one reuse, got {counts}")
+    print("Both first launches started all four tools; one download per archive", flush=True)
 
 
 def main():
@@ -20,6 +46,9 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--api", default="auto")
+    parser.add_argument("--interrupt", action="store_true",
+                        help="stop the first compilation and require recovery in the same profile")
+    parser.add_argument("--concurrent", action="store_true", help="race the two Windows first-run installers")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="TT [QA] ", dir=args.work.resolve()))
     print(root, flush=True)
@@ -45,23 +74,61 @@ def main():
     expected = {p: fingerprint(p) for p in (keys, mod, card, args.card)}
     setup = data / "cache/setup"
 
+    def command(exe, *options):
+        return [exe, "--disc", args.disc.resolve(), "--data-dir", data, "--setup-dir", setup,
+                "--jobs", str(args.jobs), "--api", args.api, *options]
+
+    def check_player(name):
+        for path, digest in expected.items():
+            if fingerprint(path) != digest:
+                raise RuntimeError(f"{name} changed {path}")
+
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
         start = time.monotonic()
         with log.open("wb") as stream:
-            result = subprocess.run([exe, "--disc", args.disc.resolve(), "--data-dir", data,
-                                     "--setup-dir", setup, "--jobs", str(args.jobs), "--api", args.api,
-                                     *options], cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+            result = subprocess.run(command(exe, *options), cwd=root, stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")
-        for path, digest in expected.items():
-            if fingerprint(path) != digest:
-                raise RuntimeError(f"{name} changed {path}")
+        check_player(name)
         print(f"{name}: {time.monotonic() - start:.1f}s; card, bindings and mod intact", flush=True)
         return text
 
-    invoke(installed, "cold", "--prepare")
+    if args.concurrent:
+        if os.name != "nt" or args.archive.suffix != ".zip":
+            parser.error("--concurrent requires the Windows EXE and Easy Setup ZIP")
+        simultaneous_bootstrap((installed, portable), root, data, args.disc.resolve(strict=True))
+        check_player("concurrent tool installation")
+    if args.interrupt:
+        # Only the child created here and its own build processes. Wait for
+        # Ninja's first EE unit, not an arbitrary time after starting setup.
+        with (root / "interrupted.log").open("wb", buffering=0) as stream, subprocess.Popen(
+                command(installed, "--prepare"), cwd=root, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, start_new_session=os.name != "nt") as child:
+            for line in child.stdout:
+                stream.write(line)
+                if b"Building CXX object" in line and b"unit_" in line:
+                    if os.name == "nt":
+                        # Clang workers can exit between taskkill's enumeration
+                        # and termination. Check the launcher and pipe instead
+                        # of failing on an already-exited grandchild (128).
+                        result = subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)])
+                        if result.returncode not in (0, 128):
+                            result.check_returncode()
+                    else:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    break
+            else:
+                raise RuntimeError("Did not reach compilation of the game")
+            if child.wait(timeout=60) == 0:
+                raise RuntimeError("Expected an interrupted process")
+            stream.write(child.communicate(timeout=60)[0])
+        if list(setup.glob("*/ready.json")):
+            raise RuntimeError("Interrupted preparation published a ready marker")
+        check_player("interruption")
+        invoke(portable, "interrupted-direct", "--direct", "--frames", "60", failure="run --prepare to repair")
+    invoke(installed, "resumed" if args.interrupt else "cold", "--prepare")
     receipts = list(setup.glob("*/ready.json"))
     if len(receipts) != 1 or not valid(receipts[0].parent):
         raise RuntimeError("Expected one verified installation")
@@ -75,7 +142,8 @@ def main():
             raise RuntimeError(f"{name} did not reuse the prepared installation")
     # Simulate three independent losses together. The case is confined to
     # the freshly created QA folder; never accept an existing profile here.
-    libs = sorted(p for p in (slot / "vu").glob(f"*{LIB}") if "vu/" + p.name in json.loads(receipt.read_text()))
+    inventory = json.loads(receipt.read_text())
+    libs = sorted(p for p in (slot / "vu").glob(f"*{LIB}") if "vu/" + p.name in inventory)
     libs[0].rename(root / "removed-vu")
     unit = next((slot / "game/generated").glob("unit_*.cpp"))
     with unit.open("r+b") as f:
@@ -85,13 +153,19 @@ def main():
     if receipt.exists():
         raise RuntimeError("A failed direct launch retained a ready marker")
     invoke(portable, "repair", "--prepare")
-    if not valid(slot):
+    if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
-    for log in sorted((data / "logs").glob("*.log")):
+    logs = sorted((data / "logs").glob("*.log"))
+    if len(logs) != 2:
+        raise RuntimeError(f"Expected two session logs, found {len(logs)}")
+    for log in logs:
         lines = log.read_text(errors="replace")
-        if "[mc] card in slot 1" not in lines or "0 page writes, 0 block erases" not in lines:
+        if "[mc] card in slot 1" not in lines or not re.search(
+                r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", lines):
             raise RuntimeError(f"Expected read-only card use: {log}")
+        if not re.search(r"loaded [1-9]\d* compiled vector programs", lines):
+            raise RuntimeError(f"Expected precompiled VU libraries: {log}")
 
 
 if __name__ == "__main__":

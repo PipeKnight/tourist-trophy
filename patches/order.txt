@@ -57,3 +57,5 @@ ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzz-bus-state.patch
 vu-progress.patch
 ee-critical-section.patch
 riding-input.patch
+first-present.patch
+virtual-rumble.patch

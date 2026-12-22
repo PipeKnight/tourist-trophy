@@ -26,6 +26,9 @@ def portable_installer(source):
     # need the donor's developer shell, Bash, BusyBox or Unix build scripts.
     script = (source / "scripts/portable.ps1").read_text(encoding="utf-8-sig")
     script = script[script.index("param("):]
+    # The launcher's private support folder is removed after each invocation.
+    # Keep manual downloads in the persistent player cache instead.
+    script = script.replace("$repo = Split-Path -Parent $PSScriptRoot", "$repo = Split-Path -Parent $Dir")
     script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n" + \
         script[script.index(")\n# Space to have free"):]
     script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + \

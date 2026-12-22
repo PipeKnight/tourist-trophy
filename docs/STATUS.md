@@ -71,13 +71,36 @@ The test's initial Best field reads 0:00.000. Opening Rankings after the
 cold load shows first place, 0:28.032 and gold. `--route rankings --card GOLD
 --every 60` verified this in a single process starting at boot (4,620 frames,
 22,708,306,573 cycles, 391 page reads, zero writes and erases). The saved card remained
-byte-identical. This verifies a license result, not a race finish.
+byte-identical. The Windows package also reproduced the complete license
+route from boot (9,120 frames, 44,826,779,600 cycles) and reloaded the new
+card in a separate process. The initial card and backup matched.
+
+**Two-lap race and replay.** `--route motegi --card INITIAL --every 120`
+finished Twin Ring Motegi Super Speedway from boot on the Windows package
+runner: Yamaha TW225E '05 won in 2:33.401; Honda FTR '05 was second by
+9.529 s (1:22.243 + 1:20.687 = 2:42.930). FINISH at frame 14280,
+Results at 14520, automatic replay by 15480. The run ended at frame 16200
+with 79,626,322,428 cycles and 16,194 pictures. Resuming at 15000 and
+selecting Save Replay wrote 1,526 pages and erased 133 blocks. The backup
+matched the original. Replay Theater shows Single Race, the track, bike,
+2:42.930 and 22 KB. Selecting the movie and then Play showed both riders
+in motion and multiple camera changes. `--route play-replay --card REPLAY`
+starts from boot. On the Linux CPU GS the Windows card yielded 435 reads,
+no writes or erases, 5,214 pictures and 25,657,393,046 cycles at frame 5220.
+
+**Photo Mode.** In a separate staged run, Best Shot Photo produced twelve
+thumbnails. Saving the front view of the Honda to slot 1 showed Save successful
+and wrote 1,606 pages with 138 erases. Photo Lab initially opens **Film**;
+select **Photo** to see the 52 KB Motegi picture and Preview to view it
+full-screen. The preview matched the rider and framing of the source.
+First entry into TT World can autosave after leaving License School. Both
+the initial photo save and that autosave retained exact pre-write backups.
 
 **Other routes.** From TT World after N-1, Right opens Challenge Mode and
 its bike manufacturer selector, Down opens Practice and its circuit list,
-Down then Right opens Photo Mode. Photo Lab reported an empty album and
-6,522 KB free on slot 1. Replay loading also showed an empty list. Capturing
-a photo and saving and playing a replay still need checks.
+Down then Right opens Photo Mode. A fresh card showed empty photo and replay
+lists. Additional routes reached Options, Music Theater (20 tracks), the
+N-1 demonstration and the Laguna Seca Time Trial.
 
 ## 2026-12-22 · US NTSC headless reference
 

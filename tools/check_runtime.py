@@ -35,7 +35,8 @@ def check(work, jobs):
         program.write_bytes(fixture())
         run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
         run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
-        run(*make, "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest")
+        run(*make, "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
+            "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
@@ -48,7 +49,13 @@ def check(work, jobs):
         if b"[peek] 00101000: 00005AA5" not in log:
             raise RuntimeError(f"EE store not observed: {log[-1500:]!r}")
         verify(stage, 2, captures=False)
-        subprocess.run([build / ("ps2eipendingtest" + EXE)], cwd=stage, env=env, check=True, timeout=30)
+        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest"):
+            subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
+        mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
+                                      cwd=stage, env=env, timeout=90, text=True)
+        print(mix, end="")
+        if "1873728 samples (1852726 not quiet), fingerprint 64EFDF5544AA83C0" not in mix:
+            raise RuntimeError("Unexpected sound-chip output or guest memory")
         for profile in ("classic", "racing-triggers", "wheel"):
             subprocess.run([build / ("ps2padtest" + EXE)], cwd=stage, check=True, timeout=90,
                            env=dict(env, PS2_PAD_PROFILE=profile))

@@ -28,14 +28,14 @@ def fetch(cache, name, url, expected):
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / name
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
-        source = target
-        if not target.is_file():
-            source = Path(tmp) / name
-            subprocess.run(["curl", "-fLsS", "--retry", "3", "-o", source, url], check=True)
+        if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+            return target
+        # A truncated SDK cache must not poison every subsequent --prepare.
+        source = Path(tmp) / name
+        subprocess.run(["curl", "-fLsS", "--retry", "3", "-o", source, url], check=True)
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise RuntimeError(f"Incorrect SHA-256 for {source}")
-        if source != target:
-            source.replace(target)
+        source.replace(target)
     return target
 
 
@@ -72,9 +72,17 @@ def patches():
 
 def revision():
     digest = hashlib.sha256(SHA256.encode())
-    sources = [BUNDLE] if BUNDLE.is_file() else patches()
-    for path in [Path(__file__), *sources]:
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    digest.update(hashlib.sha256(Path(__file__).read_bytes()).digest())
+    if BUNDLE.is_file():
+        # A change in the packager's compression library can change every
+        # archive byte without changing any source used to compile the game.
+        with zipfile.ZipFile(BUNDLE) as archive:
+            for entry in sorted(archive.infolist(), key=lambda e: e.filename):
+                digest.update(entry.filename.encode() + b"\0")
+                digest.update(hashlib.sha256(archive.read(entry)).digest())
+    else:
+        for path in patches():
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
 

@@ -1,6 +1,8 @@
 """Reproduce the USA menu routes, using only private disposable profiles."""
 import argparse
 import csv
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -34,6 +36,29 @@ TSUKUBA = (
     "2880:cross:12", "3120:cross:12", "3360:cross:12", "3780:cross:12",
     "4040:cross:300", "4340:square:300",
 )
+MOTEGI = (
+    "1200:start:12", "1560:cross:12", "1800:cross:12",
+    *(f"{frame}:right:10" for frame in range(1980, 2461, 60)),
+    *(f"{frame}:cross:12" for frame in range(2580, 3781, 240)),
+    "4200:cross:12", "4450:cross:10400",
+)
+SAVE_REPLAY = (*MOTEGI, "15840:start:12", "16140:right:12", "16260:right:12", "16380:right:12",
+               "16560:cross:12", "16920:cross:12", "17340:cross:12", "17700:cross:12")
+PLAY_REPLAY = ("1200:start:12", "1560:down:12", "1680:down:12", "1800:cross:12",
+               "2460:right:12", "2700:cross:12", "2820:right:12", "2940:cross:12")
+SAVE_PHOTO = (*MOTEGI, "19860:start:12", "20160:right:12", "20280:right:12", "20580:cross:12",
+              "22440:left:12", "22680:cross:12", "23340:cross:12", "24300:start:12",
+              "24720:cross:12", "25080:cross:12")
+# Enter and leave License School to reproduce the first TT World autosave.
+PHOTO_LAB = ("1200:start:12", "1560:down:12", "1680:cross:12", "2700:cross:12", "3180:cross:12",
+             "3720:triangle:12", "4080:down:12", "4200:right:12", "4320:cross:12", "4800:cross:12",
+             "5400:down:12", "5580:cross:12", "5760:right:12", "6000:cross:12", "6180:right:12",
+             "6300:cross:12")
+OPTIONS = ("1200:start:12", "1560:down:12", "1680:down:12", "1800:down:12",
+           "1920:down:12", "2040:cross:12")
+TIME_TRIAL = ("1200:start:12", "1560:cross:12", "1680:right:12", "1740:right:12",
+              *(f"{frame}:cross:12" for frame in range(1860, 3541, 240)),
+              "3960:cross:12", "4140:cross:540")
 CREATE = (
     "660:cross:12", "1160:left:12", "1220:cross:12", "1280:start:12",
     "1340:cross:12", "1620:right:12", "1680:cross:12", "2160:cross:12",
@@ -44,6 +69,13 @@ CREATE = (
 
 def presses(route):
     return [arg for press in route for arg in ("--press", press)]
+
+
+def set_vsync(env, vsync):
+    if vsync:
+        env["PS2_PRESENT_MODE"] = "fifo" if vsync == "on" else "immediate"
+        # SDL_CreateRenderer also handles fallback after a failed surface attach.
+        env["SDL_RENDER_VSYNC"] = "1" if vsync == "on" else "0"
 
 
 def wheel_profile(out):
@@ -88,13 +120,26 @@ def verify_race_progress(out, first=12000):
               (line.split() for line in (out / "SHA256SUMS").read_text().splitlines())]
     samples = [(frame, digest) for frame, digest in frames if frame >= first]
     if len(samples) < 3 or samples[-1][0] - samples[0][0] < 600:
-        raise RuntimeError("Need three or more race samples spanning at least 600 frames after frame 12000")
+        raise RuntimeError(f"Need three or more samples spanning at least 600 frames after frame {first}")
     start, previous = samples[0]
     for frame, digest in samples[1:]:
         if digest != previous:
             start, previous = frame, digest
         elif frame - start >= 600:
             raise RuntimeError(f"Frozen race image from frame {start} through {frame}")
+
+
+def verify_save(out, card):
+    log = (out / "boot.log").read_text(errors="replace")
+    if not re.search(r"\[mc\] card use so far: \d+ page reads, [1-9]\d* page writes, [1-9]\d* block erases", log):
+        raise RuntimeError("The route never wrote a save")
+    original = card.read_bytes()
+    current = (out / "qa.ps2").read_bytes()
+    if len(current) != 528 * 16384 or current == original:
+        raise RuntimeError("The new card was not persisted")
+    if not any(path.read_bytes() == original for path in (out / "qa.backups").glob("*.ps2")):
+        raise RuntimeError("No matching backup of the original card")
+    print("New card persisted, pre-save backup matches input")
 
 
 def timing(out):
@@ -122,11 +167,21 @@ def timing(out):
         raise RuntimeError("GPU fallback or no display dispatches in timed run")
     if pace:
         print(f"Pictures {pace[1]}/{pace[2]} refreshes, display dispatches {shown[1] if shown else 'n/a'}")
-    print("Wall p50/p95/p99 (ms):", *(wall[math.ceil(len(wall)*p/100)-1] for p in (50, 95, 99)))
+    present = re.search(r"\[startup\] first (\w+) guest present returned ([\d.]+) ms after main", log)
+    stats = {"presenter": present[1] if present else None, "first_ms": float(present[2]) if present else None}
+    if present:
+        print(f"First {present[1]} present returned after {present[2]} ms")
+    for p in (50, 95, 99):
+        stats[f"p{p}"] = wall[math.ceil(len(wall)*p/100)-1]
+    print("Wall p50/p95/p99 (ms):", stats["p50"], stats["p95"], stats["p99"])
     for field in ("wait_window_ms", "wait_sound_ms", "cpu_ms"):
-        print(f"{field}: {sum(float(row[field]) for row in rows):.2f}")
-    print("Interpreted VU calls:", sum(int(row["interpreted"]) for row in rows))
-    for tap in ("mixed", "heard"):
+        stats[field] = round(sum(float(row[field]) for row in rows), 2)
+        print(f"{field}: {stats[field]:.2f}")
+    stats["interpreted"] = sum(int(row["interpreted"]) for row in rows)
+    print("Interpreted VU calls:", stats["interpreted"])
+    for tap in ("chip", "mixed", "heard"):
+        if tap == "chip" and not (out / "chip.wav").exists() and "PS2_DUMP_AUDIO=" not in log:
+            continue  # Older two-tap traces.
         with wave.open(str(out / f"{tap}.wav"), "rb") as wav:
             if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 2, 2):
                 raise RuntimeError(f"Unexpected {tap} format")
@@ -134,12 +189,24 @@ def timing(out):
             samples = wav.readframes(count)
             if len(samples) != count * 4 or not any(samples):
                 raise RuntimeError(f"Silent or truncated {tap} capture")
+            stats[tap + "_s"] = round(count / 48000, 4)
+            stats[tap + "_sha256"] = hashlib.sha256(samples).hexdigest()
             print(f"{tap}: {count / 48000:.3f}s stereo")
-    seconds = float(audio[2])
-    print(f"{last - first} guest frames in {seconds:.2f}s: {(last-first)/seconds:.2f} FPS, "
-          f"slowest 1% {1000 * len(tail) / sum(tail):.2f} FPS, worst {max(wall):.2f}ms, "
-          f"{sum(x > 100 for x in wall)} stalls >100ms, {audio[1]}s game audio, "
+    # The first refresh only initializes the performance counter. Device
+    # lifetime and measured inter-frame time cover different intervals.
+    seconds = sum(wall) / 1000
+    stats.update(frames=last-first, intervals=len(wall), wall_s=round(seconds, 5),
+                 fps=round(len(wall)/seconds, 2), low=round(1000*len(tail)/sum(tail), 2),
+                 worst=max(wall), over50=sum(x > 50 for x in wall), over100=sum(x > 100 for x in wall),
+                 guest_audio_s=float(audio[1]), device_s=float(audio[2]), underruns=int(audio[3]),
+                 drops=int(audio[4]), pictures=int(pace[1]) if pace else None,
+                 displays=int(shown[1]) if shown else None)
+    print(f"{len(wall)} frame intervals in {seconds:.2f}s: {stats['fps']:.2f} FPS, "
+          f"slowest 1% {stats['low']:.2f} FPS, worst {max(wall):.2f}ms, "
+          f"{stats['over50']} stalls >50ms, {stats['over100']} >100ms, "
+          f"{audio[1]}s game audio in {audio[2]}s, "
           f"{audio[3]} underruns, {audio[4]} samples dropped")
+    return stats
 
 
 def verify_viewport(out, wide, fullscreen, requested):
@@ -167,7 +234,10 @@ def main():
     parser.add_argument("disc", type=Path)
     parser.add_argument("game", type=Path, help="directory with prepared SCUS_975.02")
     scripts = {"laguna": LAGUNA, "create": CREATE, "reload": (), "idle": (),
-               "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA}
+               "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA,
+               "motegi": MOTEGI, "save-replay": SAVE_REPLAY, "play-replay": PLAY_REPLAY,
+               "save-photo": SAVE_PHOTO, "photo-lab": PHOTO_LAB,
+               "options": OPTIONS, "time-trial": TIME_TRIAL}
     parser.add_argument("--route", choices=scripts, default="laguna")
     parser.add_argument("--card", type=Path, help="copy an existing card for the reload route")
     parser.add_argument("--resume", type=Path)
@@ -188,8 +258,8 @@ def main():
     parser.add_argument("--cache", type=Path, help="dedicated QA VU cache")
     parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
-    if args.route != "idle" and bool(args.card) != (args.route in ("reload", "school", "rankings", "braking", "tsukuba")):
-        parser.error("Provide --card for reload, school, rankings, braking and tsukuba; optional for idle")
+    if args.route != "idle" and bool(args.card) != (args.route not in ("create", "laguna")):
+        parser.error("Provide --card for all routes except create and laguna; optional for idle")
     virtual = args.triggers or args.wheel
     args.window |= args.timed or virtual or args.fullscreen or args.check_viewport
     if (args.window or args.cache) and not args.desktop:
@@ -198,10 +268,14 @@ def main():
         parser.error("The virtual input script requires the laguna route")
     if args.timed and (args.reference or args.save):
         parser.error("Timing runs cannot capture frames or states")
-    if args.resume and args.route in ("reload", "school", "rankings"):
+    read_only = args.route in ("reload", "school", "rankings", "play-replay")
+    if args.resume and (read_only or args.route == "photo-lab"):
         parser.error("A memory card reload must start from boot")
     frames = args.frames or {"create": 5220, "laguna": 5460, "idle": 600, "reload": 1200,
-                             "school": 3120, "rankings": 4620, "braking": 9120, "tsukuba": 16200}[args.route]
+                             "school": 3120, "rankings": 4620, "braking": 9120, "tsukuba": 16200,
+                             "motegi": 16200, "save-replay": 18840, "play-replay": 5220,
+                             "save-photo": 25620, "photo-lab": 6720,
+                             "options": 2940, "time-trial": 4740}[args.route]
     if not 0 < args.every <= frames or args.timeout < 1:
         parser.error("Invalid frame limits or timeout")
     runner = args.runner.resolve(strict=True)
@@ -226,12 +300,13 @@ def main():
     command.extend(presses(args.press))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
            k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
-                 "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS")}
+                 "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
+                 "PS2_PREWARM_STANDARD")}
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_NO_LOG_COPY="1", PS2_WINDOW_TITLE="Tourist Trophy • QA")
     if args.desktop:
         if env.get("PS2_PRESENT_MODE") in ("fifo", "immediate"):
-            env["SDL_RENDER_VSYNC"] = "1" if env["PS2_PRESENT_MODE"] == "fifo" else "0"
+            set_vsync(env, "on" if env["PS2_PRESENT_MODE"] == "fifo" else "off")
         if not args.timed:
             env["PS2_PREWARM_STANDARD"] = "0"
         command.extend(["--game-dir", out, "--quick-dir", out, "--no-record"])
@@ -254,7 +329,7 @@ def main():
         env.update(PS2_PAD_PROFILE="racing-triggers", PS2_PAD_SCRIPT=str(out / "pad.txt"), PS2_PAD_LOG="1")
     if args.timed:
         env.update(PS2_NO_LIMIT="0", PS2_FRAME_LOG="frames.txt", PS2_AUDIO_HEARD="heard.wav",
-                    PS2_AUDIO_DUMP="mixed.wav")
+                   PS2_AUDIO_DUMP="mixed.wav", PS2_DUMP_AUDIO="chip.wav")
     else:
         command.extend(["--frame-every", str(args.every), "--frames-dir", "."])
     with (out / "boot.log").open("wb") as log:
@@ -263,17 +338,22 @@ def main():
     verify(out, frames, args.reference, captures=not args.timed)
     if args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)
+    if args.route == "play-replay" and not args.timed and frames >= 5220:
+        verify_race_progress(out, first=3480)
     if virtual:
         verify_input(out, args.wheel)
     if args.timed:
-        timing(out)
+        (out / "timing.json").write_text(json.dumps(timing(out), indent=2) + "\n")
     if args.check_viewport:
         verify_viewport(out, args.widescreen, args.fullscreen, env.get("PS2_WINDOW_SIZE"))
     if args.save and not (out / "checkpoint.state").stat().st_size:
         raise RuntimeError("Missing checkpoint")
     if args.route == "create" and (out / "qa.ps2").stat().st_size != 528 * 16384:
         raise RuntimeError("Card was not persisted")
-    if args.route in ("school", "rankings", "reload"):
+    saves = {"save-replay": 18840, "braking": 9120, "save-photo": 25620, "photo-lab": 6720}
+    if args.route in saves and frames >= saves[args.route]:
+        verify_save(out, args.card)
+    if read_only:
         text = (out / "boot.log").read_text(errors="replace")
         if not re.search(r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text):
             raise RuntimeError("Expected read-only access to the copied card")

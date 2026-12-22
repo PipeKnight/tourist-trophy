@@ -1,0 +1,42 @@
+--- a/host/window.hpp
++++ b/host/window.hpp
+@@ -7,4 +7,7 @@
+ inline unsigned char tt_test_keys[SDL_NUM_SCANCODES]{};
+ #endif
+-
++
++// Result for SDL_VirtualJoystickDesc::Rumble callbacks only.
++int virtual_rumble_success();
++
+ bool open_window(bool fullscreen);
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -61,4 +61,13 @@
+ #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
+ #endif
+-
++
++int virtual_rumble_success() {
++    // sdl2-compat through 2.32.76 forwards the SDL2 int to SDL3 as a bool.
++    // Returning 0 there leaves SDL3's cached motor state at zero, so it
++    // suppresses the subsequent stop. Native SDL2 expects 0 on success.
++    SDL_version v{};
++    SDL_GetVersion(&v);
++    return v.major == 2 && v.minor == 32 && v.patch >= 50 && v.patch <= 76 ? 1 : 0;
++}
++
+ namespace {
+@@ -387,4 +396,4 @@
+     v.low = low;
+     v.high = high;
+-    return 0;
++    return virtual_rumble_success();
+ }
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -95,4 +95,4 @@
+     v.high = high;
+     ++v.rumbles;
+-    return 0;
++    return virtual_rumble_success();
+ }

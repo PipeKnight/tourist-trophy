@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from probe import verify
-from routes import LAGUNA, presses
+from routes import LAGUNA, presses, set_vsync
 from translate import fingerprint
 
 
@@ -232,13 +232,6 @@ def setup_locked(args):
         warm(slot, args.disc, compiler, args.api)
         publish(slot)
         return slot, compiler
-
-
-def set_vsync(env, vsync):
-    if vsync:
-        env["PS2_PRESENT_MODE"] = "fifo" if vsync == "on" else "immediate"
-        # SDL_CreateRenderer also handles fallback after a failed surface attach.
-        env["SDL_RENDER_VSYNC"] = "1" if vsync == "on" else "0"
 
 
 def play(args, slot, compiler):
