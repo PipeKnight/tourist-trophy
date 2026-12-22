@@ -56,10 +56,14 @@ def main():
         parser.error("Use positive limits and capture at least once")
     disc = args.disc.resolve(strict=True)
     game = args.game.resolve(strict=True)
+    runner = args.runner.resolve(strict=True)
+    disc_tool = runner.parent.parent / ("tt-disc.exe" if os.name == "nt" else "tt-disc")
+    # Validate the selected disc and existing program together on warm runs too.
+    subprocess.run([disc_tool, disc, game], check=True)
     folder = Path(tempfile.mkdtemp(prefix="probe-", dir=game))
     print(f"Probe: {folder}", flush=True)
     # A relative filename keeps the Windows drive letter out of guest argv[0].
-    command = [args.runner.resolve(strict=True), "SCUS_975.02", "--disc", disc,
+    command = [runner, "SCUS_975.02", "--disc", disc,
                "--ntsc", "--frames", str(args.frames), "--frame-every", str(args.every),
                "--frames-dir", folder.name, "--misses", folder / "misses.txt"]
     for press in args.press:

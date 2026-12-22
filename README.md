@@ -11,6 +11,8 @@ Use Python 3.10+, Git, Rust 1.92+ with Cargo, CMake 3.24+, Ninja and a Clang
 C++20 toolchain with `std::format`. On Windows use the Visual Studio x64 developer
 prompt with `clang-cl` on PATH. On Linux, set `CXX=clang++-18` if Clang is versioned.
 Use a separate checkout or `--work` directory for each host.
+For WSL, sync the checkout and required local inputs to the Linux filesystem
+under `$HOME` first. Keep generated code, Cargo and CMake outputs there too.
 
 ```sh
 python tools/build.py --disc "/path/to/TouristTrophy.ISO"

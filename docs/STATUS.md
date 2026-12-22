@@ -7,7 +7,10 @@ ISO SHA-256 `3d89e633ef4c6eb74d42e7a471a013c706c283fd0fff53733ab00803ddaeccdd`.
 The original TT branch's two disc tests passed with this image. `SYSTEM.CNF`,
 the loader, `CORE.TT`, IOP image and IRX set match the branch's baseline.
 `TT.VOL` spans 2,764,576,768 bytes. The local adapter rejected an unrelated
-SLUS-20721 disc before preparing anything. Only this USA code profile is tested.
+SLUS-20721 disc before preparing anything. A truncated 1 MiB image failed at
+the volume check; a different cached executable was refused and preserved.
+The probe revalidates the disc and ELF before each run. Only this USA code
+profile is tested.
 
 **Local translation.** The 5,359,868-byte EE program starts at `0x00100008`,
 SHA-256 `97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614`.
@@ -30,8 +33,13 @@ renderer build or its optional gameplay hooks. The two frame lists under
 | Host | Evidence |
 | --- | --- |
 | Linux x64 (Ubuntu 24.04, WSL2, Clang 18.1.3, `-O1`) | 600 frames without input, 2,949,127,933 cycles. The SCEA splash and missing-card prompt are visible. With scripted input: 1,800 frames, 8,847,416,997 cycles. Opening movie, title menu and Arcade 1-on-1 selector confirmed visually. No missing EE dispatches. |
-| Windows x64 | Disc preparation and both translation passes match the Linux coverage. |
+| Windows x64 (clang-cl 21, MSVC 14.44, `/O2`) | Same ELF and entry list. The 600-frame and 1,800-frame runs matched both Linux cycle counts and all 10 + 15 sampled frames byte for byte. No missing EE dispatches. |
 | macOS arm64 | Host-tool workflow configured; build and disc run pending. |
+
+Five synthetic checks passed on Windows and Linux. They cover normal completion,
+an early dispatch halt despite a zero process exit, recorded misses, incomplete
+or flat captures and a one-pixel reference mismatch. The Linux host tools also
+built using the two pinned source checkouts without the original sibling snapshot.
 
 ## Acceptance still open
 
