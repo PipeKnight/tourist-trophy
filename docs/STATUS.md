@@ -1,0 +1,50 @@
+# Tourist Trophy — development status
+
+## 2026-12-22 · US NTSC baseline
+
+**Input.** SCUS-97502, version 1.00, NTSC, 3,004,628,992 bytes.
+ISO SHA-256 `3d89e633ef4c6eb74d42e7a471a013c706c283fd0fff53733ab00803ddaeccdd`.
+The original TT branch's two disc tests passed with this image. `SYSTEM.CNF`,
+the loader, `CORE.TT`, IOP image and IRX set match the branch's baseline.
+`TT.VOL` spans 2,764,576,768 bytes. The local adapter rejected an unrelated
+SLUS-20721 disc before preparing anything. Only this USA code profile is tested.
+
+**Local translation.** The 5,359,868-byte EE program starts at `0x00100008`,
+SHA-256 `97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614`.
+The first pass covered 1,082,980 instructions. The TT branch's entry scanner
+found 992 extra addresses, including the Options destination `0x00202FB0`.
+The donor treats every token as a hexadecimal PC, so the input list omits the
+legacy decimal count header. All 992 seeds were accepted. The second pass
+covered 1,112,246 instructions, 15,641 functions and 128,952 analysis entries;
+the generated files contain 129,566 distinct dispatch labels and no explicit
+unsupported-operation `stop()` sites. The 287 units, table and header stay local.
+A second translation compared equal on Linux; removing the table in a scratch
+copy prevented cache reuse.
+
+**Execution.** Software GS, ahead-of-time EE, interpreted VU microcode and
+IOP runtime with native service replacements. No card mounted. These checks
+use the original TT preparation and entry recovery, not the old Windows-only
+renderer build or its optional gameplay hooks. The two frame lists under
+`tests/` record complete PPM hashes, not game assets or a console reference.
+
+| Host | Evidence |
+| --- | --- |
+| Linux x64 (Ubuntu 24.04, WSL2, Clang 18.1.3, `-O1`) | 600 frames without input, 2,949,127,933 cycles. The SCEA splash and missing-card prompt are visible. With scripted input: 1,800 frames, 8,847,416,997 cycles. Opening movie, title menu and Arcade 1-on-1 selector confirmed visually. No missing EE dispatches. |
+| Windows x64 | Disc preparation and both translation passes match the Linux coverage. |
+| macOS arm64 | Host-tool workflow configured; build and disc run pending. |
+
+## Acceptance still open
+
+1. Verify Options navigation, a complete Arcade race and a saved result after a
+   cold restart. Use a disposable card, then check Tourist Trophy mode,
+   challenges, license demos, time trials, replays and photo mode separately.
+2. Measure video timing and audio with an interactive window. Preserve classic
+   controls and pressure; check simultaneous buttons, partial, full and released
+   trigger input through the PS2 pad backend and in a race.
+3. Validate other disc revisions separately. Separate retail detection from
+   build compatibility and verify runner reuse against the actual code.
+4. Test native builds and local disc preparation on each OS. Package Windows
+   portable EXE and Easy Setup ZIP, Linux AppImage and tarball, and Apple Silicon
+   DMG from one commit in GitHub Actions. Verify checksums and entry points.
+   No game code in packages. No release or RecompLauncher score yet; verify
+   at least five features on the actual Developer Hub card before acceptance.

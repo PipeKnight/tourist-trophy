@@ -1,0 +1,76 @@
+"""Run a bounded NTSC boot with a fresh capture directory and no player card."""
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def verify(folder, frames, reference=None):
+    log = (folder / "boot.log").read_bytes()
+    # The donor returns zero even when dispatch stopped on a missing entry.
+    stop = re.search(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: ([^\r\n]+)", log)
+    if not stop or int(stop[1]) != frames or stop[3] != b"frame limit reached":
+        raise RuntimeError(f"Unexpected halt; inspect {folder / 'boot.log'}")
+    if (folder / "misses.txt").exists() or b"cannot open disc image" in log:
+        raise RuntimeError("Missing EE code or unreadable image")
+    hashes = []
+    visible = False
+    for path in sorted(folder.glob("frame_*.ppm")):
+        data = path.read_bytes()
+        header = re.match(rb"P6\n(\d+) (\d+)\n255\n", data)
+        if not header or len(data) - header.end() != 3 * int(header[1]) * int(header[2]):
+            raise RuntimeError(f"Invalid frame: {path.name}")
+        pixels = data[header.end():]
+        if pixels and pixels != pixels[:3] * (len(pixels) // 3):
+            visible = True
+        hashes.append(f"{hashlib.sha256(data).hexdigest()}  {path.name}\n")
+    if not visible:
+        raise RuntimeError("No non-uniform frame captured")
+    (folder / "SHA256SUMS").write_text("".join(hashes), encoding="ascii", newline="\n")
+    if reference:
+        expected = reference.read_text(encoding="ascii").splitlines()
+        observed = [line.rstrip() for line in hashes]
+        if sorted(expected) != sorted(observed):
+            differences = sorted(set(expected) ^ set(observed))
+            detail = differences[0] if differences else "duplicate checksum"
+            raise RuntimeError(f"Frame list mismatch: {detail}")
+        print(f"All {len(hashes)} captures match {reference.name}")
+    print(f"{frames} frames, {int(stop[2])} cycles, {len(hashes)} captures, no dispatch misses")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runner", type=Path)
+    parser.add_argument("disc", type=Path)
+    parser.add_argument("game", type=Path)
+    parser.add_argument("--frames", type=int, default=600)
+    parser.add_argument("--every", type=int, default=60)
+    parser.add_argument("--press", action="append", default=[], metavar="FRAME:BUTTON:DURATION")
+    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--reference", type=Path, help="compare every captured PPM with a SHA-256 list")
+    args = parser.parse_args()
+    if not 0 < args.every <= args.frames or args.timeout <= 0:
+        parser.error("Use positive limits and capture at least once")
+    disc = args.disc.resolve(strict=True)
+    game = args.game.resolve(strict=True)
+    folder = Path(tempfile.mkdtemp(prefix="probe-", dir=game))
+    print(f"Probe: {folder}", flush=True)
+    # A relative filename keeps the Windows drive letter out of guest argv[0].
+    command = [args.runner.resolve(strict=True), "SCUS_975.02", "--disc", disc,
+               "--ntsc", "--frames", str(args.frames), "--frame-every", str(args.every),
+               "--frames-dir", folder.name, "--misses", folder / "misses.txt"]
+    for press in args.press:
+        command.extend(["--press", press])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
+    env.update(PS2_VU_INTERPRET="1", PS2_VU_COUNT="1")
+    with (folder / "boot.log").open("wb") as log:
+        subprocess.run(command, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
+                       check=True, timeout=args.timeout)
+    verify(folder, args.frames, args.reference)
+
+
+if __name__ == "__main__":
+    main()
