@@ -2,7 +2,6 @@
 import argparse
 import os
 from pathlib import Path
-import re
 import shutil
 import struct
 import subprocess
@@ -10,7 +9,7 @@ import tempfile
 
 import backend
 from build import EXE, run
-from probe import verify
+from probe import check_compiler, verify
 
 
 def fixture():
@@ -53,12 +52,10 @@ def check_window_cache(runner, stage, program, env):
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(f"Window timeout (cold={cold}): {trace.read_text(errors='replace')[-4000:]}") from exc
         log = trace.read_text(errors="replace")
-        built = sum(map(int, re.findall(r"(\d+) new vector programs compiled in [^\n]+, switched in\n", log)))
+        built, _ = check_compiler(log, cache, cold, None if cold else 2)
         if (result.returncode or "[peek] 00101000: 00005AA5" not in log or
                 "[ee] stopped after 2 frames" not in log or "[window] presenting through SDL" not in log or
-                f"[vu1] {int(cold)} interpreted calls at exit" not in log or list(cache.glob("work-*")) or
-                built != (2 if cold else 0) or
-                (not cold and ("loaded 2 compiled vector programs" not in log or "new vector programs" in log))):
+                f"[vu1] {int(cold)} interpreted calls at exit" not in log or built != (2 if cold else 0)):
             raise RuntimeError(f"Window VU cache regression (cold={cold}): {log[-4000:]}")
     print("Threaded SDL: VU caller and JR target reused without interpretation")
 

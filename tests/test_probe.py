@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.probe import verify
+from tools.probe import LIB, check_compiler, verify
 
 
 class BootChecks(unittest.TestCase):
@@ -34,6 +34,19 @@ class BootChecks(unittest.TestCase):
             log.write(b"[vu-live] setup did not finish compiling the queued programs\n")
         with self.assertRaisesRegex(RuntimeError, "background compilation"):
             verify(self.folder, 60, captures=False)
+
+    def test_partial_vector_cache_cannot_pass_as_warm(self):
+        for name in ("first", "last"):
+            (self.folder / f"12345678-{name}{LIB}").write_bytes(b"library")
+        cold = ("[vu-live +1.0s] 2 new vector programs compiled in 0.9 s, switched in\n"
+                "[vu-live +3.0s] 3 new vector programs compiled in 2.0 s, switched in\n")
+        programs, _ = check_compiler(cold, self.folder, True)
+        with self.assertRaisesRegex(RuntimeError, "incomplete vector compilation"):
+            check_compiler(cold[:-6], self.folder, True)
+        for count, files in ((4, 2), (5, 1)):
+            with self.subTest(count=count, files=files), self.assertRaises(RuntimeError):
+                check_compiler(f"[vu-live +0.0s] loaded {count} compiled vector programs from {files} files in vu\n",
+                               self.folder, False, programs)
 
     def test_reference_detects_one_changed_pixel(self):
         verify(self.folder, 60)

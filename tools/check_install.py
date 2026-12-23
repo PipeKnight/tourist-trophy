@@ -62,8 +62,8 @@ def simultaneous_bootstrap(programs, root, data, disc):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("program", type=Path, help="portable EXE or AppImage")
-    parser.add_argument("archive", type=Path, help="Easy Setup ZIP or extracted AppRun")
+    parser.add_argument("program", type=Path, help="portable EXE, AppImage or mounted Mac executable")
+    parser.add_argument("archive", type=Path, help="Easy Setup ZIP, extracted AppRun or unzipped Mac executable")
     parser.add_argument("disc", type=Path)
     parser.add_argument("card", type=Path, help="reference N-1 gold card to copy")
     parser.add_argument("work", type=Path)

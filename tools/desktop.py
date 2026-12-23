@@ -17,7 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
-from probe import verify
+from probe import LIB, check_compiler, verify
 from routes import LAGUNA, LOW_SPEC, presses, set_scale, set_vsync
 from translate import fingerprint
 
@@ -26,7 +26,6 @@ PROGRAM = "SCUS_975.02"
 RUNNER = "ps2run" + EXE
 TOOL = "tt-disc" + EXE
 DEPENDENCIES = "dependencies.sha256"
-LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
 
 
 @contextmanager
@@ -169,16 +168,26 @@ def warm(slot, disc, compiler, api):
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         stage = Path(temp)
         shutil.copyfile(slot / "game" / PROGRAM, stage / PROGRAM)
-        command = [slot / "build" / RUNNER, PROGRAM, "--disc", disc, "--ntsc", "--frames", "4500",
-                   "--game-dir", stage, "--quick-dir", stage, "--no-record", "--misses", "misses.txt",
-                   *presses(LAGUNA)]
-        log = slot / "warm.log"
-        with log.open("wb") as stream:
-            subprocess.run(command, cwd=stage, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                           check=True, timeout=1800)
-        shutil.copyfile(log, stage / "boot.log")
-        verify(stage, 4500, captures=False)
+        command = [slot / "build" / RUNNER, PROGRAM, "--disc", disc, "--ntsc", "--game-dir", stage,
+                   "--quick-dir", stage, "--no-record", "--misses", "misses.txt"]
+
+        def boot(name, frames, settings, inputs=()):
+            log = slot / name
+            with log.open("wb") as stream:
+                subprocess.run([*command, "--frames", str(frames), *presses(inputs)], cwd=stage,
+                               env=settings, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1800)
+            shutil.copyfile(log, stage / "boot.log")
+            verify(stage, frames, captures=False)
+            return log
+
+        log = boot("warm.log", 4500, env, LAGUNA)
         remember_api(slot, log, api)
+        programs, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", True)
+        # A fresh process must load every finished batch before writing ready.json.
+        # VU registration happens before the first frame; avoid a second GPU startup.
+        reload_log = boot("reload.log", 1, environment(slot, compiler, "software"))
+        check_compiler(reload_log.read_text(errors="replace"), slot / "vu", False, programs)
+        print(f"Verified reuse of {programs} compiled vector programs", flush=True)
 
 
 def setup_locked(args):

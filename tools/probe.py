@@ -4,8 +4,29 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+
+LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
+
+
+def check_compiler(log, cache, cold, expected_programs=None):
+    """Compare completed VU builds with the files on disk and the next process's load report."""
+    libraries = list(cache.glob(f"????????-*{LIB}"))
+    if not libraries or any(cache.glob("work-*")) or any(not p.stat().st_size for p in libraries):
+        raise RuntimeError(f"Incomplete vector cache: {cache}")
+    # An early exit could truncate the last report even with a usable library.
+    batches = re.findall(r"\[vu-live \+([\d.]+)s\] ([1-9]\d*) new vector programs compiled in [^\n]+, switched in\n", log)
+    if len(batches) != (len(libraries) if cold else 0) or log.count("new vector programs compiled") != len(batches):
+        raise RuntimeError(f"Unexpected or incomplete vector compilation reports: {cache}")
+    loaded = re.search(r"\[vu-live \+[\d.]+s\] loaded ([1-9]\d*) compiled vector programs from (\d+) files in ", log)
+    if (cold and loaded) or (not cold and (not loaded or int(loaded[2]) != len(libraries))):
+        raise RuntimeError(f"Unexpected vector cache load report: {cache}")
+    if expected_programs is not None and (not loaded or int(loaded[1]) != expected_programs):
+        raise RuntimeError(f"Expected all {expected_programs} cold programs on reload: {cache}")
+    return sum(int(count) for _, count in batches), float(batches[-1][0]) if batches else None
 
 
 def verify(folder, frames, reference=None, *, captures=True):

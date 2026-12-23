@@ -1,6 +1,7 @@
 """Upgrade an isolated check_install profile using two actual package entry points."""
 import argparse
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -17,6 +18,8 @@ def main():
     parser.add_argument("profile", type=Path, help="disposable TT [QA] .../player profile")
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--reuse", action="store_true",
+                        help="require a packaging-only update to reuse the existing installation")
     args = parser.parse_args()
     data = args.profile.resolve(strict=True)
     if data.name != "player" or not data.parent.name.startswith("TT [QA] "):
@@ -36,12 +39,12 @@ def main():
     sessions = []
     print(stage, flush=True)
 
-    def run(program, name, prepare=False):
+    def run(program, name, expected=None):
         before = set((data / "logs").glob("*.log"))
         start = time.monotonic()
         command = [program.resolve(strict=True), "--disc", args.disc.resolve(strict=True),
                    "--data-dir", data, "--setup-dir", setup, "--api", args.api, "--jobs", str(args.jobs)]
-        if prepare:
+        if expected is None:
             command.append("--prepare")
         else:
             command.extend(["--direct", "--frames", "600", "--size", "1280x720"])
@@ -51,24 +54,35 @@ def main():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
         result.check_returncode()
+        if args.reuse and b"Reusing verified EE build and warmed VU cache" not in (stage / f"{name}.log").read_bytes():
+            raise RuntimeError(f"{name} did not reuse the prepared cache")
         added = set((data / "logs").glob("*.log")) - before
-        if prepare:
+        if expected is None:
             if added:
                 raise RuntimeError("Unexpected player session during setup")
         else:
             log, = added
+            loaded = re.search(r"loaded \d+ compiled vector programs from \d+ files in (.+)",
+                               log.read_text(encoding="utf-8", errors="replace"))
+            if not loaded or Path(loaded[1]) != expected.parent / "vu":
+                raise RuntimeError(f"{name} did not load the expected vector cache")
             sessions.append(log)
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)
 
-    run(args.previous, "before")
-    run(args.candidate, "prepare", prepare=True)
-    new, = set(setup.glob("*/ready.json")) - {old}
+    run(args.previous, "before", old)
+    run(args.candidate, "prepare")
+    if args.reuse:
+        new = old
+    else:
+        new, = set(setup.glob("*/ready.json")) - {old}
     if not valid(new.parent) or not valid(old.parent):
         raise RuntimeError("The updated and rollback installations must both be usable")
     protected[new] = fingerprint(new)
-    run(args.candidate, "after")
-    run(args.previous, "rollback")
-    run(args.candidate, "forward")
+    run(args.candidate, "after", new)
+    run(args.previous, "rollback", old)
+    run(args.candidate, "forward", new)
+    if set(setup.glob("*/ready.json")) != {old, new} or not all(valid(s.parent) for s in {old, new}):
+        raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
     # Always exercise rollback and forward even if e.g. an audio sink stalled.
     for log in sessions:
         verify_session(log)

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import struct
 import subprocess
 import tarfile
 import zipfile
@@ -93,8 +94,12 @@ def verify(root):
                 archive.read(resources + "AppRun") != source_bytes(ROOT / "packaging/AppRun")):
             raise RuntimeError("Wrong Mac entry point or version")
         for name in (entry, resources + "tt-disc"):
-            if not (archive.getinfo(name).external_attr >> 16) & 0o111:
+            if not (archive.getinfo(name).external_attr >> 16) & 0o100:
                 raise RuntimeError(f"Missing execute permission: {name}")
+            # A script or x86 helper can launch in CI but fail native bundle resolution.
+            magic, cpu, _, kind = struct.unpack_from("<4I", archive.read(name))
+            if (magic, cpu, kind) != (0xfeedfacf, 0x0100000c, 2):
+                raise RuntimeError(f"Expected an arm64 Mach-O executable: {name}")
         if (any(archive.read(resources + name) != win[name] for name in common - {"runtime.zip"}) or
                 sources(archive.read(resources + "runtime.zip")) != inputs):
             raise RuntimeError("Mac support files differ from Windows/Linux")
