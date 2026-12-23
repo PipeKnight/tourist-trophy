@@ -56,6 +56,24 @@ class BootChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "frame_00060"):
             verify(self.folder, 60, reference)
 
+    def test_second_track_must_reuse_the_first_and_complete_every_new_batch(self):
+        first = self.folder / f"12345678-first{LIB}"
+        second = self.folder / f"12345678-second{LIB}"
+        first.write_bytes(b"first")
+        previous = {first}
+        second.write_bytes(b"second")
+        loaded = "[vu-live +0.0s] loaded 69 compiled vector programs from 1 files in vu\n"
+        added = "[vu-live +3.0s] 6 new vector programs compiled in 2.0 s, switched in\n"
+        count, _ = check_compiler(loaded + added, self.folder, False, 69, expanding_from=previous)
+        self.assertEqual(count, 6)
+        with self.assertRaises(RuntimeError):
+            check_compiler(loaded, self.folder, False, 69, expanding_from=previous)
+        with self.assertRaises(RuntimeError):
+            check_compiler(loaded + added, self.folder, False, 69)
+        first.rename(first.with_name(f"12345678-other{LIB}"))
+        with self.assertRaises(RuntimeError):
+            check_compiler(loaded + added, self.folder, False, 69, expanding_from=previous)
+
     def test_truncated_or_flat_video_does_not_pass(self):
         for pixels in (b"\x00\x01", b"\x00\x77\x99" * 2):
             with self.subTest(pixels=pixels):

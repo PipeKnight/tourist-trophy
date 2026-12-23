@@ -1,5 +1,35 @@
 # Tourist Trophy — development status
 
+## 2026-12-23 · European desktop edition (development)
+
+SCES-53372 v1.00 runs at 50 Hz with 640×512 raw frames at 1×. It has a
+first-boot language selection and a different track order. The installer
+prepares Tsukuba and Motegi in a temporary directory without a card. Select a language
+in your own profile on first launch. The US and European editions share
+key bindings and wheel calibration, but use separate cards and quick saves.
+
+Use the European runner, disc and game directory with `tools/routes.py`.
+These routes are for disposable test profiles:
+
+* `--desktop --route create --every 180 --frames 5400`: English, rider
+  name and height, format, save. `--route reload --card PATH` starts a
+  new process using a copy. For a paced opening movie use `--timed
+  --frames 2300` on reload, then `tools/check_movie.py OUTPUT`.
+* `--desktop --route tsukuba --save 4290 --every 120 --capture-audio`:
+  no card, Arcade 1-on-1, Honda FTR '05, throttle, collision and recovery.
+  Supply the resulting `checkpoint.state` and a copy of the prepared
+  cache to `tools/check_timing.py --input tsukuba` or `tools/check_video.py`.
+  The US pressure and steering recordings are for Laguna at 4050 only.
+  To exercise the virtual controller on Tsukuba, use `--resume STATE`
+  with `--wheel` or `--triggers` through frame 4830, or `--classic`
+  through 5340. Use `--every 30` to see the rider, speed and timer.
+* `--desktop --route save-replay --card PATH --capture-audio` starts from
+  the initial PAL profile and saves a two-lap Motegi race. Use the resulting
+  `qa.ps2` with `--route play-replay --card PATH --every 120 --capture-audio`.
+  The PAL test ride is 2:44.888, 22 KB.
+* `--desktop --route music --card PATH` selects the second library entry
+  and checks Play and Stop with the regional audio clock.
+
 ## 2026-12-23 · Desktop release v0.1.0
 
 The desktop target uses `ps2-native-recomp` at
@@ -243,8 +273,8 @@ the loader, `CORE.TT`, IOP image and IRX set match the branch's baseline.
 `TT.VOL` spans 2,764,576,768 bytes. The local adapter rejected an unrelated
 SLUS-20721 disc before preparing anything. A truncated 1 MiB image failed at
 the volume check; a different cached executable was refused and preserved.
-The probe revalidates the disc and ELF before each run. Only this USA code
-profile is tested.
+The probe revalidates the disc and ELF before each run. Only the USA code
+profile has been tested on this older headless backend.
 
 **Local translation.** The 5,359,868-byte EE program starts at `0x00100008`,
 SHA-256 `97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614`.

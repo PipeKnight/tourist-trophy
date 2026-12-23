@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 import backend
+import desktop
 from build import EXE, run
 from probe import check_compiler, verify
 
@@ -35,7 +36,7 @@ def check_window_cache(runner, stage, program, env):
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         raise RuntimeError("Missing VU compiler")
-    cache = stage / "vu"
+    cache = stage / "window-vu"
     window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1",
                   PS2_FRAME_LOG="frames.txt", PS2_VU_CXX=compiler, PS2_VU_LIVE=str(cache),
                   PS2_VU_LIVE_DRAIN="1", PS2_VU_LIVE_DELAY_MS="300")
@@ -60,20 +61,52 @@ def check_window_cache(runner, stage, program, env):
     print("Threaded SDL: VU caller and JR target reused without interpretation")
 
 
+def check_setup(source, slot, jobs):
+    """Run the packaged installer from its post-extraction boundary, without a game."""
+    compiler = Path(shutil.which(os.environ.get("CXX", "clang++"))).absolute()
+    game = slot / "game"
+    game.mkdir()
+    (game / desktop.PROGRAM).write_bytes(fixture())
+    (game / desktop.DEPENDENCIES).write_text("Synthetic EE fixture; no IOP dependencies\n")
+    disc = slot / "blank [test].iso"
+    disc.write_bytes(bytes(17 * 2048))  # Sector 16 is blank; this program performs no disc reads.
+    desktop.compile_runner(source, backend.ROOT / "gt4", slot, compiler, jobs)
+    if (game / "entries.txt").read_bytes():
+        raise RuntimeError("The synthetic program should be fully covered without extra seeds")
+    desktop.warm(slot, disc, compiler, "software")
+    reload = (slot / "reload.log").read_text(errors="replace")
+    check_compiler(reload, slot / "vu", False, 2)
+    if "4500 frames, 22118409000 cycles:" not in (slot / "warm.log").read_text(errors="replace"):
+        raise RuntimeError("Unexpected synthetic setup progress")
+    if "6900 frames, 33914893800 cycles:" not in (slot / "motegi.log").read_text(errors="replace"):
+        raise RuntimeError("Unexpected progress in the second warm-up")
+    desktop.publish(slot)
+    if not desktop.valid(slot) or list(slot.rglob("*.ps2")):
+        raise RuntimeError("Missing receipt or unexpected card after setup")
+    (game / "entries.txt").unlink()
+    if desktop.valid(slot):
+        raise RuntimeError("Missing seed file passed verification")
+    print("Packaged setup: two-pass translation, VU reload, receipt and missing-file check passed")
+
+
 def check(work, jobs):
-    source, build = work / "src", work / "build"
+    source = work / "src"
     backend.prepare(source, work.parent / "downloads")
-    configure = ["cmake", "-G", "Ninja", "-S", source, "-B", build,
-                 "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
-    make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
-    run(*configure, "-DPS2_GENERATED=")
-    run(*make, "eerecomp")
     with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=work) as tmp:
         stage = Path(tmp)
         program = stage / "test.elf"
         program.write_bytes(fixture())
-        run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
-        run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
+        build = (stage if backend.BUNDLE.is_file() else work) / "build"
+        make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
+        if backend.BUNDLE.is_file():
+            check_setup(source, stage, jobs)
+        else:
+            configure = ["cmake", "-G", "Ninja", "-S", source, "-B", build,
+                         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
+            run(*configure, "-DPS2_GENERATED=")
+            run(*make, "eerecomp")
+            run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
+            run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
         run(*make, "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
@@ -88,6 +121,16 @@ def check(work, jobs):
         if b"[peek] 00101000: 00005AA5" not in log:
             raise RuntimeError(f"EE store not observed: {log[-1500:]!r}")
         verify(stage, 2, captures=False)
+        pal = stage / desktop.EUROPE
+        pal.write_bytes(fixture())
+        with (stage / "boot.log").open("wb") as stream:
+            subprocess.run([runner, pal.name, desktop.video_mode(pal.name), "--frames", "50",
+                            "--no-record", "--misses", "misses.txt"], cwd=stage, env=env,
+                           timeout=60, check=True, stdout=stream, stderr=subprocess.STDOUT)
+        verify(stage, 50, captures=False)
+        log = (stage / "boot.log").read_bytes()
+        if b"[peek] 00101000: 00005AA5" not in log or b"50 frames, 294912100 cycles:" not in log:
+            raise RuntimeError("The PAL fixture did not run at 50 Hz")
         check_window_cache(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
         run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",

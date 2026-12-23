@@ -1,9 +1,11 @@
-"""Exercise disc selection with private metadata fixtures derived from a USA v1.00 disc."""
+"""Exercise disc selection with private metadata fixtures from either v1.00 disc."""
 import argparse
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
+
+from translate import EUROPE, program_in
 
 
 def main():
@@ -44,24 +46,37 @@ def main():
         data[2046 * 2048:2047 * 2048] = data[cnf:cnf+2048]
         both(record(b"SYSTEM.CNF") + 2, 2046)
         check("relocated")
+        name = program_in(root / "relocated")
+        serial = name.encode("ascii")
+        video, wrong = (b"PAL", b"NTSC") if name == EUROPE else (b"NTSC", b"PAL")
         text = offset(b"SYSTEM.CNF")
+        mode = data.index(video, text)
+        size = record(b"SYSTEM.CNF") + 10
+        length = struct.unpack_from("<I", data, size)[0]
+        original = data[text:text+2048]
+        changed = original[:length].replace(video, wrong)
+        data[text:text+len(changed)] = changed
+        both(size, len(changed))
+        check("mismatched-mode", "found " + name.replace("_", "-").replace(".", "") + " " + wrong.decode())
+        data[text:text+2048] = original
+        both(size, length)
         version = data.index(b"1.00", text)
         data[version:version+4] = b"1.01"
         check("relocated")
-        boot = data.index(b"SCUS_975.02", text)
+        boot = data.index(serial, text)
         data[boot:boot+11] = b"SLUS_207.21"
         check("foreign", "SLUS-20721")
         data[boot:boot+11] = b"CUSTOM1.ELF"
         check("custom", "Custom boot loader")
-        data[boot:boot+11] = b"SCUS_975.02"
-        loader = data.index(b"core.tt", offset(b"SCUS_975.02"))
+        data[boot:boot+11] = serial
+        loader = data.lower().index(b"core.tt", offset(serial))
         data[loader] ^= 1
         check("replacement", "Custom loader")
         data[loader] ^= 1
         data[offset(b"PADMAN.IRX") + 100] ^= 1
         check("relocated", "dependencies differ")
         check("updated")
-        if (root / "updated/SCUS_975.02").read_bytes() != (root / "relocated/SCUS_975.02").read_bytes():
+        if (root / "updated" / name).read_bytes() != (root / "relocated" / name).read_bytes():
             raise RuntimeError("Changing an IOP dependency changed the EE program")
 
 

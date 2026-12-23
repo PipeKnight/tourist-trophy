@@ -9,7 +9,7 @@ def compare(native, scaled, first, last, step, scale):
     for frame in range(first, last + 1, step):
         name = f"frame_{frame:05d}.ppm"
         with Image.open(native / name) as a, Image.open(scaled / name) as b:
-            if a.size != (640, 448) or b.size != (640 * scale, 448 * scale):
+            if a.size not in ((640, 448), (640, 512)) or b.size != (640 * scale, a.height * scale):
                 raise ValueError(f"{name}: wrong capture sizes {a.size}, {b.size}")
             reduced = b.resize(a.size, Image.Resampling.BOX)
             delta = ImageStat.Stat(ImageChops.difference(a, reduced)).mean

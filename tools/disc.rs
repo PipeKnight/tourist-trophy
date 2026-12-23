@@ -47,13 +47,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             error
         }
     })?;
-    if config.serial != "SCUS-97502" || config.video_mode != "NTSC" {
-        return Err(format!(
-            "Expected Tourist Trophy USA, found {} {}",
+    let filename = match (config.serial.as_str(), config.video_mode.as_str()) {
+        ("SCUS-97502", "NTSC") => "SCUS_975.02",
+        ("SCES-53372", "PAL") => "SCES_533.72",
+        _ => return Err(format!(
+            "Expected Tourist Trophy USA (NTSC) or Europe (PAL), found {} {}",
             config.serial, config.video_mode
         )
-        .into());
-    }
+        .into()),
+    };
     let volume = iso.find("TT.VOL;1")?;
     if volume.size_bytes == 0
         || volume.extent_sector * 2048 + volume.size_bytes > iso.length_bytes()
@@ -68,9 +70,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let pins = TtPins::embedded()?;
     let mut dependencies = String::new();
     for file in &pins.code_files {
-        let entry = iso.find_path(&file.path)?;
+        let path = if file.path == pins.boot_path { &config.boot_path } else { &file.path };
+        let entry = iso.find_path(path)?;
         let bytes = iso.read(&entry, 4 << 20)?;
-        if file.path == config.boot_path {
+        if path == &config.boot_path {
             check_program(&bytes).map_err(|s| format!("Invalid boot loader: {s}"))?;
             if !bytes.windows(7).any(|s| s.eq_ignore_ascii_case(b"core.tt")) {
                 return Err("Custom loader: missing Tourist Trophy CORE.TT reference".into());
@@ -81,13 +84,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err(format!("Invalid dependency: {}", file.path).into());
         }
         if file.path != "/SYSTEM.CNF;1" {
-            dependencies.push_str(&format!("{}  {}\n", elf::sha256_hex(&bytes), file.path));
+            dependencies.push_str(&format!("{}  {}\n", elf::sha256_hex(&bytes), path));
         }
     }
     let core = iso.find("CORE.TT;1")?;
     let program = tt_elf::derive(&iso.read(&core, 8 << 20)?, pins.data_bss_bytes)?;
     check_program(&program)?;
-    let output = Path::new(&args[2]).join(&pins.derived_file);
+    let output = Path::new(&args[2]).join(filename);
     let manifest = output.with_file_name("dependencies.sha256");
     if manifest.exists() && fs::read(&manifest)? != dependencies.as_bytes() {
         return Err("Existing dependencies differ; use a fresh build directory".into());

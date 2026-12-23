@@ -1,4 +1,4 @@
-"""Reproduce the USA menu routes, using only private disposable profiles."""
+"""Reproduce disc-specific menu routes, using only private disposable profiles."""
 import argparse
 import array
 import csv
@@ -9,11 +9,13 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import wave
 
 from probe import verify
+from translate import EUROPE, program_in, video_mode
 
 
 LAGUNA = (
@@ -80,6 +82,29 @@ CREATE = (
     "3780:right:12", "3840:cross:12",
 )
 
+# The European first boot asks for a language. Its default track is Tsukuba,
+# not Laguna Seca. Once the profile is saved, the language prompt is skipped.
+PAL_CREATE = ("300:cross:12", *CREATE[:8], "2340:right:12", "2460:cross:12", *CREATE[8:])
+PAL_ARCADE = ("300:cross:12", "660:cross:12", "780:right:12", "840:cross:12",
+              "1440:start:12", "1800:start:12", "2045:cross:12")
+PAL_TSUKUBA = (*PAL_ARCADE, *(f"{frame}:cross:12" for frame in range(2280, 3481, 240)),
+               "3900:cross:12")
+PAL_DRIVE = ("4340:cross:400", "4740:square:300")
+PAL_MOTEGI = (*MOTEGI[:3], *(f"{frame}:right:10" for frame in range(1980, 2341, 60)),
+              *(f"{frame}:cross:12" for frame in range(2460, 3661, 240)),
+              "4080:cross:12", "4300:cross:9000")
+PAL_SAVE_REPLAY = (*PAL_MOTEGI, "13500:start:12", "13800:right:12", "13920:right:12", "14040:right:12",
+                   "14220:cross:12", "14580:cross:12", "15000:cross:12", "15360:cross:12")
+
+
+def cardless_motegi(program):
+    # PAL adds the language screen before Arcade. Track selection starts
+    # 240 frames later without a profile; preserve every button duration.
+    if program == EUROPE:
+        return (*PAL_ARCADE, *(f"{int(frame) + 240}:{press}" for frame, press in
+                              (item.split(":", 1) for item in PAL_MOTEGI[3:])))
+    return (*LAGUNA[:6], *MOTEGI[3:])
+
 
 def presses(route):
     return [arg for press in route for arg in ("--press", press)]
@@ -122,11 +147,19 @@ def wheel_profile(out):
         "4543 axis 0 lefty 28000 20\n4572 unplug 0\n")
 
 
-def verify_input(out, wheel, classic=False):
+def shift_pad(out, offset):
+    """Keep durations and analog values intact when starting at a later checkpoint."""
+    path = out / "pad.txt"
+    lines = [line.split(" ", 1) for line in path.read_text().splitlines()]
+    path.write_text("".join(f"{int(frame) + offset} {event}\n" for frame, event in lines), encoding="ascii")
+
+
+def verify_input(out, wheel, classic=False, offset=0):
     text = (out / "boot.log").read_text(errors="replace")
     pattern = (r"\[pad\] frame (\d+) port 1 buttons (\w+) .*?, left stick (\d+) 128,"
                r" right stick 128 128, lt (\d+) rt (\d+)")
-    events = [" ".join(row) for row in re.findall(pattern, text) if int(row[0]) >= 4100]
+    events = [" ".join([str(int(frame) - offset), *values]) for frame, *values in re.findall(pattern, text)
+              if int(frame) >= 4100 + offset]
     if classic:
         # SDL unplug while holding Cross must release it before the new
         # controller navigates Pause, resumes the ride and brakes.
@@ -225,6 +258,23 @@ def presentation(out, stats):
           f"worst gap {stats['present_worst_ms']} ms")
 
 
+def matches_device(mixed, heard, shutdown):
+    """Only post-halt callbacks may extend the exact game mix, with a 2 ms fade to zero."""
+    if not mixed or len(mixed) % 4 or len(heard) % 4:
+        return False
+    if not shutdown:
+        return mixed == heard
+    extra = len(heard) - len(mixed)
+    if (extra <= 0 or abs(extra / 192000 - shutdown) > 0.000501 or
+            not heard.startswith(mixed)):
+        return False
+    last = struct.unpack_from("<hh", mixed, len(mixed) - 4)
+    count = min(96, extra // 4)
+    fade = b"".join(struct.pack("<hh", *(int(v * (1 - i / count)) for v in last))
+                    for i in range(1, count + 1))
+    return heard.startswith(fade, len(mixed)) and not any(memoryview(heard)[len(mixed)+len(fade):])
+
+
 def timing(out):
     log = (out / "boot.log").read_text(errors="replace")
     start = re.search(r"\[state\] loaded frame (\d+)", log)
@@ -280,6 +330,8 @@ def timing(out):
     stats["worst_frame"] = int(max(rows, key=lambda row: float(row["wall_ms"]))["frame"])
     stats["queue_min_ms"] = min(float(row["audio_ms"]) for row in rows)
     stats["queue_max_ms"] = max(float(row["audio_ms"]) for row in rows)
+    shutdown = re.search(r"\[audio\] ([\d.]+) s of device callbacks after the final buffer drained during shutdown", log)
+    stats["shutdown_s"] = float(shutdown[1]) if shutdown else 0.0
     for tap in ("chip", "mixed", "heard"):
         if tap == "chip" and not (out / "chip.wav").exists() and "PS2_DUMP_AUDIO=" not in log:
             continue  # Older two-tap traces.
@@ -292,6 +344,10 @@ def timing(out):
                 raise RuntimeError(f"Silent or truncated {tap} capture")
             stats[tap + "_s"] = round(count / 48000, 4)
             stats[tap + "_sha256"] = hashlib.sha256(samples).hexdigest()
+            if tap == "mixed":
+                mixed = samples
+            elif tap == "heard":
+                stats["device_match"] = matches_device(mixed, samples, stats["shutdown_s"])
             print(f"{tap}: {count / 48000:.3f}s stereo")
     # The first refresh only initializes the performance counter. Device
     # lifetime and measured inter-frame time cover different intervals.
@@ -310,13 +366,13 @@ def timing(out):
     return stats
 
 
-def verify_music(out, frames):
-    """Select Discommunication, play it, then use Stop. Work backwards from the last vblank."""
+def verify_music(out, frames, hz=60):
+    """Play the second library entry, then use Stop. Work backwards from the last vblank."""
     with wave.open(str(out / "chip.wav")) as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
             raise RuntimeError("Unexpected Music Theater audio format")
         def second(frame):
-            audio.setpos(audio.getnframes() - (frames - frame) * 800)
+            audio.setpos(audio.getnframes() - (frames - frame) * (48000 // hz))
             samples = array.array("h", audio.readframes(48000))
             if len(samples) != 96000:
                 raise RuntimeError("Truncated Music Theater audio")
@@ -326,7 +382,7 @@ def verify_music(out, frames):
             if max(map(abs, second(frame))) > 8:
                 raise RuntimeError(f"Expected a quiet music player at {frame}")
         levels = []
-        for frame in range(3360, 4080, 60):
+        for frame in range(3360, 3360 + 12 * hz, hz):
             samples = second(frame)
             left, right = samples[::2], samples[1::2]
             rms = [math.sqrt(sum(v*v for v in channel) / len(channel)) for channel in (left, right)]
@@ -359,7 +415,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path)
     parser.add_argument("disc", type=Path)
-    parser.add_argument("game", type=Path, help="directory with prepared SCUS_975.02")
+    parser.add_argument("game", type=Path, help="directory with one prepared Tourist Trophy program")
     scripts = {"laguna": LAGUNA, "create": CREATE, "reload": (), "idle": (),
                "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA,
                "motegi": MOTEGI, "save-replay": SAVE_REPLAY, "play-replay": PLAY_REPLAY,
@@ -394,14 +450,25 @@ def main():
     parser.add_argument("--cache", type=Path, help="dedicated QA VU cache")
     parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
-    if args.route != "idle" and bool(args.card) != (args.route not in ("create", "laguna")):
-        parser.error("Provide --card for all routes except create and laguna; optional for idle")
+    game = args.game.resolve(strict=True)
+    program = program_in(game)
+    pal = program == EUROPE
+    if pal:
+        scripts = {"idle": (), "create": PAL_CREATE, "reload": (), "tsukuba": PAL_TSUKUBA,
+                   "motegi": PAL_MOTEGI, "save-replay": PAL_SAVE_REPLAY, "play-replay": PLAY_REPLAY,
+                   "music": MUSIC}
+        if args.route not in scripts:
+            parser.error("PAL routes: " + ", ".join(scripts))
+    track = "tsukuba" if pal else "laguna"
+    no_card = ("create", track)
+    if args.route != "idle" and bool(args.card) != (args.route not in no_card):
+        parser.error(f"Provide --card for all routes except {' and '.join(no_card)}; optional for idle")
     virtual = args.triggers or args.wheel or args.classic
     args.window |= args.timed or virtual or args.fullscreen or args.check_viewport
     if (args.window or args.cache) and not args.desktop:
         parser.error("Use --desktop for SDL and VU cache tests")
-    if virtual and args.route != "laguna":
-        parser.error("The virtual input script requires the laguna route")
+    if virtual and args.route != track:
+        parser.error(f"The virtual input script requires the {track} route")
     if args.replay and (not args.desktop or not args.resume or args.press or virtual or args.route != "laguna"):
         parser.error("Replay requires the desktop Laguna checkpoint without additional presses")
     if args.timed and (args.reference or args.save):
@@ -420,16 +487,17 @@ def main():
                              "motegi": 16200, "save-replay": 18840, "play-replay": 5220,
                              "save-photo": 25620, "photo-lab": 6720, "save-wide": 7080,
                              "options": 2940, "music": 4560, "time-trial": 4740, "motegi-cameras": 7620,
-                             "suzuki": 6480}[args.route]
+                              "suzuki": 6480}[args.route]
+    if pal and not args.frames:
+        frames = {"tsukuba": 5340 if args.classic else 5100, "save-replay": 16650}.get(args.route, frames)
     if not 0 < args.every <= frames or args.timeout < 1:
         parser.error("Invalid frame limits or timeout")
     runner = args.runner.resolve(strict=True)
     disc = args.disc.resolve(strict=True)
-    game = args.game.resolve(strict=True)
     out = Path(tempfile.mkdtemp(prefix=args.route + "-", dir=game))
     print(f"Route: {out}", flush=True)
-    shutil.copyfile(game / "SCUS_975.02", out / "SCUS_975.02")
-    command = [runner, "SCUS_975.02", "--disc", disc, "--ntsc", "--frames", str(frames),
+    shutil.copyfile(game / program, out / program)
+    command = [runner, program, "--disc", disc, video_mode(program), "--frames", str(frames),
                "--misses", "misses.txt"]
     if args.resume:
         command.extend(["--load-state", args.resume.resolve(strict=True)])
@@ -443,8 +511,8 @@ def main():
         command.extend(["--replay", args.replay.resolve(strict=True)])
     else:
         command.extend(presses(scripts[args.route]))
-        if args.route == "laguna" and not virtual:
-            command.extend(presses(DRIVE))
+        if args.route == track and not virtual:
+            command.extend(presses(PAL_DRIVE if pal else DRIVE))
         command.extend(presses(args.press))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
            k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
@@ -484,6 +552,9 @@ def main():
             "4160 axis 0 righttrigger 32767 90\n4250 axis 0 lefttrigger 32767 300\n",
             encoding="ascii")
         env.update(PS2_PAD_PROFILE="racing-triggers", PS2_PAD_SCRIPT=str(out / "pad.txt"), PS2_PAD_LOG="1")
+    offset = 240 if pal else 0
+    if virtual and offset:
+        shift_pad(out, offset)
     if args.timed:
         set_scale(env, "auto" if args.auto_scale else args.low_spec, args.fullscreen)
         if args.hitch_ms:
@@ -504,23 +575,24 @@ def main():
         if f"[replay] same to the end: frames 4050 to {frames}, 36 checkpoints all equal" not in text:
             raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
         print("All 36 guest checkpoints matched")
-    if args.route == "tsukuba" and not args.timed and frames >= 13200:
+    if not pal and args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)
     if args.route == "play-replay" and not args.timed and frames >= 5220:
         verify_replay(out)
     if virtual:
-        verify_input(out, args.wheel, args.classic)
+        verify_input(out, args.wheel, args.classic, offset)
     if args.timed:
         (out / "timing.json").write_text(json.dumps(timing(out), indent=2) + "\n")
     if args.route == "music" and frames >= 4560:
-        verify_music(out, frames)
+        verify_music(out, frames, 50 if pal else 60)
     if args.check_viewport:
         verify_viewport(out, args.widescreen, args.fullscreen, env.get("PS2_WINDOW_SIZE"))
     if args.save and not (out / "checkpoint.state").stat().st_size:
         raise RuntimeError("Missing checkpoint")
-    if args.route == "create" and (out / "qa.ps2").stat().st_size != 528 * 16384:
+    if args.route == "create" and (not (out / "qa.ps2").is_file() or (out / "qa.ps2").stat().st_size != 528 * 16384):
         raise RuntimeError("Card was not persisted")
-    saves = {"save-replay": 18840, "braking": 9120, "save-photo": 25620, "photo-lab": 6720, "save-wide": 7080}
+    saves = {"save-replay": 16650 if pal else 18840, "braking": 9120, "save-photo": 25620,
+             "photo-lab": 6720, "save-wide": 7080}
     if args.route in saves and frames >= saves[args.route]:
         verify_save(out, args.card)
     if read_only:

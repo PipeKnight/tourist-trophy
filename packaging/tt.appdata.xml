@@ -4,7 +4,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Tourist Trophy Recomp</name>
-  <summary>Prepare and play Tourist Trophy from your own USA PS2 disc image</summary>
+  <summary>Prepare and play Tourist Trophy from your own PS2 disc image</summary>
   <description>
     <p>This independent port compiles the game locally and reads assets from
     your DVD image. It supports keyboard, controller and wheel input.

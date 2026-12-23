@@ -18,11 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from probe import LIB, check_compiler, verify
-from routes import LAGUNA, LOW_SPEC, presses, set_scale, set_vsync
-from translate import fingerprint
+from routes import LAGUNA, LOW_SPEC, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, presses, set_scale, set_vsync
+from translate import EUROPE, USA, fingerprint, program_in, video_mode
 
 
-PROGRAM = "SCUS_975.02"
+PROGRAM = USA
 RUNNER = "ps2run" + EXE
 TOOL = "tt-disc" + EXE
 DEPENDENCIES = "dependencies.sha256"
@@ -53,7 +53,8 @@ def locked(directory):
 def valid(slot):
     try:
         receipt = json.loads((slot / "ready.json").read_text())
-        required = {f"build/{RUNNER}", f"game/{PROGRAM}", "game/translation.json",
+        program = program_in(slot / "game")
+        required = {f"build/{RUNNER}", f"game/{program}", "game/translation.json",
                     "game/entries.txt", f"game/{DEPENDENCIES}", "game/generated/table.cpp",
                     "game/generated/units.hpp"}
         if os.name == "nt":
@@ -77,11 +78,13 @@ def publish(slot):
         raise RuntimeError("No warmed vector libraries found")
     game = slot / "game"
     build = slot / "build"
-    files = [build / RUNNER, game / PROGRAM, game / DEPENDENCIES, game / "entries.txt", game / "translation.json",
+    files = [build / RUNNER, game / program_in(game), game / DEPENDENCIES, game / "entries.txt", game / "translation.json",
              *(game / "generated").iterdir(), *libs]
     if os.name == "nt":
         files.extend(build.glob("*.dll"))
-    if not all(p.is_file() and p.stat().st_size for p in files):
+    # A fully covered ELF needs no additional entry seeds. Its empty seed
+    # file still has to exist and is hashed just like the generated units.
+    if not all(p.is_file() and (p == game / "entries.txt" or p.stat().st_size) for p in files):
         raise RuntimeError("Incomplete installation")
     receipt = {p.relative_to(slot).as_posix(): fingerprint(p) for p in files}
     tmp = slot / "ready.tmp"
@@ -109,7 +112,8 @@ def compile_runner(src, gt4, slot, compiler, jobs):
     # Ninja can reuse all unaffected objects after a partial checkout or repair.
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         stage = Path(temp)
-        shutil.copyfile(game / PROGRAM, stage / PROGRAM)
+        program = program_in(game)
+        shutil.copyfile(game / program, stage / program)
         run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, translator, stage, "--desktop")
         generated = game / "generated"
         generated.mkdir(exist_ok=True)
@@ -139,8 +143,12 @@ def environment(slot, compiler, api):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PS2_", "GT4_"))}
     env.update(PS2_EE_LIVE="0", PS2_VU_LIVE=str(slot / "vu"), PS2_VU_CXX=str(compiler),
                PS2_VU_LIVE_DRAIN="1", PS2_WHEEL_FFB="off", PS2_WINDOW_TITLE="Tourist Trophy")
-    if api == "auto" and (slot / "api.txt").is_file():
-        api = (slot / "api.txt").read_text().strip()
+    if api == "auto":
+        for name in ("api-retry.txt", "api.txt"):
+            path = slot / name
+            if path.is_file() and (choice := path.read_text().strip()) in ("dx12", "vulkan"):
+                api = choice
+                break
     if api in ("vulkan", "dx12"):
         env["PS2_GPU_BACKEND"] = api
     elif api == "software":
@@ -148,14 +156,40 @@ def environment(slot, compiler, api):
     return env
 
 
+def device_loss(slot, log, requested):
+    """A lost WebGPU device can abort inside the native library before normal shutdown."""
+    if os.name != "nt":
+        return None
+    text = log.read_bytes()
+    active = re.search(rb"^\[gpu\] graphics API: (Vulkan|Direct3D 12) ", text, re.M)
+    if not active or not re.search(rb"Error in wgpu\w+: Validation Error\s+Caused by:\s+Parent device is lost\b", text):
+        return None
+    other = "dx12" if active[1] == b"Vulkan" else "vulkan"
+    message = f"The graphics device was lost on {active[1].decode()}. "
+    if requested == "auto":
+        # Do not restart a race or record an untested API as a working one.
+        (slot / "api.txt").unlink(missing_ok=True)
+        (slot / "api-retry.txt").write_text(other)
+        return message + f"Auto will try {other} on the next launch."
+    return message + f"Try --api {other} on the next launch."
+
+
 def remember_api(slot, log, requested):
     if os.name != "nt" or requested != "auto":
         return
     text = log.read_bytes()
     preference = slot / "api.txt"
+    pending = slot / "api-retry.txt"
     if b"[gs] WebGPU unavailable" in text:
         # A driver change can invalidate a previously working fallback.
         preference.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True)
+    elif pending.is_file():
+        choice = pending.read_text().strip()
+        name = {"dx12": b"Direct3D 12", "vulkan": b"Vulkan"}.get(choice)
+        if (name and b"[gpu] graphics API: " + name + b" " in text and
+                re.search(rb"\[pace\] [1-9]\d* new pictures", text)):
+            pending.replace(preference)
     elif b"[gpu] graphics API: Vulkan (Direct3D 12 could not be used" in text:
         preference.write_text("vulkan")
     elif b"[gpu] graphics API: Direct3D 12 (Vulkan could not be used" in text:
@@ -163,29 +197,46 @@ def remember_api(slot, log, requested):
 
 
 def warm(slot, disc, compiler, api):
-    env = environment(slot, compiler, api)
-    env.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         stage = Path(temp)
-        shutil.copyfile(slot / "game" / PROGRAM, stage / PROGRAM)
-        command = [slot / "build" / RUNNER, PROGRAM, "--disc", disc, "--ntsc", "--game-dir", stage,
+        program = program_in(slot / "game")
+        shutil.copyfile(slot / "game" / program, stage / program)
+        command = [slot / "build" / RUNNER, program, "--disc", disc, video_mode(program), "--game-dir", stage,
                    "--quick-dir", stage, "--no-record", "--misses", "misses.txt"]
 
-        def boot(name, frames, settings, inputs=()):
+        def boot(name, frames, inputs=()):
+            # Use any successful fallback from the previous route. VU registration
+            # occurs before frame one, so the final reload needs no GPU startup.
+            requested = api if inputs else "software"
+            settings = environment(slot, compiler, requested)
+            settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
             log = slot / name
             with log.open("wb") as stream:
-                subprocess.run([*command, "--frames", str(frames), *presses(inputs)], cwd=stage,
-                               env=settings, stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=1800)
+                result = subprocess.run([*command, "--frames", str(frames), *presses(inputs)], cwd=stage,
+                                        env=settings, stdout=stream, stderr=subprocess.STDOUT, timeout=1800)
+            if result.returncode:
+                message = device_loss(slot, log, requested)
+                if message:
+                    raise RuntimeError(f"{message} See {log}")
+                result.check_returncode()
             shutil.copyfile(log, stage / "boot.log")
             verify(stage, frames, captures=False)
+            remember_api(slot, log, requested)
             return log
 
-        log = boot("warm.log", 4500, env, LAGUNA)
-        remember_api(slot, log, api)
+        if program == EUROPE:
+            log = boot("warm.log", 5100, (*PAL_TSUKUBA, *PAL_DRIVE))
+        else:
+            log = boot("warm.log", 4500, LAGUNA)
         programs, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", True)
-        # A fresh process must load every finished batch before writing ready.json.
-        # VU registration happens before the first frame; avoid a second GPU startup.
-        reload_log = boot("reload.log", 1, environment(slot, compiler, "software"))
+        # Each region's first track and Motegi use different vector programs.
+        previous = set((slot / "vu").glob(f"????????-*{LIB}"))
+        print("Preparing Twin Ring Motegi", flush=True)
+        log = boot("motegi.log", 6900, cardless_motegi(program))
+        extra, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", False, programs,
+                                  expanding_from=previous)
+        programs += extra
+        reload_log = boot("reload.log", 1)
         check_compiler(reload_log.read_text(errors="replace"), slot / "vu", False, programs)
         print(f"Verified reuse of {programs} compiled vector programs", flush=True)
 
@@ -206,7 +257,8 @@ def setup_locked(args):
             raise RuntimeError("Clang++ is missing; on Windows use LLVM-MinGW")
         compiler = Path(compiler).absolute()
         run(tool, args.disc, temp)
-        elf = Path(temp) / PROGRAM
+        program = program_in(Path(temp))
+        elf = Path(temp) / program
         deps = Path(temp) / DEPENDENCIES
         if not deps.is_file():
             raise RuntimeError("Rebuild tt-disc with dependency tracking before setup")
@@ -221,7 +273,7 @@ def setup_locked(args):
             key.update(path.read_bytes())
         slot = base / key.hexdigest()[:20]
         game = slot / "game"
-        if (valid(slot) and (game / PROGRAM).read_bytes() == elf.read_bytes()
+        if (valid(slot) and program_in(game) == program and (game / program).read_bytes() == elf.read_bytes()
                 and (game / DEPENDENCIES).read_bytes() == deps.read_bytes()):
             print("Reusing verified EE build and warmed VU cache", flush=True)
             return slot, compiler
@@ -229,7 +281,7 @@ def setup_locked(args):
         if args.direct:
             raise RuntimeError("Setup missing or incomplete; run --prepare to repair it")
         game.mkdir(parents=True, exist_ok=True)
-        elf.replace(game / PROGRAM)
+        elf.replace(game / program)
         deps.replace(game / DEPENDENCIES)
         src = base / ("src-" + backend.revision()[:12])
         downloads = base / "downloads"
@@ -256,19 +308,29 @@ def play(args, slot, compiler):
     set_vsync(env, args.vsync)
     if args.presentation == "sdl":
         env["PS2_SDL_RENDERER"] = "1"
-    command = [slot / "build" / RUNNER, PROGRAM, "--disc", args.disc, "--ntsc",
-               "--game-dir", data, "--quick-dir", data, "--fullscreen" if args.fullscreen else "--window"]
+    program = program_in(slot / "game")
+    quick = data / program if program == EUROPE else data
+    quick.mkdir(exist_ok=True)
+    # Keep region-specific quick states apart, but share keys and wheel calibration.
+    env["PS2_KEYS"] = str(data / "keys.ini")
+    command = [slot / "build" / RUNNER, program, "--disc", args.disc, video_mode(program),
+               "--game-dir", data, "--quick-dir", quick, "--fullscreen" if args.fullscreen else "--window"]
     if args.widescreen:
         command.append("--widescreen")
     if not args.no_card:
-        command.extend(["--memcard", data / "TouristTrophy.ps2"])
+        card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+        command.extend(["--memcard", data / card])
     if args.frames:
         command.extend(["--frames", str(args.frames), "--no-record"])
     log = data / "logs" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.log")
     print(f"Session log: {log}", flush=True)
     with log.open("wb") as stream:
-        subprocess.run(command, env=env, cwd=slot / "game", stdout=stream, stderr=subprocess.STDOUT,
-                       check=True)
+        result = subprocess.run(command, env=env, cwd=slot / "game", stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode:
+        message = device_loss(slot, log, args.api)
+        if message:
+            raise RuntimeError(f"{message} See {log}")
+        result.check_returncode()
     if args.frames and not re.search(rb"\[ee\] stopped after %d frames, \d+ cycles: frame limit reached" %
                                      args.frames, log.read_bytes()):
         raise RuntimeError(f"Unexpected stop; see {log}")

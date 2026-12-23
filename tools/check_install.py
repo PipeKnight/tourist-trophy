@@ -11,10 +11,10 @@ import tempfile
 import time
 import zipfile
 
-from desktop import LIB, RUNNER, fingerprint, valid
+from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
 
 
-def verify_session(log):
+def verify_session(log, program=USA):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(errors="replace")
     if ("[mc] card in slot 1" not in text or not re.search(
@@ -22,18 +22,21 @@ def verify_session(log):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
-    if ("[ee] stopped after 600 frames, 2949134438 cycles: frame limit reached" not in text or
-            "[pace] 594 new pictures in 600 refreshes" not in text):
+    cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
+    if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
+            f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached" not in text or
+            f"[pace] {pictures} new pictures in 600 refreshes" not in text):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
     audio = re.search(r"the device got ([\d.]+) s of sound in ([\d.]+) s; the queue ran dry "
                       r"(\d+) times .*?, (\d+) samples dropped", text)
     playback = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s", text)
-    if (not audio or abs(float(audio[1]) - 9.86) > 0.02 or float(audio[2]) <= 0 or
-            not playback or not 9.59 <= float(playback[1]) <= 9.88 or float(playback[2]) < 9.59 or
+    if (not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
+            not playback or not seconds - 0.27 <= float(playback[1]) <= seconds + 0.02 or
+            float(playback[2]) < seconds - 0.27 or
             "[audio] discarded" in text or
             int(audio[3]) or int(audio[4]) or "device stopped consuming" in text or "took no sound" in text):
         raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
-    print(f"594 pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
+    print(f"{pictures} pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
           f"in {audio[2]} s, no underruns or drops")
 
 
@@ -65,7 +68,8 @@ def main():
     parser.add_argument("program", type=Path, help="portable EXE, AppImage or mounted Mac executable")
     parser.add_argument("archive", type=Path, help="Easy Setup ZIP, extracted AppRun or unzipped Mac executable")
     parser.add_argument("disc", type=Path)
-    parser.add_argument("card", type=Path, help="reference N-1 gold card to copy")
+    parser.add_argument("card", type=Path, help="USA N-1 gold or European create-route card to copy")
+    parser.add_argument("--pal", action="store_true", help="use the European reference card and timings")
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--api", default="auto")
@@ -88,7 +92,7 @@ def main():
             raise RuntimeError("Installed EXE differs from portable download")
     else:
         installed = args.archive.resolve(strict=True)
-    card = data / "TouristTrophy.ps2"
+    card = data / ("TouristTrophy-PAL.ps2" if args.pal else "TouristTrophy.ps2")
     shutil.copyfile(args.card, card)
     keys, mod = data / "keys.ini", data / "mods/keep.txt"
     keys.write_text("cross = P, Space\nlook = soft\n")
@@ -157,6 +161,9 @@ def main():
         raise RuntimeError("Expected one verified installation")
     receipt = receipts[0]
     slot = receipt.parent
+    program = EUROPE if args.pal else USA
+    if program_in(slot / "game") != program:
+        raise RuntimeError("The installed edition does not match the requested test")
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
@@ -186,7 +193,7 @@ def main():
     if "PS2_PREWARM_STANDARD=0" not in first or "[gpu] prepared 2x programs" in first:
         raise RuntimeError("The installed player ignored --quick-start")
     for log in logs:
-        verify_session(log)
+        verify_session(log, program)
 
 
 if __name__ == "__main__":

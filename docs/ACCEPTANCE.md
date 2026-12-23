@@ -1,7 +1,8 @@
 # Tourist Trophy acceptance
 
-Status on 2026-12-23. Scope: SCUS-97502 v1.00, NTSC, locally supplied USA
-DVD. The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
+Status on 2026-12-23. Results concern SCUS-97502 v1.00 (USA, NTSC)
+unless explicitly marked SCES-53372 (Europe, PAL, development only).
+The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
 The [v0.1.0 release](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.0)
 uses `ps2-native-recomp` at `157e1781` plus
 [`patches/order.txt`](../patches/order.txt). A result on one backend or
@@ -9,7 +10,7 @@ platform does not certify the other. These are development results.
 
 | Required area | Evidence so far | Next check for acceptance |
 | --- | --- | --- |
-| Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
+| Disc | Both retail discs: CNF, respective loader, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, wrong video mode, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. | Both retail copies are v1.00. Synthetic 1.01 is a metadata test. |
 | Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Interruption and repair passed on Windows `46e9672` and Linux `ffcb61f`. Concurrent Windows installers downloaded four archives once. | No real-disc Mac test. |
 | Graphics | Windows Vulkan viewport, [saved 16:9 projection](STATUS.md), pause menu, recovery, matched 1×/2× Motegi windscreen, distant scenery, Suzuki mirrors and full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | The mirror surfaces show blurred bands. Use Circle for a clear rear view. |
 | Timing and sound | NTSC movie sync, Music Theater, acceleration, braking, pause and menu effects tested. UHD 770 at 1× exceeded 40 FPS on both APIs in warm Laguna trials. Steering matched with VSync on/off. | Occasional long presentation stalls with audio loss, empty-cache slowdown and any spoken material on release packages. |
@@ -20,6 +21,126 @@ platform does not certify the other. These are development results.
 | Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
 | Distribution | [Actions 51273941184](https://github.com/PipeKnight/tourist-trophy/actions/runs/51273941184) on `46e9672`: five package checksums, attestations and entry points passed. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-23: submitted v0.1.0 for Windows and Linux. Developer Hub → My Submissions: **Automatic checks**. | No listed version, score or missing-feature list yet. Check My Games and the SDK when listed; require ≥5/6 and verified integrations. |
+
+## Europe, SCES-53372 v1.00 (development)
+
+The 3,173,779,456-byte PAL image has SHA-256
+`9e58879c74f42bb8e8126c1212bf549e20b3e328fb6ed9fb09424650da6f1655`.
+`TT.VOL` is 2,954,696,704 bytes. The loader and `PDISTR.IRX` differ
+from the US inventory. The 5,377,404-byte EE ELF has SHA-256
+`bddcd74b764208fbaf701fb72186fc177c34344f2946a50aa5b59ee8e2beeb2e`.
+Neither hash is a disc allowlist. The Windows desktop translation recovered
+90 additional entries, with 1,135,798 instructions, 14,949 functions,
+288 units, 132,335 dispatch labels and no rejected seeds or unsupported
+instructions. Re-translating the US disc produced the same 289 generated
+files as the clean `46e9672` install. Use separate build directories.
+
+On RTX 4070 DX12 at 1×, an untouched `--route idle --frames 1000
+--every 50 --capture-audio` reached the five-language menu. Guest
+`SetGsCrt` requested mode 3. Measured 5,898,259,934 cycles, 995 pictures,
+640×512 raw captures and 955,424 stereo frames at 48 kHz. This is a
+headless capture, not a paced window test. Windows software GS gave the
+same PCM and cycles; maximum mean channel error vs DX12 was 0.000324.
+
+The Windows Vulkan create route selected English and confirmed the rider
+name and height. “Save successful” appeared by 4140. The game read 6,185
+pages, wrote 5,600 and erased 423 blocks. `mcformat.py check` reported
+3,056 good pages, no ECC errors and four files under `BESCES-53372GAMEDATA`.
+On a new DX12 boot the stored language took effect without another prompt,
+with 391 reads, no writes and the same card hash. The 5,100-frame cardless
+Tsukuba setup ran 30,081,093,167 cycles. Its verification process loaded
+all 68 VU programs from eight libraries. The 600-frame window test loaded
+the same cache, produced 595 pictures and 3,538,960,588 cycles, queued
+11.86 seconds without loss and left both cards, keys and calibration intact.
+
+RTX 4070, DX12 Immediate, `--route reload --frames 2300 --timed`:
+2,295 pictures and returns, 50.01 FPS, 1% low 48.40, worst 23.81 ms.
+`check_movie.py` matched 36 PCM anchors, 500–2250, drift range 3.470 ms
+against a 20 ms limit. No underruns or drops. The untimed Vulkan reference
+produced the same 2,201,472 stereo frames and 13,565,979,382 cycles.
+
+Tsukuba from 4290 to 5090 at 1×, RTX DX12 Immediate/Fifo: 49.86/49.94
+FPS, worst 28.64/44.62 ms. Both produced 800 pictures and returns,
+52,181,959 primitives, 185,390 raster and 15,153 decode dispatches and
+768,000 stereo frames. No VU interpretation, audio loss or gaps over
+100 ms. Vulkan 1× and 2× produced identical guest PCM to DX12. All 16
+matched captures at 4300–5050 passed `check_scale.py`, maximum mean
+channel error 4.005. The timer advanced from 0:04.380 to 0:19.380. The
+rider accelerated, hit the barrier and respawned. This run alone cannot
+show that braking caused the stop.
+
+Separate control from the same 4290 state: `--route idle --resume STATE
+--frames 4640 --every 25 --capture-audio --press 4340:cross:120`. On
+three DX12 runs the first seven pictures and 163,200 stereo frames before
+the 4460 input agreed byte for byte. All read 44 mph at 4450. With
+`--press 4460:square:180` the speed fell to 32, 13 and 0 mph at
+4500/4550/4625 before the corner. Coasting gave 44/41/35 mph; holding
+`--press 4460:cross:180` instead gave 48/52/58 mph. The three runs
+finished at 27,367,902,767 cycles with 350 pictures and 7 seconds of PCM.
+
+The final cardless Tsukuba route from boot matched all 25 overlapping
+captures from the checkpoint route. Restoring its new frame-4290 state
+matched all 16 Vulkan frames and PCM. Repeating create from boot matched
+30/30 screens. Freshly formatted cards need not be byte-identical.
+
+Windows DX12, quick startup, 1× at 1280×720, paired Immediate/Fifo
+while other QA tasks were running. One round, same 800 guest frames:
+
+| Adapter / presentation | FPS | 1% low | Worst frame (ms) | Present returns |
+| --- | --- | --- | --- | --- |
+| RTX 4070 Standard | 49.94 / 49.90 | 48.83 / 36.23 | 20.63 / 57.12 | 800 / 800 |
+| RTX 4070 SDL | 49.91 / 49.90 | 43.28 / 47.74 | 26.10 / 23.16 | 792 / 735 |
+| UHD 770 Standard | 44.00 / 44.06 | 24.69 / 19.62 | 73.27 / 148.10 | 800 / 800 |
+| UHD 770 SDL | 49.93 / 49.94 | 39.59 / 35.47 | 27.05 / 44.46 | 798 / 797 |
+
+No interpretation or audio loss. Strict continuity **failed** on UHD
+Standard Fifo at 4293 (140.27 ms waiting for the window). Both Intel
+Standard runs stretched 16 seconds of guest audio to about 18 seconds.
+The same third-refresh wait also occurred after restoring US Laguna.
+
+`check_video.py` passed presenter/VSync comparisons, API fallback and
+device-loss retry, F1 reset and 1×→2×, boot and live allocation/pipeline
+failures, fixed 3×/4×/6×/8× and five mix levels. Maximum mean channel
+error over twelve high-scale captures: 3.455. The deliberate F1 pause
+lasted about 1.89 s. All 390 pictures returned, with the expected 7.8 s
+of guest sound and no underruns or drops. This does not measure sustained
+speed at high scales.
+
+Virtual controls on Tsukuba: 11 steering/pedal, four trigger and twelve
+classic transitions matched. The trigger run rose from 36 to 47 mph and
+stopped before the corner. Classic unplug/reconnect let the player open
+Pause, move from Continue to Exit and back, resume and brake. Music
+Theatre selected Jagger '67 (Eraserhead Mix) by The Infadels. Twelve
+one-second stereo windows measured RMS 3248.9–3707.0 between quiet
+windows. Both US and PAL checks rejected the other region's clock.
+
+Motegi Super Speedway, two laps: Yamaha TW225E '05 won in 2:31.202,
+Honda FTR '05 +13.686. The result and “Save successful” appeared.
+Restoring from frame 12450, saving and exiting produced a matching
+pre-save backup, 1,526 page writes and 133 erases. `mcformat.py check`:
+3,104 good ECC pages, zero errors, 1,499 clusters and eight files.
+Cold Vulkan playback showed the 22 KB, 2:44.888 ride with moving bikes
+and camera changes. 5,220 frames, 30,788,864,651 cycles, 433 page reads,
+no writes or erases. `check_motegi.py` checks the card, 15 race pictures
+and all 5,004,704 stereo frames.
+
+## Additional setup coverage (development)
+
+Laguna alone warmed 69 VU programs, Motegi alone 73. Both orders
+produced 75 distinct programs together. The second cardless route
+uses the Laguna entry sequence followed by the Motegi track choices
+and throttle through 6900. The repeat loaded 75 programs without
+compilation and matched all 23 pictures, PCM and 33,914,983,086 cycles.
+The set of VU keys matched a complete race and save starting with the
+Laguna cache. Setup checks the first cache before accepting additional
+batches, then reloads the combined set in a third process. Missing
+libraries, short load counts and incomplete final reports were rejected.
+The Windows US installer test loaded 75 programs from twelve libraries.
+PAL Tsukuba and Motegi warmed 68 and 73 individually. The second PAL
+route added eight to the first 68. Repeating it loaded all 76 from ten
+libraries, with no compilation. Both passes produced 6,895 pictures over
+6,900 refreshes, 40,697,980,254 cycles and identical 23 captures and PCM.
+The PAL Honda reached 0:46.640 on the race clock.
 
 ## Windows 11 x64, i7-12700, 32 GB
 
@@ -541,7 +662,49 @@ no alpha changes. The test pins the two normalized whole-card digests
 separately. A one-byte replay mutation failed on each. Both cards passed
 the filesystem and ECC checks.
 
+`--playback DIR` additionally requires a fresh `play-replay` boot from
+the exact card written by the run, with `--every 120 --capture-audio`
+at 1× Vulkan. Both cards produced 435 reads without writes, 25,657,393,046
+cycles, identical PCM (4,169,152 stereo frames) and 15 identical race
+pictures at 3480–5160. The only visible differences were in the Intel
+card's menu thumbnail. Substituting the other card failed both checks.
+
+RTX 4070 DX12 Fifo with **only the installer cache**: 69 programs loaded,
+six more compiled in three batches by +108.4 s. 42,565 interpreted calls
+between frames 3970 and 6329, including 2,809 during the timed race.
+The race took 163.17 s (59.57 FPS, 1% low 33.90). Overall 59.76 FPS,
+1% low 41.22, 18,834 returns. **Failed continuity**: 646.44, 224.70
+and 102.41 ms at 11745, 13240 and 16642, respectively, all after
+compilation. The first stall interrupted SPU2 pushes for 640 ms with
+9.3 GB of RAM available, no game reads sampled and one audio underrun
+(0.448 s extra output). An independent `DwmFlush` observer stayed below
+9 ms around each stall. The last stall coincided with <60 MiB available.
+The same GS, PCM, cycles, card operations and normalized replay matched.
+
+On a second warm Vulkan Fifo attempt with `--hitch-ms 40`, the last
+flushed frame was 9960. `wgpuSurfaceGetCurrentTexture` aborted with
+`Parent device is lost`. An independent `DwmFlush` call took 7.465 s
+around the failure; the input card retained its hash. The cause remains
+open. Replaying that diagnostic through the new Auto selector chose DX12
+on the next launch and kept it for a second launch. Both showed 594
+pictures and read 391 pages without writes. The first had an underrun
+at 541, the second none. The reverse injected loss and manual overrides
+passed `tools/check_video.py --only api` on the real Laguna checkpoint.
+The recovery applies on a new launch, not mid-race.
+
 ### Return timestamps and audio recovery
+
+The continuity checks compare the complete device PCM to the mix,
+including its length. The only permitted extension is explicitly logged
+post-halt callbacks matching the 96-sample fade and silence. Three otherwise
+clean trials had 1,024 or 8,192 extra stereo frames. Mutating the mix,
+fade or silent tail, or removing the shutdown record, failed the check.
+
+Priming the UHD 770 DX12 swap chain with a black presentation before
+boot did not resolve the startup stall. In three alternating pairs,
+both builds exceeded 100 ms once: control 426.27 ms at 4053, candidate
+486.57 ms at 4055. All six trials returned 540 times without audio loss.
+The experimental change is excluded.
 
 `present-trace.patch` logs API returns with `PS2_PRESENT_TRACE`. These
 are neither guest frames nor physical scan-out measurements. Three warm
@@ -706,6 +869,13 @@ version and rejecting an invalid disc. The synthetic runtime test
 passed including EI, VU reuse and the same SPU2 fingerprint as 0.1.0.
 No retail gameplay on a Mac has been verified.
 
+**Development `c657f2c`.** [Run 51288086067](https://github.com/PipeKnight/tourist-trophy/actions/runs/51288086067)
+passed Windows `158432044880`, Linux `158432045452`, macOS `158432045447`
+and verification `158434905989`. Local verification against the exact
+checkout passed all six checksums and provenance records, both ZIP
+profiles and 242 common runtime files. The preceding run on `09a48df`
+failed to acquire a hosted macOS runner. Neither build contains PAL.
+
 Using `macos.rs` from both launcher revisions below in isolation on Linux,
 the ZIP's `TouristTrophy.app` resolved to `Contents/MacOS/TouristTrophy`
 for arm64. Both rejected x64, a shell script as native entry and a copy
@@ -719,6 +889,19 @@ accepted the submission for Tourist Trophy (2006, PS2). On December 23,
 Developer Hub showed **Received** at 10:00 AM and a service-side issue
 under **Automatic checks**. Tourist Trophy was absent from My Games and
 the SDK's Check My Release selector. The DMG is a separate GitHub download.
+
+Development profile: the published schema and both isolated launcher
+readers below accepted the two-disc configuration. The readers and
+updated `tt-disc` agreed on 14 real PS2 images: only SCES-53372 and
+SCUS-97502 passed. The PAL card is appended after the three original
+save locations to preserve their order. This does not change the
+pending v0.1.0 submission.
+
+Both `saves.rs` revisions also passed four isolated cases with the new
+profile: both cards, US only, PAL only and restoring a v0.1.0 backup
+with a newer PAL card present. The old backup restored the US card and
+controls without replacing the new PAL card. Each case checked duplicate
+suppression, retention of changed files and unrelated data.
 
 The released-format Windows EXE and the ISO reader from RecompLauncher
 Beta 70 (`ba3954c2`) and `32fd7858`, using the actual ZIP's TT.VOL and

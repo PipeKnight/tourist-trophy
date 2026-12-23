@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,23 @@ from unittest.mock import patch
 import zipfile
 
 from tools import desktop as app
+from tools.routes import matches_device
+
+
+class DeviceAudio(unittest.TestCase):
+    def test_only_logged_post_halt_fade_may_follow_exact_mix(self):
+        mixed = struct.pack("<hhhh", 111, 222, 9601, -9601)
+        # 96 stereo frames of linear fade, then silence to the end of the callback.
+        heard = mixed + b"".join(struct.pack("<hh", v, -v) for v in range(9500, -1, -100))
+        heard += bytes(4 * (1024 - 96))
+        self.assertTrue(matches_device(mixed, mixed, 0))
+        self.assertTrue(matches_device(mixed, heard, 0.021))
+        self.assertFalse(matches_device(mixed, heard, 0))
+        self.assertFalse(matches_device(mixed, heard, 0.042))
+        for offset in (0, 5, 9, len(heard) - 1):
+            changed = bytearray(heard)
+            changed[offset] ^= 1
+            self.assertFalse(matches_device(mixed, changed, 0.021))
 
 
 class Installation(unittest.TestCase):
@@ -124,3 +142,43 @@ class Installation(unittest.TestCase):
             log.write_text("[gs] WebGPU unavailable, using the software renderer\n")
             app.remember_api(self.slot, log, "auto")
             self.assertFalse((self.slot / "api.txt").exists())
+
+    def test_device_loss_requires_specific_error_and_successful_retry(self):
+        log = self.slot / "session.log"
+        preference = self.slot / "api.txt"
+        pending = self.slot / "api-retry.txt"
+        preference.write_text("vulkan")
+        prefix = ("[gpu] graphics API: Vulkan (the default on Windows)\n"
+                  "Error in wgpuSurfaceGetCurrentTexture: Validation Error\n\nCaused by:\n  ")
+        with patch.object(app.os, "name", "nt"):
+            log.write_text(prefix + "Other validation failure\n")
+            self.assertIsNone(app.device_loss(self.slot, log, "auto"))
+            log.write_text(prefix + "Parent device is lost\n")
+            self.assertIn("--api dx12", app.device_loss(self.slot, log, "vulkan"))
+            self.assertFalse(pending.exists())
+            self.assertEqual(preference.read_text(), "vulkan")
+            self.assertIn("Auto will try dx12", app.device_loss(self.slot, log, "auto"))
+            self.assertFalse(preference.exists())
+            self.assertEqual(app.environment(self.slot, "clang++", "auto")["PS2_GPU_BACKEND"], "dx12")
+            self.assertEqual(app.environment(self.slot, "clang++", "vulkan")["PS2_GPU_BACKEND"], "vulkan")
+            log.write_text("[gpu] graphics API: Direct3D 12 (asked for by PS2_GPU_BACKEND)\n")
+            app.remember_api(self.slot, log, "auto")
+            self.assertFalse(preference.exists())
+            with log.open("a") as out:
+                out.write("[pace] 594 new pictures in 600 refreshes\n")
+            app.remember_api(self.slot, log, "dx12")
+            self.assertTrue(pending.exists())
+            app.remember_api(self.slot, log, "auto")
+            self.assertEqual(preference.read_text(), "dx12")
+            self.assertFalse(pending.exists())
+
+    def test_region_specific_receipt_and_ambiguous_folder(self):
+        game = self.slot / "game"
+        (game / app.USA).rename(game / app.EUROPE)
+        self.assertFalse(app.valid(self.slot))
+        app.publish(self.slot)
+        self.assertTrue(app.valid(self.slot))
+        (game / app.USA).write_bytes(b"complete")
+        self.assertFalse(app.valid(self.slot))
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            app.publish(self.slot)

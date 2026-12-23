@@ -1,4 +1,4 @@
-"""Paired, paced Laguna benchmarks on the Windows desktop runner."""
+"""Paired Windows benchmarks: USA Laguna (recording) or PAL Tsukuba (scripted pad)."""
 import argparse
 import csv
 import hashlib
@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from probe import check_compiler
-from translate import fingerprint
+from translate import EUROPE, USA, fingerprint, program_in
 
 
 # GS primitive/register summary, SPU2 PCM, raster and predecode dispatches
@@ -23,6 +23,8 @@ WORKLOADS = {
                  "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f", 118037, 9615),
     "wheel": ("b7a6dc6e63be8b62698143958b0b4389e53d5bb75095558b4a181d070a407da5",
               "f79b5f63418579419b973d448e489072afc2217e6c77b0ea8a698f79b395f68d", 118026, 9603),
+    "tsukuba": ("abf6e76122957128dacf8275ca9a7d52b777bb059c2cf57ea319e54bc22e444b",
+                "7e747cbd4abfc4f0c6470089d5fe613d62a421d5dee3a361041c3b3427f57261", 185390, 15153),
 }
 
 
@@ -42,8 +44,8 @@ def interruptions(stats):
             abs(stats["guest_audio_s"] - stats["chip_s"]) > 0.006 or
             not -0.006 <= stats["chip_s"] - stats["consumed_s"] <= 0.15 or
             abs(stats["played_s"] - stats["mixed_s"]) > 0.006 or
-            stats["heard_s"] != stats["mixed_s"] or
-            abs(stats["device_s"] - stats["heard_s"]) > 0.1):
+            not stats["device_match"] or
+            abs(stats["device_s"] - stats["mixed_s"]) > 0.1):
         failures.append("device audio")
     return failures
 
@@ -53,10 +55,10 @@ def main():
     p.add_argument("runner", type=Path)
     p.add_argument("disc", type=Path)
     p.add_argument("game", type=Path)
-    p.add_argument("state", type=Path, help="Laguna at 4050, 1×")
+    p.add_argument("state", type=Path, help="USA Laguna at 4050 or PAL Tsukuba at 4290, 1×")
     p.add_argument("cache", type=Path, help="copy of a warmed race cache to use as baseline")
     p.add_argument("--rounds", type=int, default=3)
-    p.add_argument("--input", choices=WORKLOADS, default="pressure", help="replay triggers or steering and pedals")
+    p.add_argument("--input", choices=WORKLOADS, default="pressure", help="USA triggers/wheel or PAL throttle/brake")
     p.add_argument("--require-continuity", action="store_true",
                    help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
     p.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
@@ -72,6 +74,19 @@ def main():
     p.add_argument("--presenters", nargs="+", choices=("standard", "sdl"), default=["standard", "sdl"])
     p.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = p.parse_args()
+    pal = args.input == "tsukuba"
+    program = EUROPE if pal else USA
+    if program_in(args.game) != program:
+        p.error(f"This benchmark requires {program}")
+    if pal:
+        from routes import PAL_DRIVE, presses
+        route = ["--route", "idle", *presses(PAL_DRIVE)]
+        first, last, cycles, height = 4290, 5090, 30022110767, 512
+    else:
+        recording = Path(__file__).resolve().parents[1] / f"tests/laguna-{args.input}.inputs"
+        route = ["--replay", recording]
+        first, last, cycles, height = 4050, 4590, 22560841697, 448
+    frames = last - first
     compiler = shutil.which("clang++")
     if not compiler or args.rounds < 1:
         p.error("Select a positive round count and add LLVM-MinGW to PATH")
@@ -79,7 +94,7 @@ def main():
         p.error("Select a positive hitch threshold")
     stage = Path(tempfile.mkdtemp(prefix="timing-", dir=args.game.resolve()))
     print(stage, flush=True)
-    shutil.copyfile(args.game / "SCUS_975.02", stage / "SCUS_975.02")
+    shutil.copyfile(args.game / program, stage / program)
     print("Runner", fingerprint(args.runner), "state", fingerprint(args.state), flush=True)
     startup_modes = (False, True) if args.compare_startup else (args.single_scale,)
     matrix = [(device, api, presenter, mode, sampling, quick) for device in args.devices for api in args.apis
@@ -94,7 +109,6 @@ def main():
     for i in range(args.rounds):
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
     # Replay latched values: the SDL script is sampled asynchronously in threaded play.
-    recording = Path(__file__).resolve().parents[1] / f"tests/laguna-{args.input}.inputs"
     _, reference_audio, raster, decode = WORKLOADS[args.input]
     columns = None
     built = {}
@@ -127,8 +141,8 @@ def main():
         diagnostic = ["--hitch-ms", str(args.hitch_ms)] if args.hitch_ms else []
         start = time.monotonic()
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
-                                 args.runner, args.disc, stage, "--desktop", "--replay", recording, "--timed",
-                                 "--frames", "4590", "--cache", cache, "--resume", args.state, *diagnostic],
+                                 args.runner, args.disc, stage, "--desktop", *route, "--timed",
+                                 "--frames", str(last), "--cache", cache, "--resume", args.state, *diagnostic],
                                 env=env, stdout=subprocess.PIPE, text=True)
         elapsed = time.monotonic() - start
         if result.returncode:
@@ -150,8 +164,8 @@ def main():
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
         if (("Intel" if device == "low" else "NVIDIA") not in adapter[1] or
                 "[video] requested 1280x720, SDL 1280x720, windowed" not in log or
-                "[video] render 1x 640x448" not in log or "[state] loaded frame 4050" not in log or
-                "[ee] stopped after 4590 frames, 22560841697 cycles" not in log):
+                f"[video] render 1x 640x{height}" not in log or f"[state] loaded frame {first}" not in log or
+                f"[ee] stopped after {last} frames, {cycles} cycles" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
@@ -166,10 +180,10 @@ def main():
             raise RuntimeError(f"High resolution timer active during fallback test: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
-        minimum = 432 if presenter == "sdl" else 540
+        minimum = frames * 4 // 5 if presenter == "sdl" else frames
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
-                stats["pictures"] != 540 or stats["displays"] != 540 or stats["intervals"] != 539 or
-                not minimum <= stats.get("presents", 0) <= 540 or
+                stats["pictures"] != frames or stats["displays"] != frames or stats["intervals"] != frames - 1 or
+                not minimum <= stats.get("presents", 0) <= frames or
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
         faults = interruptions(stats)

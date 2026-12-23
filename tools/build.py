@@ -50,7 +50,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--tools-only", action="store_true", help="no disc required")
-    mode.add_argument("--disc", type=Path, help="local USA DVD ISO")
+    mode.add_argument("--disc", type=Path, help="local USA or European DVD ISO")
     parser.add_argument("--gt4", type=Path, help="use a local task/tt-target source snapshot")
     parser.add_argument("--work", type=Path, default=ROOT / "local")
     parser.add_argument("--jobs", type=int, default=6)

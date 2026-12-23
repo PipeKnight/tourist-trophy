@@ -5,9 +5,9 @@
   "repo": "PipeKnight/tourist-trophy",
   "inputs": [{
     "id": "game",
-    "label": "Tourist Trophy USA PS2 DVD",
+    "label": "Tourist Trophy PS2 DVD (USA or Europe)",
     "formats": [{"type": "file", "extensions": ["iso"]}],
-    "check": {"iso9660": "TT.VOL", "ids": ["SCUS-97502"]}
+    "check": {"iso9660": "TT.VOL", "ids": ["SCUS-97502", "SCES-53372"]}
   }],
   "prepare": {
     "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"],
@@ -78,6 +78,6 @@
       ]
     }
   ],
-  "saves": ["{data}/TouristTrophy.ps2", "{data}/keys.ini", "{data}/wheel.ini"],
+  "saves": ["{data}/TouristTrophy.ps2", "{data}/keys.ini", "{data}/wheel.ini", "{data}/TouristTrophy-PAL.ps2"],
   "folders": {"logs": [{"path": "{data}/logs"}]}
 }

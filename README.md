@@ -1,6 +1,8 @@
 # Tourist Trophy — static recompilation
 
-An independent early port of Tourist Trophy (USA, PS2, SCUS-97502).
+An independent early port of Tourist Trophy for PS2. The **v0.1.0 download**
+uses the US disc (SCUS-97502, NTSC). European disc support (SCES-53372,
+PAL) is in development on `main`.
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
@@ -43,9 +45,14 @@ provides the DMG only on macOS.
 | Linux | `$XDG_DATA_HOME/TouristTrophyRecomp` or `~/.local/share/TouristTrophyRecomp` |
 | macOS | `~/Library/Application Support/TouristTrophyRecomp` |
 
-`TouristTrophy.ps2` is the game card. Keep it, its backups, `keys.ini` and
+`TouristTrophy.ps2` is the US game card. Development builds use a separate
+`TouristTrophy-PAL.ps2` and separate quick states for the European disc.
+Keep your cards, their backups, `keys.ini` and
 `wheel.ini` when upgrading. Session logs are under `logs/`. The `cache/`
 directory is for tools, generated code and warmed programs.
+On `main`, prepare each disc once. Both editions can use the same profile.
+Setup runs the opening course and Motegi without a memory card, then checks
+that a fresh process can load the compiled programs before enabling play.
 
 ### Riding
 
@@ -68,6 +75,10 @@ directory is for tools, generated code and warmed programs.
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
+  If Windows reports a lost graphics device, try the other API. In development
+  builds, Auto tries it on the next launch after a confirmed WebGPU device
+  loss and remembers it after the game displays pictures and exits normally.
+  Unsaved progress from the interrupted session cannot be recovered this way.
 - **Intel UHD 770 on Windows**: if the race runs slowly or the sound stretches,
   try `--api dx12 --scale 1 --presentation sdl --vsync on`. On the tested
   PC this ran the short Laguna Seca section near 60 FPS, versus about 48

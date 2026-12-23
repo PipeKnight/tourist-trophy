@@ -102,7 +102,7 @@ class Launcher {
         bool interactive = args.Count == 0;
         if (interactive) {
             using (var dialog = new OpenFileDialog()) {
-                dialog.Title = "Select your Tourist Trophy USA disc image";
+                dialog.Title = "Select your Tourist Trophy disc image (USA or Europe)";
                 dialog.Filter = "PS2 DVD image|*.iso";
                 if (dialog.ShowDialog() != DialogResult.OK) return 0;
                 args.AddRange(new[] {"--disc", dialog.FileName});

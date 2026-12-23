@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from desktop import fingerprint, valid
+from desktop import EUROPE, fingerprint, program_in, valid
 from check_install import verify_session
 
 
@@ -31,7 +31,9 @@ def main():
     files = [p for p in data.iterdir() if p.name not in ("cache", "logs") and not p.name.endswith(".lock")]
     protected = {p: fingerprint(p) for item in files for p in
                  ([item] if item.is_file() else item.rglob("*")) if p.is_file()}
-    if not {data / name for name in ("TouristTrophy.ps2", "keys.ini", "mods/keep.txt")} <= protected.keys():
+    program = program_in(initial[0].parent / "game")
+    card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+    if not {data / name for name in (card, "keys.ini", "mods/keep.txt")} <= protected.keys():
         parser.error("Expected the earlier save, key settings and mod fixture")
     old = initial[0]
     protected[old] = fingerprint(old)
@@ -85,7 +87,7 @@ def main():
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
     # Always exercise rollback and forward even if e.g. an audio sink stalled.
     for log in sessions:
-        verify_session(log)
+        verify_session(log, program)
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")
 
 

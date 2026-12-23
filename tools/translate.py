@@ -1,4 +1,4 @@
-"""Reproduce the two-pass Tourist Trophy USA EE translation, entirely locally."""
+"""Reproduce the two-pass Tourist Trophy EE translation, entirely locally."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,21 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+USA = "SCUS_975.02"
+EUROPE = "SCES_533.72"
+
+
+def program_in(game):
+    programs = [name for name in (USA, EUROPE) if (game / name).is_file()]
+    if len(programs) != 1:
+        raise ValueError(f"Expected exactly one Tourist Trophy program in {game}")
+    return programs[0]
+
+
+def video_mode(program):
+    return {USA: "--ntsc", EUROPE: "--pal"}[program]
 
 
 def fingerprint(path):
@@ -44,7 +59,7 @@ def main():
     sys.path.insert(0, str(args.gt4.resolve() / "scripts"))
     import spec2_entry_seeds as seeds
 
-    elf = args.work / "SCUS_975.02"
+    elf = args.work / program_in(args.work)
     output = args.work / "generated"
     receipt = args.work / "translation.json"
     if output.exists():
@@ -68,19 +83,22 @@ def main():
         registered = seeds.ledger.translated_entries(staged)
         entry = struct.unpack_from("<I", elf.read_bytes(), 24)[0]
         required = {entry, *addresses}
-        baseline = fingerprint(elf) == "97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614"
-        if baseline:
+        digest = fingerprint(elf)
+        expected = None
+        if digest == "97bf58d31538d542e86898e300ebed8a6309881c7c67327d026e8e6a1b11b614":
             required.add(0x00202FB0)  # Options on USA v1.00
+            expected = (287, 91, 132084) if args.desktop else (287, 992, 129566)
+        elif args.desktop and digest == "bddcd74b764208fbaf701fb72186fc177c34344f2946a50aa5b59ee8e2beeb2e":
+            expected = (288, 90, 132335)
         if missing := required - registered:
             raise RuntimeError(f"Missing TT entry at {min(missing):#010x}")
         units = list(staged.glob("unit_*.cpp"))
         # Native analysis already finds 901 of the older scanner's 992 targets.
         # Both sets of seeds produced the same 132,084 native dispatch labels.
-        expected = (287, 91, 132084) if args.desktop else (287, 992, 129566)
         if not units:
             raise RuntimeError("No translated EE units")
-        if baseline and (len(units), len(addresses), len(registered)) != expected:
-            raise RuntimeError("Unexpected translation coverage for the SCUS-97502 baseline")
+        if expected and (len(units), len(addresses), len(registered)) != expected:
+            raise RuntimeError(f"Unexpected translation coverage for the {elf.name} baseline")
         if not all((staged / name).is_file() for name in ("table.cpp", "units.hpp")):
             raise RuntimeError("Incomplete dispatch table")
         for unit in units:

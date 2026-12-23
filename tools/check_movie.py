@@ -1,4 +1,4 @@
-"""Measure audio drift during the USA opening movie in an untouched timed boot."""
+"""Measure audio drift during an untouched 46-second NTSC or PAL boot."""
 import argparse
 import csv
 import json
@@ -6,17 +6,26 @@ from pathlib import Path
 import re
 import wave
 
+from check_timing import interruptions
 from routes import timing
+from translate import EUROPE, USA, video_mode
 
 
 def movie(folder):
     log = (folder / "boot.log").read_text(errors="replace")
-    if ("--press " in log or "--load-state" in log or "[ipu] bad code" in log or
+    pal = f" {EUROPE} --disc " in log
+    program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
+    frames = hz * 46
+    expected = ("8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0" if pal else
+                "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de")
+    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
+            "--press " in log or "--load-state" in log or "[ipu] bad code" in log or
             not re.search(r"\[ipu\] commands: .* 2:\d{7,}", log)):
         raise RuntimeError("Expected uninterrupted opening movie decoding")
     stats = timing(folder)
-    if (stats["frames"], stats["intervals"], stats["pictures"], stats["displays"]) != (2760, 2759, 2754, 2754):
-        raise RuntimeError("Expected the 2760-frame timed boot with a formatted card")
+    if (stats["frames"], stats["intervals"], stats["pictures"], stats["displays"]) != (
+            frames, frames - 1, frames - skipped, frames - skipped):
+        raise RuntimeError(f"Expected the {frames}-frame timed boot with a formatted card")
     with (folder / "frames.txt").open() as stream:
         rows = list(csv.DictReader(stream, delimiter=" ", skipinitialspace=True))
     clock = {1: 0.0}
@@ -28,11 +37,11 @@ def movie(folder):
         with wave.open(str(folder / f"{tap}.wav")) as wav:
             taps.append(wav.readframes(wav.getnframes()))
     chip, mixed, heard = taps
-    # 800 stereo samples per NTSC refresh. The SPU2 starts after boot and
+    # 800 stereo frames per NTSC refresh, 960 for PAL. The SPU2 starts after boot and
     # emits batches of 32. Use differences, not an absolute scan-out time.
     anchors = []
-    for frame in range(600, 2701, 60):
-        offset = len(chip) - (2760 - frame) * 800 * 4
+    for frame in range(10 * hz, frames, hz):
+        offset = len(chip) - (frames - frame) * (48000 // hz) * 4
         snippet = chip[offset:offset+512*4]
         if len(snippet) != 512*4 or len(set(snippet)) < 32:
             continue
@@ -41,7 +50,7 @@ def movie(folder):
                for tap, pos in zip((mixed, heard), positions)):
             continue
         anchors.append((frame, clock[frame], *(pos / 192 for pos in positions)))
-    if len(anchors) < 30 or anchors[-1][0] - anchors[0][0] < 1800:
+    if len(anchors) < 30 or anchors[-1][0] - anchors[0][0] < 30 * hz:
         raise RuntimeError("Insufficient unique, sample-exact audio matches across 30 seconds")
     errors = [heard_ms - wall_ms for _, wall_ms, _, heard_ms in anchors]
     span = round(max(errors) - min(errors), 3)
@@ -49,9 +58,8 @@ def movie(folder):
           f"device vs frame-clock drift range {span:.3f} ms")
     report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats}
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
-    if (max(errors) - min(errors) > 1000 / 60 or stats["drops"] or stats["underruns"] or
-            stats["discarded_s"] or stats["over100"] or stats.get("present_over100") or
-            stats["chip_sha256"] != "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de"):
+    if (max(errors) - min(errors) > 1000 / hz or not stats.get("presents") or interruptions(stats) or
+            stats["chip_sha256"] != expected):
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
 
