@@ -1,6 +1,20 @@
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -1216,6 +1216,10 @@
+@@ -425,7 +425,12 @@
+     iop::vblank(true);
+     schedule(hw::kEventVblankEnd + 100, now() + hblank_cycles() * 22u, [] { iop::vblank(false); });
+     kernel::on_vblank_start();
+-    if (g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
++    if (g_options.max_frames && g_frames >= g_options.max_frames) {
++        // halt() cancels even the first instruction of a queued VU program.
++        // Finish the last pictures before signalling cancellation.
++        drain_vu_thread();
++        halt("frame limit reached");
++    }
+     if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
+     if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
+     schedule(hw::kEventVblank, now() + frame_cycles(), vblank);
+@@ -1216,6 +1221,10 @@
                  break;
          }
      }
@@ -11,3 +25,25 @@
      quick::finish();  // a quick save or a report that is still being written to the disk
      kernel::dump();
      iop::dump();
+@@ -1246,6 +1255,9 @@
+     dmac::stats();
+     gif::stats();
+     vif::stats();
++    if (std::getenv("PS2_FRAME_LOG"))
++        std::fprintf(stderr, "[vu1] %llu interpreted calls at exit\n",
++                     static_cast<unsigned long long>(vu1_interpreted_calls()));
+     if (const std::uint64_t skipped = hw::spin_skipped_cycles())
+         std::fprintf(stderr, "[spin] %llu cycles of waiting loops skipped (%.1f %% of the time since this run started)\n", static_cast<unsigned long long>(skipped),
+                      100.0 * static_cast<double>(skipped) / static_cast<double>(std::max<std::uint64_t>(now() - started_at, 1)));
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -380,6 +380,9 @@
+ void replay_end(int status, const std::string &why) {
+     g_rep.status = status;
+     g_rep.finished = true;
++    // frame_check runs before on_vblank and even before the frame limit.
++    // Do not cancel the last VU batch while the renderer is catching up.
++    if (status == 0) drain_vu_thread();
+     halt(why);
+ }
+ 

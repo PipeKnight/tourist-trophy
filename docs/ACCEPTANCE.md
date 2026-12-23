@@ -11,16 +11,33 @@ platform does not certify the other. These are development results.
 | Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
 | Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Windows and Linux interruption and repair passed below. Concurrent Windows installers downloaded four archives once. VU drain completed a 122.6 s batch. | Repeat on release packages. |
 | Graphics | Windows Vulkan viewport, pause menu, recovery and matched 1×/2× Motegi windscreen and distant scenery. UHD 770 DX12 automatic 2× → 1× tested below. | Mirrors in motion. Recheck on packaged build. |
-| Timing and sound | Three timed NTSC movie runs passed. UHD 770 DX12 reached ≥40 FPS at 1× in multiple trials. See timings and outliers below. | Isolated cold/warm trials, audio content and sustained performance on release packages. |
+| Timing and sound | Three timed NTSC movies, Music Theater, acceleration, braking, pause and menu effects passed. UHD 770 DX12 reached ≥40 FPS at 1× in multiple trials. | Heavy cold VU stalls, UHD Vulkan, sustained performance and any spoken material on release packages. |
 | Classic | Windows and Linux: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. | Confirm physical hotplug and menus on release. |
 | Racing triggers | Both: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Windows package `05ae30d` retested. Verify release build. |
 | Wheels | Both: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
 | Saves | Windows 87/87, Linux 85/85 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
-| Distribution | [Actions 51203216406](https://github.com/PipeKnight/tourist-trophy/actions/runs/51203216406) on `12c3ebd`: five checksums and entry points passed. Local Windows and Linux qualification below. | Repeat on release commit with provenance. macOS real-disc preparation and gameplay untested. |
+| Distribution | [Actions 51213480164](https://github.com/PipeKnight/tourist-trophy/actions/runs/51213480164) on `8f2efab`: five checksums and entry points passed. Local Windows and Linux qualification below. | Repeat on release commit with provenance. macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-23: profile passed published schema. No submitted version; score and missing features unknown. | Test each integration in the client against the release. Record the matching Developer Hub version, date, missing features and score ≥5/6. |
 
 ## Windows 11 x64, i7-12700, 32 GB
+
+Local Windows package after `8f2efab` (EXE `73b83609…`, Easy Setup
+`60bdd23d…`), `tools/check_install.py --interrupt --concurrent --api vulkan
+--jobs 3`. Two first launches installed the four tools with one download per
+archive. Direct launch rejected the interrupted setup in 4.6 s. Resume took
+1,268.7 s, warm verification 6.3 s, direct play 15.1 s. Damage to one EE
+unit plus missing runner and VU library: refusal 1.9 s, repair 157.2 s,
+relaunch 15.3 s. Both runs passed with 594 pictures and 9.81 s played
+in 9.79 s without drops or underruns. Card, bindings and mod retained their
+hashes. This test and the SDL benchmarks below overlapped.
+
+The repaired runner used a **copy of the installer's own warm-up cache**
+for the frame-4050 Laguna pressure replay. On RTX 4070 Vulkan, default
+960×720 Mailbox, 1×, quick startup: 69 programs in nine libraries, no new
+builds, zero interpreted VU calls, 540 WebGPU returns, 59.90 FPS, 1% low
+55.32, worst frame 18.42 ms. All 36 checkpoints, GS counts and guest
+PCM matched. No underruns, drops or discarded samples.
 
 `tools/check_install.py`, local pre-`05ae30d` Windows EXE and matching ZIP,
 Vulkan, 3 jobs, gold card copy in a path containing spaces and brackets.
@@ -201,6 +218,62 @@ over 100 ms and 0/1 underruns. SDL Immediate/Fifo: 60.01/59.95 FPS, no
 stalls over 50 ms, underruns or drops. Dispatches are not scan-out counts.
 Repeat without concurrent builds before choosing a default.
 
+### Cold VU and the final picture
+
+On an empty cache a completed replay could report only 49,777,860
+primitives despite matching every input checkpoint, frame and audio sample.
+`quick::replay_end` and the frame cap now let VU finish before halting.
+The last render fence precedes the GS counters. The benchmark checks
+49,841,318 primitives **and** every register write count against the
+single-threaded interpreter and compiled runs. Threaded exit also waits
+for pending builds when requested. Interpreter warm-up records indirect
+targets so the first compiled caller does not need another build.
+
+`tools/check_timing.py --single-scale --rounds 1 --devices high low
+--apis vulkan dx12 --cold --presenters standard`, 1280×720, 1×, under
+load. Standard Immediate with an empty VU folder → immediate reuse of
+that folder, before the SDL ring and final diagnostic ordering changes.
+Each pair matched 540 pictures and display dispatches, 118,037 raster
+and 9,615 decode dispatches, 36 checkpoints and guest PCM. All four
+repeats had zero new builds, interpreted calls, underruns or drops.
+
+| Adapter / API | FPS cold → repeat | 1% low | Worst ms | >100 ms | Cold interpreted | Cold underruns |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RTX 4070 Vulkan | 19.61 → 59.97 | 5.75 → 58.15 | 251.15 → 18.03 | 28 → 0 | 369,066 | 2 |
+| RTX 4070 DX12 | 15.26 → 59.94 | 6.56 → 58.67 | 207.32 → 17.13 | 44 → 0 | 537,465 | 7 |
+| UHD 770 Vulkan | 18.16 → 38.33 | 9.31 → 32.49 | 120.46 → 31.50 | 4 → 0 | 496,423 | 0 |
+| UHD 770 DX12 | 13.82 → 47.61 | 7.19 → 12.62 | 150.42 → 298.09 | 165 → 1 | 468,018 | 23 |
+
+Cold means restoring directly into a race without setup. The cold Intel
+DX12 process took 596.8 s end-to-end despite a 39.0 s timed segment;
+its final compiler message cut off at +73.3 s. Cause of that exit
+delay unconfirmed. The compiler now finishes logging before notifying
+the waiter. The synthetic window test on Windows and Linux checks both
+the complete build report and a second process loading the two programs
+without interpreting either. Six additional Windows cold/repeat pairs
+passed. The previous Windows build truncated five of six final reports
+and once timed out at 180 s. Logs are retained separately for both runs.
+
+### SDL copy queue
+
+On RTX 4070 a full three-slot ring could skip copies, e.g. 536 display
+dispatches for 540 pictures. Wait for the oldest submitted copy when
+full even at 1×. `--single-scale --rounds 3 --devices high --apis vulkan
+dx12 --presenters sdl`, local `f4e66595…`, alternating order. Five runs
+logged the wait. All twelve matched 540 display dispatches, guest work
+and sound, zero interpreted calls, >100 ms stalls, drops and underruns.
+Medians except ranges and worst intervals:
+
+| API / VSync | FPS | 1% low | Returns/s | Returns | Worst frame / return gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vulkan off | 58.91 | 25.46 | 55.25 | 495–515 | 62.18 / 74.34 |
+| Vulkan on | 59.90 | 54.40 | 57.53 | 485–523 | 67.27 / 83.18 |
+| DX12 off | 59.94 | 47.27 | 57.23 | 492–517 | 26.27 / 38.05 |
+| DX12 on | 59.90 | 54.17 | 57.66 | 506–519 | 34.81 / 35.88 |
+
+SDL can combine pictures after readback. One Vulkan Fifo run averaged
+47.91 FPS. Do not equate complete dispatch counts with display refresh.
+
 ### Return timestamps and audio recovery
 
 `present-trace.patch` logs API returns with `PS2_PRESENT_TRACE`. These
@@ -287,6 +360,12 @@ not change.
 
 ## Package and Apple Silicon checks
 
+`8f2efab`, 0.1.0-dev: all three native jobs and `verify-packages`
+(`158188003759`) passed. The five downloaded SHA-256 values matched,
+the ZIP contained the identical EXE and profile, and all 242 embedded
+runtime inputs agreed across Windows and Linux. The Windows EXE, Linux
+AppImage and AppRun recognized the original USA disc.
+
 `12c3ebd`, 0.1.0-dev: after retrying the cancelled macOS job, Actions
 `verify-packages` job `158168761384` passed, as did a separate local
 `tools/check_artifacts.py` from that commit on all five downloads.
@@ -342,7 +421,19 @@ copies without changing the card hash. The PCSX2 card SHA-256 was
 Both card files passed the filesystem check. The PCSX2 card had one
 correctable bit reported; the port card had none. Repeating Play on the
 second port card with PCSX2's EE recompiler disabled gave the same error.
-The test copy still matched its original hash. No cause established.
+The test copy still matched its original hash.
+
+The correctable ECC discrepancy was on page 1, outside the replay.
+Both port rides produced identical replay files despite different directory
+timestamps. The two recording systems wrote identical profile and garage
+files and used the same replay folder name and 6,912-byte main file size.
+Rebuilt two new cards with `mcformat.make_card` using the same timestamp
+and sorted file order. Re-read all eight files per card and compared them
+byte for byte with their own originals. Both had 3,067 valid pages, no ECC
+errors and 1,500 clusters in use. The Windows package `73b83609…` played
+the rebuilt port recording and still rejected the rebuilt PCSX2 recording.
+Both boots read 435 pages and changed neither card. This rules out the
+original page error and directory layout as sufficient explanations.
 These independent rides used different throttle timing and are not a
 matched performance comparison.
 

@@ -1,0 +1,45 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -4,6 +4,7 @@
+ #include "stick_map.hpp"
+ 
+ #include "ps2/system.hpp"
++#include "ps2/vu_live.hpp"
+ 
+ #ifdef _WIN32
+ #define NOMINMAX
+@@ -2398,6 +2399,17 @@
+ #endif
+ 
++// The threaded loop calls _Exit instead of returning to main. Finish
++// bounded QA/setup compilations on both paths after stopping the audio.
++static int finish_window_run(int result) {
++    if (result == 0 && ps2::g_options.max_frames &&
++        ps2::os::env("PS2_VU_LIVE_DRAIN") == "1" && !ps2::vu::live::drain()) {
++        std::fprintf(stderr, "[vu-live] window run did not finish compiling the queued programs\n");
++        return 1;
++    }
++    return result;
++}
++
+ int run_window(const std::function<int()> &emulate) {
+     ps2::init_graphics();
+     g_gpu_present = attach_gpu();
+     std::fprintf(stderr, "[window] %s\n", g_gpu_present ? "presenting through WebGPU" : "presenting through SDL");
+@@ -2413,7 +2425,7 @@
+ #ifdef __APPLE__
+         destroy_metal_view();
+ #endif
+-        return result;
++        return finish_window_run(result);
+     }
+     ps2::g_options.on_vblank = [] {
+         const auto t0 = WaitLog::Clock::now();
+@@ -2492,6 +2504,7 @@
+     wheel_force::stop();
+     wheel::close();
+     if (g_card.state.load() == 0) SDL_Quit();  // a key card still open is on a thread inside SDL: the program ends without taking SDL down under it
++    result = finish_window_run(result);
+     if (ps2::g_options.on_exit) ps2::g_options.on_exit();  // the host's log copy hands over the last lines before the process ends
+     std::fflush(nullptr);
+     std::_Exit(result);

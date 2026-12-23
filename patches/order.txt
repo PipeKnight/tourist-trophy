@@ -2,7 +2,6 @@ ps2-native-recomp-v0.0.5-windows-setup.patch
 ps2-native-recomp-txr-compiler-path.patch
 ps2-native-recomp-vu1-setup-drain.patch
 ps2-native-recomp-txr-display.patch
-ps2-native-recomp-txr-window-drain.patch
 ps2-native-recomp-pad-pressure.patch
 ps2-native-recomp-racing-triggers.patch
 ps2-native-recomp-wheel.patch
@@ -64,3 +63,6 @@ present-trace.patch
 audio-resume.patch
 audio-jitter.patch
 menu-scale.patch
+vu-indirect.patch
+window-drain.patch
+sdl-copy-ring.patch

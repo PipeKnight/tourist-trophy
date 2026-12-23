@@ -1,5 +1,6 @@
 """Reproduce the USA menu routes, using only private disposable profiles."""
 import argparse
+import array
 import csv
 import hashlib
 import json
@@ -56,6 +57,8 @@ PHOTO_LAB = ("1200:start:12", "1560:down:12", "1680:cross:12", "2700:cross:12", 
              "6300:cross:12")
 OPTIONS = ("1200:start:12", "1560:down:12", "1680:down:12", "1800:down:12",
            "1920:down:12", "2040:cross:12")
+MUSIC = (*OPTIONS[:4], "1920:cross:12", "2760:right:12", "2880:down:12",
+         "3000:cross:12", "3120:right:12", "3240:cross:12", "4020:down:12", "4140:cross:12")
 TIME_TRIAL = ("1200:start:12", "1560:cross:12", "1680:right:12", "1740:right:12",
               *(f"{frame}:cross:12" for frame in range(1860, 3541, 240)),
               "3960:cross:12", "4140:cross:540")
@@ -246,7 +249,13 @@ def timing(out):
     for field in ("wait_window_ms", "wait_sound_ms", "cpu_ms"):
         stats[field] = round(sum(float(row[field]) for row in rows), 2)
         print(f"{field}: {stats[field]:.2f}")
-    stats["interpreted"] = sum(int(row["interpreted"]) for row in rows)
+    # Interval deltas omit the work before the first timestamp and anything
+    # still in the queue when the last timestamp is taken.
+    measured = sum(int(row["interpreted"]) for row in rows)
+    total = re.search(r"\[vu1\] (\d+) interpreted calls at exit", log)
+    stats["interpreted"] = int(total[1]) if total else measured
+    if stats["interpreted"] < measured:
+        raise RuntimeError("VU total is smaller than the measured intervals")
     print("Interpreted VU calls:", stats["interpreted"])
     stretch = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s, "
                         r"([\d.]+) s of that stretched \(slowest tempo x[\d.]+; ([\d.]+) s at the limit", log)
@@ -288,6 +297,32 @@ def timing(out):
     return stats
 
 
+def verify_music(out, frames):
+    """Select Discommunication, play it, then use Stop. Work backwards from the last vblank."""
+    with wave.open(str(out / "chip.wav")) as audio:
+        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
+            raise RuntimeError("Unexpected Music Theater audio format")
+        def second(frame):
+            audio.setpos(audio.getnframes() - (frames - frame) * 800)
+            samples = array.array("h", audio.readframes(48000))
+            if len(samples) != 96000:
+                raise RuntimeError("Truncated Music Theater audio")
+            return samples
+
+        for frame in (3120, 3180, 4320, 4380):
+            if max(map(abs, second(frame))) > 8:
+                raise RuntimeError(f"Expected a quiet music player at {frame}")
+        levels = []
+        for frame in range(3360, 4080, 60):
+            samples = second(frame)
+            left, right = samples[::2], samples[1::2]
+            rms = [math.sqrt(sum(v*v for v in channel) / len(channel)) for channel in (left, right)]
+            if min(rms) < 100 or left == right:
+                raise RuntimeError(f"Missing stereo music at {frame}")
+            levels.extend(rms)
+    print(f"Music Theater: quiet before/after, 12 s stereo, RMS {min(levels):.1f}–{max(levels):.1f}")
+
+
 def verify_viewport(out, wide, fullscreen, requested):
     log = (out / "boot.log").read_text(errors="replace")
     surface = re.findall(r"\[video\] surface (\d+)x(\d+), viewport ([\d.]+)x([\d.]+) at "
@@ -316,7 +351,7 @@ def main():
                "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA,
                "motegi": MOTEGI, "save-replay": SAVE_REPLAY, "play-replay": PLAY_REPLAY,
                "save-photo": SAVE_PHOTO, "photo-lab": PHOTO_LAB,
-               "options": OPTIONS, "time-trial": TIME_TRIAL, "motegi-cameras": MOTEGI_CAMERAS}
+               "options": OPTIONS, "music": MUSIC, "time-trial": TIME_TRIAL, "motegi-cameras": MOTEGI_CAMERAS}
     parser.add_argument("--route", choices=scripts, default="laguna")
     parser.add_argument("--card", type=Path, help="copy an existing card for the reload route")
     parser.add_argument("--resume", type=Path)
@@ -331,6 +366,7 @@ def main():
     parser.add_argument("--widescreen", action="store_true")
     parser.add_argument("--check-viewport", action="store_true")
     parser.add_argument("--timed", action="store_true", help="paced window, no screen capture")
+    parser.add_argument("--capture-audio", action="store_true", help="also save guest PCM with screenshots")
     scale = parser.add_mutually_exclusive_group()
     scale.add_argument("--auto-scale", action="store_true", help="start at 2x and enable live fallback to 1x")
     scale.add_argument("--low-spec", choices=LOW_SPEC)
@@ -358,14 +394,14 @@ def main():
         parser.error("Use --timed for a paced Auto Scale or Low Spec trial")
     if args.hitch_ms is not None and (not args.timed or args.hitch_ms <= 0):
         parser.error("Hitch logging needs --timed and a positive threshold")
-    read_only = args.route in ("reload", "school", "rankings", "play-replay")
+    read_only = args.route in ("reload", "school", "rankings", "play-replay", "music")
     if args.resume and (read_only or args.route == "photo-lab"):
         parser.error("A memory card reload must start from boot")
     frames = args.frames or {"create": 5220, "laguna": 5460, "idle": 600, "reload": 1200,
                              "school": 3120, "rankings": 4620, "braking": 9120, "tsukuba": 16200,
                              "motegi": 16200, "save-replay": 18840, "play-replay": 5220,
                              "save-photo": 25620, "photo-lab": 6720,
-                             "options": 2940, "time-trial": 4740, "motegi-cameras": 7620}[args.route]
+                             "options": 2940, "music": 4560, "time-trial": 4740, "motegi-cameras": 7620}[args.route]
     if not 0 < args.every <= frames or args.timeout < 1:
         parser.error("Invalid frame limits or timeout")
     runner = args.runner.resolve(strict=True)
@@ -430,6 +466,8 @@ def main():
                    PS2_AUDIO_DUMP="mixed.wav", PS2_DUMP_AUDIO="chip.wav")
     else:
         command.extend(["--frame-every", str(args.every), "--frames-dir", "."])
+        if args.capture_audio or args.route == "music":
+            env["PS2_DUMP_AUDIO"] = "chip.wav"
     with (out / "boot.log").open("wb") as log:
         subprocess.run(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
@@ -447,6 +485,8 @@ def main():
         verify_input(out, args.wheel)
     if args.timed:
         (out / "timing.json").write_text(json.dumps(timing(out), indent=2) + "\n")
+    if args.route == "music" and frames >= 4560:
+        verify_music(out, frames)
     if args.check_viewport:
         verify_viewport(out, args.widescreen, args.fullscreen, env.get("PS2_WINDOW_SIZE"))
     if args.save and not (out / "checkpoint.state").stat().st_size:

@@ -130,6 +130,27 @@ erases), with the same hash on its pre-write backup. The upper 390 lines
 of the restored preview at frame 6720 differed from the original frame
 23040 by 2.137 / 1.923 / 3.449 RGB levels on average.
 
+**Sound.** Windows Vulkan, `--route music --card INITIAL --every 120`:
+selected Discommunication / Sun Paulo, Play at 3240, Stop at 4140.
+4,560 frames, 22,413,347,102 cycles, 38 captures, 391 card reads and
+no writes. The player indicator changed to green during playback.
+`verify_music` measured 12 s of distinct stereo channels (one-second
+RMS 5,422–6,548) with quiet windows before and after. Guest PCM from
+3120 through 4440 matched a separate state restore byte for byte.
+
+For `tools/check_race_audio.py COAST THROTTLE BRAKE PAUSE`, use four
+`tools/routes.py` outputs, each `--desktop --route idle --resume LAGUNA4050
+--frames 4590 --every 60 --capture-audio`. Use no input, then `--press
+4100:cross:480`, then `--press 4100:square:480`, then `--press 4100:start:12
+--press 4220:down:12 --press 4340:up:12 --press 4460:cross:12`.
+All four matched before input. On the local Windows package `73b83609…`
+the acceleration tone rose from 83 to 93 Hz, dropped at the 4→5 shift
+and rose to 99 Hz. The brake run stopped and held a 63 Hz idle tone.
+During pause, Exit and Continue produced nearly identical navigation
+sounds two seconds apart (RMS difference 1.88 PCM levels). The timer
+held at 0:03.650 and advanced again after Continue. These check game
+audio content separately from device pacing.
+
 **Other routes.** From TT World after N-1, Right opens Challenge Mode and
 its bike manufacturer selector, Down opens Practice and its circuit list,
 Down then Right opens Photo Mode. A fresh card showed empty photo and replay

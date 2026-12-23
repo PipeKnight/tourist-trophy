@@ -26,9 +26,6 @@ jobs:
           python -m pip install jsonschema==4.23.0
           curl -fsSL --retry 3 https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/schema.json"
           python -c 'import json, jsonschema, sys; jsonschema.validate(json.load(open("recomplauncher.json")), json.load(open(sys.argv[1])))' "$RUNNER_TEMP/schema.json"
-      - name: Apply desktop runtime patches to a clean archive
-        if: runner.os == 'Windows'
-        run: python tools/backend.py local/desktop/src --source-only
       - name: Build and exercise the patched desktop host without a disc
         if: runner.os != 'Windows'
         shell: bash
@@ -65,6 +62,21 @@ jobs:
           else
             sha256sum --check SHA256SUMS
           fi
+      - name: Test the packaged Windows runtime with the portable toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m zipfile -e local/packages/TouristTrophy-Windows-x64.exe local/support
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item tools/check_runtime.py local/support/tools/
+          New-Item -ItemType Directory local/support/tests | Out-Null
+          Copy-Item tests/Test-AudioResume.cpp local/support/tests/
+          $tools = "$env:RUNNER_TEMP\tt-tools"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
+          $env:CXX = 'clang++'
+          python local/support/tools/check_runtime.py local/desktop
       - name: Attest public main builds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/attest-build-provenance@v4

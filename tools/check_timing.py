@@ -1,6 +1,7 @@
 """Paired, paced Laguna benchmarks on the Windows desktop runner."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,8 +10,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from translate import fingerprint
+
+
+def check_geometry(log, out):
+    # Both single-threaded captures (compiled VU and interpreter) issued
+    # exactly this many primitives and the same per-register write counts.
+    gs = re.search(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M)
+    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != (
+            "7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8"):
+        raise RuntimeError(f"Different primitive or GS register counts in {out}")
+    return int(gs[1])
 
 
 def main():
@@ -70,7 +82,7 @@ def main():
                    PS2_PRESENT_MODE=mode, PS2_WINDOW_SIZE="1280x720", PS2_FRAME_TIMER="0" if args.timer_off else "1")
         for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
                     "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_PACE", "PS2_AUDIO_WAIT_VIDEO",
-                    "PS2_QA_FIRST_PRESENT_STALL"):
+                    "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET"):
             env.pop(key, None)
         if args.latency and presenter == "standard":
             env["PS2_FRAME_LATENCY"] = str(args.latency)
@@ -83,10 +95,12 @@ def main():
         # SDL samples asynchronously during threaded play. Replay the exact
         # pressure values latched in a captured, single-threaded trigger run.
         recording = Path(__file__).resolve().parents[1] / "tests/laguna-pressure.inputs"
+        start = time.monotonic()
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                                  args.runner, args.disc, stage, "--desktop", "--replay", recording, "--timed",
                                  "--frames", "4590", "--cache", cache, "--resume", args.state],
                                 env=env, stdout=subprocess.PIPE, text=True)
+        elapsed = time.monotonic() - start
         if result.returncode:
             raise RuntimeError(result.stdout)
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
@@ -100,6 +114,7 @@ def main():
             raise RuntimeError(f"Unexpected swap chain latency in {out}")
         if ("[gpu] prepared 2x programs" in log) == quick:
             raise RuntimeError(f"Unexpected shader preparation in {out}")
+        primitives = check_geometry(log, out)
         counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
         if not counts or (int(counts[1]), int(counts[2])) != (118037, 9615 if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
@@ -110,6 +125,12 @@ def main():
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
+        if list(cache.glob("work-*")) or not list(cache.glob("????????-*.dll")):
+            raise RuntimeError(f"Incomplete vector cache: {cache}")
+        if phase == "cold" and not stats["interpreted"]:
+            raise RuntimeError(f"Expected a cold vector cache: {out}")
+        if phase != "cold" and "new vector programs compiled" in log:
+            raise RuntimeError(f"Unexpected compilation with a warm cache: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
@@ -118,8 +139,8 @@ def main():
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
         report = stage / "results.csv"
-        record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not quick,
-                      sampling=sampling, raster=int(counts[1]), decode=int(counts[2]),
+        record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not quick, route_s=round(elapsed, 3),
+                      sampling=sampling, primitives=primitives, raster=int(counts[1]), decode=int(counts[2]),
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off, **stats)
         if columns is None:
             columns = list(record)
