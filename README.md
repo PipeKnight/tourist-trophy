@@ -68,6 +68,11 @@ directory is for tools, generated code and warmed programs.
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
+- **Intel UHD 770 on Windows**: if the race runs slowly or the sound stretches,
+  try `--api dx12 --scale 1 --presentation sdl --vsync on`. On the tested
+  PC this ran the short Laguna Seca section near 60 FPS, versus about 48
+  with standard DX12 presentation. SDL can skip displaying some pictures.
+  See [timing results and limitations](docs/ACCEPTANCE.md#sdl-copy-queue).
 - **16:9**: pair `--widescreen` with **Options → Screen → Aspect Ratio → 16:9**
   inside Tourist Trophy. Confirm with **OK**, exit Options and choose **Save
   Game** from the main menu. An existing card can keep its own 4:3 setting

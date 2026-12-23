@@ -12,12 +12,12 @@ platform does not certify the other. These are development results.
 | Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
 | Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Interruption and repair passed on Windows `46e9672` and Linux `ffcb61f`. Concurrent Windows installers downloaded four archives once. | No real-disc Mac test. |
 | Graphics | Windows Vulkan viewport, [saved 16:9 projection](STATUS.md), pause menu, recovery, matched 1×/2× Motegi windscreen, distant scenery, Suzuki mirrors and full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | The mirror surfaces show blurred bands. Use Circle for a clear rear view. |
-| Timing and sound | Three timed NTSC movies, Music Theater, acceleration, braking, pause and menu effects passed. UHD 770 DX12 reached ≥40 FPS at 1× in multiple trials. | Heavy cold VU stalls, UHD Vulkan, sustained performance and any spoken material on release packages. |
+| Timing and sound | NTSC movie sync, Music Theater, acceleration, braking, pause and menu effects tested. UHD 770 at 1× exceeded 40 FPS on both APIs in warm Laguna trials. Steering matched with VSync on/off. | Occasional long presentation stalls with audio loss, empty-cache slowdown and any spoken material on release packages. |
 | Classic | All three CI builds: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. Windows `46e9672`: virtual pad hotplug, pause navigation, resume and braking matched direct guest input. | No physical gamepad connected. |
 | Racing triggers | All three CI builds: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Reproduced on `46e9672` with virtual SDL input on Windows. |
-| Wheels | Both: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
+| Wheels | Three CI platforms: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
-| Saves | Windows 87/87, Linux 85/85 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
+| Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
 | Distribution | [Actions 51273941184](https://github.com/PipeKnight/tourist-trophy/actions/runs/51273941184) on `46e9672`: five package checksums, attestations and entry points passed. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-23: submitted v0.1.0 for Windows and Linux. Developer Hub → My Submissions: **Automatic checks**. | No listed version, score or missing-feature list yet. Check My Games and the SDK when listed; require ≥5/6 and verified integrations. |
 
@@ -35,6 +35,23 @@ from nine libraries, read 391 pages without writes, produced 594 pictures
 and consumed 9.80 s of sound without underruns or drops. The card, key
 bindings and mod retained their hashes. Other QA jobs ran concurrently.
 The clean and upgraded slots had identical generated translation units.
+
+**Package-only upgrade.** On the clean profile, `tools/check_upgrade.py
+PREVIOUS CANDIDATE ISO PROFILE --api vulkan --reuse` tested the Actions
+EXEs at `46e9672` and `40f9316`. Baseline 13.8 s, setup 3.7 s, update
+13.1 s, rollback 13.2 s, second update 13.1 s. All four launches used
+the same slot and produced 594 pictures, with 9.80–9.82 s of guest
+audio consumed, no underruns or drops. The only receipt, card, key
+bindings and test mod were byte-identical throughout.
+
+**Setup verification in `09a48df`.** Warm-up now checks one complete
+compiler report per library and reloads them in a separate CPU GS process
+before publishing a new installation. With a private copy of the clean
+runner and generated game, 4,500 refreshes yielded 4,494 pictures and
+22,118,473,697 cycles. All 69 compiled programs in eight libraries loaded
+in the one-refresh check; neither run created a card. In a separate
+nine-library fixture, truncating a DLL left a process that exited normally
+with only 67 of 69 programs loaded. The new check rejected it.
 
 Local 0.1.0 upgrade from the previous development installer: baseline
 15.5 s, prepare 1,095.2 s, candidate 15.7 s, rollback 16.6 s, forward
@@ -255,6 +272,29 @@ not imply original playback speed.
 
 ### Matched input and end of presentation
 
+**Steering, Windows `46e9672`.** To repeat the timed comparison use
+`tools/check_timing.py RUNNER ISO GAME STATE CACHE --input wheel
+--single-scale --devices high --presenters standard --rounds 1
+--require-continuity`. The input file records the values the guest saw,
+including five refreshes at each steering lock, not the physical wheel.
+The live virtual-wheel capture matched all 11 transitions. With the
+installer cache and 1280×720 window, all four RTX 4070 runs matched
+36 checkpoints, 22,560,841,697 cycles, 49,859,933 primitives, 118,026
+raster and 9,603 decode dispatches, 540 pictures and WebGPU returns, and
+432,000 stereo PCM frames. Zero interpreted calls, stalls over 50 ms,
+underruns, queue resets or drops.
+
+| API | FPS off / on | 1% low | Worst interval (ms) |
+| --- | ---: | ---: | ---: |
+| Vulkan | 59.89 / 59.92 | 58.84 / 58.67 | 17.17 / 17.36 |
+| DX12 | 59.89 / 59.96 | 56.08 / 51.18 | 20.49 / 25.80 |
+
+Separate `--window --every 30 --capture-audio` runs matched all 18
+screens byte for byte between VSync settings on each API. Across APIs
+12 screens matched exactly; six differed by 2–8 pixels out of 286,720
+each (worst mean absolute channel error 0.000314 on a 0–255 scale).
+The strict cross-API hash comparison failed. Guest PCM was identical.
+
 Low Spec on UHD 770 DX12, Immediate, 640×480 window, 1×, warm VU,
 `ps2run-menu` (`6d26206a…`). With a separate render thread: 53.00 FPS,
 1% low 16.77, one 184.47 ms frame, maximum return gap 40.109 ms.
@@ -302,6 +342,66 @@ Repeat without concurrent builds before choosing a default.
 
 ### Cold VU and the final picture
 
+**Release `46e9672`, clean Windows installation.** Laguna 4050–4590,
+1280×720, 1×, quick startup, Standard Immediate. Four separate empty VU
+caches each built **55 programs in four DLLs**, with a complete compiler
+report for every DLL. Every repeat loaded all 55, without interpretation
+or new compilation. All 16 runs below matched the 36 checkpoints, guest
+PCM, GS counts, 540 pictures, display dispatches and WebGPU returns.
+Fifteen logs confirmed use of the Windows high-resolution timer. The
+cold UHD DX12 run requested it but did not log creation. The timer is
+created lazily only for a suitable remaining wait.
+No audio underruns, drops or queue discards, but 8.96–8.98 s of guest
+audio stretched to 27.37–36.69 s with the empty cache. These are stress
+tests, not the normal installation path.
+
+| Adapter / API | FPS cold → repeat | 1% low | Worst ms | >100 ms | Cold interpreted | Last build / process s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UHD 770 DX12 | 14.54 → 48.30 | 7.79 → 30.14 | 170.00 → 33.99 | 9 → 0 | 805,796 | 59.2 / 60.02 |
+| UHD 770 Vulkan | 15.07 → 41.64 | 8.11 → 36.16 | 190.64 → 27.95 | 7 → 0 | 805,796 | 83.0 / 83.95 |
+| RTX 4070 DX12 | 19.53 → 59.95 | 10.60 → 58.77 | 149.39 → 17.34 | 1 → 0 | 725,293 | 110.7 / 111.44 |
+| RTX 4070 Vulkan | 19.49 → 59.96 | 11.25 → 59.01 | 115.61 → 17.08 | 1 → 0 | 726,046 | 39.4 / 40.89 |
+
+With the installer's own 69 programs, zero interpreted VU calls throughout.
+Both Intel DX12 stalls occurred on refresh 4053 during startup. Return
+gaps after the first present peaked at 37.55 and 47.18 ms respectively.
+
+| Adapter / API | FPS off / on | 1% low | Worst ms | >100 ms | Guest audio played as (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| UHD 770 DX12 | 47.27 / 47.55 | 15.10 / 10.88 | 219.32 / 375.35 | 1 / 1 | 11.20 / 10.97 |
+| UHD 770 Vulkan | 41.82 / 41.21 | 36.52 / 35.28 | 27.51 / 29.06 | 0 / 0 | 12.89 / 13.08 |
+| RTX 4070 DX12 | 60.02 / 59.95 | 58.34 / 58.53 | 18.27 / 17.42 | 0 / 0 | 8.96 / 8.94 |
+| RTX 4070 Vulkan | 59.89 / 59.90 | 57.51 / 58.23 | 19.37 / 18.23 | 0 / 0 | 8.94 / 8.94 |
+
+In the matched 420-interval interior (4111–4530), Intel DX12 averaged
+48.09/49.08 FPS and Vulkan 41.76/41.05, with no >100 ms stalls. RTX
+averaged 59.89–60.00 FPS across both APIs and modes over this interval.
+
+On the RTX 4070, `--latency 1`, `2`, `3` with Vulkan returned 540 times
+per run. FPS off/on: 59.90/56.20, 58.32/59.98, 59.95/59.96. No underruns,
+drops, discards or >100 ms frames. One round cannot establish a preferred
+latency. With `--timer-off` on DX12 Immediate, both logs confirmed no high
+resolution timer: Intel 47.86 FPS (1% low 13.29, worst 275.10 ms),
+NVIDIA 59.99 (59.20, 17.07 ms). Separate `--hitch-ms 40` diagnostics
+traced the Intel frame-4053 wait to the first picture: 2.9 ms submission
+and 440.7 ms presentation. This test changes submission timing.
+
+DX12 Immediate with predecode versus direct sampling: RTX 59.94/59.91 FPS.
+Intel 47.00/25.29 FPS: direct sampling **failed** audio continuity at
+4456 with a 9,250.5 ms present after a 1.6 ms submit. This is a second
+long present stall on a different API and adapter from the opening movie.
+Guest audio and geometry matched; the device produced 9.15 s of silence.
+
+Three more alternating DX12 Immediate pairs on Intel, same inputs:
+median FPS 47.10 predecoded / 45.28 direct. All six had one long
+startup frame at 4053 (314.51–501.35 ms), followed by 540 returns
+with gaps no longer than 40.008 ms. No audio loss. 8.95–8.97 s of sound
+played as 10.92–11.56 s. The nine-second stall did not recur. During
+these pairs and the six RTX retries below, system-wide CPU use sampled
+every 0.5 s was 40% median, 76.1% peak; 6,162–9,766 MiB RAM available.
+
+**Earlier builds and regression controls.**
+
 On an empty cache a completed replay could report only 49,777,860
 primitives despite matching every input checkpoint, frame and audio sample.
 `quick::replay_end` and the frame cap now let VU finish before halting.
@@ -331,7 +431,7 @@ DX12 process took 596.8 s end-to-end despite a 39.0 s timed segment;
 its final compiler message cut off at +73.3 s. Cause of that exit
 delay unconfirmed. All four historical cold logs end partway through
 the fourth compiler message. `check_timing.py` now requires one complete
-report per cold DLL and a matching library count on reload. It rejected
+report per cold DLL and matching library and program counts on reload. It rejected
 those four logs and accepted all four repeat logs. The compiler now
 finishes logging before notifying
 the waiter. The synthetic window test on Windows and Linux checks both
@@ -341,6 +441,25 @@ passed. The previous Windows build truncated five of six final reports
 and once timed out at 180 s. Logs are retained separately for both runs.
 
 ### SDL copy queue
+
+`46e9672`, same nine-second Laguna route and 69-program setup cache as
+above. Every run matched guest work and audio, with 540 pictures and
+display dispatches. SDL returns count calls, not physical refreshes.
+
+| Adapter / API | FPS off / on | 1% low | Worst ms | >100 ms | Returns | Underruns |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UHD 770 DX12 | 59.90 / 60.02 | 54.19 / 52.34 | 19.85 / 24.00 | 0 / 0 | 538 / 538 | 0 / 0 |
+| UHD 770 Vulkan | 50.74 / 50.57 | 40.63 / 37.76 | 29.04 / 39.46 | 0 / 0 | 537 / 537 | 0 / 0 |
+| RTX 4070 DX12 | 59.89 / 51.06 | 37.01 / 6.68 | 39.85 / 260.72 | 0 / 5 | 538 / 534 | 0 / 2 |
+| RTX 4070 Vulkan | 59.95 / 58.52 | 56.23 / 23.68 | 19.58 / 45.46 | 0 / 0 | 539 / 535 | 0 / 0 |
+
+RTX DX12 Fifo **failed** continuity. Five stalls between 4245 and 4260
+included waits on both the window and sound threads and 0.31 s of
+silence. No dropped or discarded samples in any of these eight runs.
+Three more alternating RTX DX12 SDL pairs gave 59.94/59.96 median FPS,
+58.84/58.67 median 1% low, worst frame 17.50 ms, worst return gap
+35.499 ms, 527–539 returns, no stretching, underruns or drops. These
+retries do not establish that the earlier interruption is fixed.
 
 On RTX 4070 a full three-slot ring could skip copies, e.g. 536 display
 dispatches for 540 pictures. Wait for the oldest submitted copy when
@@ -373,6 +492,54 @@ The third pair had one frame over 100 ms each (156.91/413.83 ms).
 Six control runs (`f4e66595…`, same state, input and 92-program cache)
 returned 457–506 times. The control and candidate batches had different
 background loads. The gain is in picture retention; stalls remain.
+
+### Two-lap Motegi timing
+
+Use the USA initial profile, `tools/routes.py RUNNER ISO GAME --desktop
+--route save-replay --card INITIAL --cache PRIVATE_VU --timed`, then
+`tools/check_motegi.py OUTPUT --warm` with a cache that has seen this race.
+The check requires the whole ride from power-on, matching buttons, GS
+register counts, guest PCM, cycles, card operations and pre-save backup.
+The saved image is compared to the known playable result, normalizing
+only the dates of nine directory entries and their first ECC triplets.
+Three independent saves matched; a one-byte change in the replay failed.
+Check ECC separately with `mcformat.py check`. The race window is bounded
+by the first and last 120-refresh captures showing a running timer.
+
+Windows `46e9672`, 1×, quick startup, 1280×720, RTX 4070 Vulkan Fifo:
+81 programs loaded from 13 DLLs, zero interpreted calls. Refreshes
+4440–14160 took 162.37 s for 162 guest seconds (59.86 FPS, 1% low
+44.63, worst 131.92 ms). **Failed continuity** over the complete run:
+18,834 WebGPU returns, 57.40 FPS, 1% low 10.68, five frame intervals
+and five return gaps over 100 ms. Audio ran dry at 796, 1029 and 15738;
+the device capture included 13.259 s more than the mixed audio.
+All three gaps occurred between sound chip pushes within a refresh
+(6.482, 6.843 and 0.458 s), with no corresponding long window wait
+reported on those frames. No host telemetry was collected on this run.
+The replay still matched and the card had 3,104 valid ECC pages, zero
+errors. A saved result alone does not establish smooth playback.
+
+UHD 770 DX12, SDL `direct3d` VSync on, `--hitch-ms 40`, same build,
+settings and cache. **Failed continuity**: the race took 176.07 s
+(55.20 FPS, 1% low 6.22); overall 57.39 FPS, 1% low 10.75, three
+intervals above 100 ms. 18,831 SDL returns for 18,834 pictures. At
+14042 the guest waited 13,154 ms for the window. The window measured
+0.2 ms upload, 0.0 ms draw and 13,182.9 ms present. One underrun,
+13.06 s silence, no drops. Concurrent builds; Windows performance
+counters sampled about every 220 ms showed 229–3,741 MiB available
+RAM and 48.7% median system CPU. During the long wait, 904–994 MiB
+were available, median system CPU 25.9%, no game reads recorded.
+These measurements locate the wait, not its cause.
+
+Both rides matched every GS counter, 92,602,467,789 cycles, all 15,065,184
+stereo samples and the same 6,912-byte replay file. The Intel card failed
+the initial exact Vulkan image check. The difference beyond timestamps
+was isolated to `icon0.ico` (11,220 vs 11,210 bytes), its directory
+length and associated ECC. Decoding the 128×128 run-length encoded
+icon showed 224 pixels changed by at most one level per 5-bit channel,
+no alpha changes. The test pins the two normalized whole-card digests
+separately. A one-byte replay mutation failed on each. Both cards passed
+the filesystem and ECC checks.
 
 ### Return timestamps and audio recovery
 
@@ -421,6 +588,17 @@ versus played counts and recovery at both 50 and 60 Hz with stretching on
 and off. The shared 104 cadence and 136 stall scenarios still passed.
 
 ## Linux x64, Ubuntu 24.04 WSL2
+
+Actions `40f9316`, CPU GS: both the AppImage and extracted AppRun reported
+0.1.1-dev and recognized the USA disc with the same reconstructed ELF.
+`tools/check_upgrade.py --reuse` from `46e9672` on a copy of the previous
+profile: 11.2 s baseline, 0.5 s prepare, 10.6 s updated, 10.5 s rollback,
+10.8 s forward. All six protected hashes matched throughout. All four
+sessions loaded the same installation, produced 594 pictures and consumed
+9.60–9.66 s of sound without underruns or drops. The first stretched
+9.60 s to 9.92 s. With the new `09a48df` warm-up code and a private copy
+of that runner, all 69 programs in ten libraries reloaded after 4,500
+refreshes and 22,118,473,697 cycles. No test card was created.
 
 **Release AppImage `ffcb61f` → `46e9672`, Clang 18, CPU GS, three jobs.**
 Baseline 33.9 s, preparation 1,715.7 s, candidate 10.6 s, rollback 10.8 s,
@@ -481,6 +659,20 @@ not change.
 
 ## Package and Apple Silicon checks
 
+For a private Mac install test, mount the DMG read-only and unpack the
+matching ZIP with `unzip`. Set `CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"`
+in the environment. Pass the two executable paths, not the bundle folders:
+
+```sh
+export CXX=clang++ CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
+entry=TouristTrophy.app/Contents/MacOS/TouristTrophy
+python3 tools/check_install.py "/Volumes/TouristTrophy/$entry" "$unpacked/$entry" \
+  "$iso" "$gold_card" "$work" --interrupt
+```
+
+Use the same N-1 card fixture as the Windows and Linux test. A subsequent
+retail race with its result and reload is a separate check.
+
 From the exact source checkout, download one successful Desktop packages
 run into an empty directory, then run `python tools/check_artifacts.py DIR
 --commit FULL_SHA`. This checks the manifests, embedded sources and profile
@@ -502,6 +694,22 @@ The DMG passed version, help and invalid-disc checks.
 On 2026-12-23, GitHub Latest and tag `v0.1.0` resolved to `46e9672`.
 Downloaded `SHA256SUMS` and all five assets anonymously and compared
 the sizes and SHA-256 values with the attested packages.
+
+**Development `40f9316`, 0.1.1-dev.** [Run 51282460384](https://github.com/PipeKnight/tourist-trophy/actions/runs/51282460384)
+passed Windows `158413220830`, Linux `158413221228`, macOS `158413221267`
+and verification `158415553665`. Local verification matched all six
+hashes and attestations, both ZIP profiles and 242 runtime inputs. The
+Windows runtime archive was byte-identical to 0.1.0; the new EXE read
+the USA disc. On macOS 15 the mounted DMG and unzipped bundle matched,
+passed strict ad-hoc signature checks and started, reporting their
+version and rejecting an invalid disc. The synthetic runtime test
+passed including EI, VU reuse and the same SPU2 fingerprint as 0.1.0.
+No retail gameplay on a Mac has been verified.
+
+Using `macos.rs` from both launcher revisions below in isolation on Linux,
+the ZIP's `TouristTrophy.app` resolved to `Contents/MacOS/TouristTrophy`
+for arm64. Both rejected x64, a shell script as native entry and a copy
+without execute permission. Both recognized the arm64 disc helper.
 
 ### RecompLauncher
 
@@ -613,6 +821,17 @@ Both boots read 435 pages and changed neither card. This rules out the
 original page error and directory layout as sufficient explanations.
 These independent rides used different throttle timing and are not a
 matched performance comparison.
+
+On `46e9672`, repeat both rebuilt cards with `--desktop --route play-replay
+--trace-card --frames 5100 --every 60 --capture-audio` and run
+`routes.verify_replay` on each capture set. All 435 (page, frame)
+pairs matched, ending with pages 3040–3053 at frames 2942–2943. The
+first 3,411 command descriptions matched; the failing run had 204
+additional 0x11 probes at the end. Identical read schedules do **not**
+mean identical payloads. Captures already differ at 1980 (entry details);
+the first differing stereo sample is 2,374,801, around frame 2977.
+Both produced 5,094 pictures without writing the card. Only the native
+recording passed the motion check. The reason for rejection is open.
 
 Optional high scales, additional field of view,
 lighting, temporal reconstruction and physical effects require separate

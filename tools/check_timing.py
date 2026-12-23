@@ -12,32 +12,40 @@ import sys
 import tempfile
 import time
 
+from probe import check_compiler
 from translate import fingerprint
 
 
-def check_geometry(log, out):
-    # Both single-threaded captures (compiled VU and interpreter) issued
-    # exactly this many primitives and the same per-register write counts.
+# GS primitive/register summary, SPU2 PCM, raster and predecode dispatches
+# from each single-threaded virtual controller capture at native scale.
+WORKLOADS = {
+    "pressure": ("7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8",
+                 "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f", 118037, 9615),
+    "wheel": ("b7a6dc6e63be8b62698143958b0b4389e53d5bb75095558b4a181d070a407da5",
+              "f79b5f63418579419b973d448e489072afc2217e6c77b0ea8a698f79b395f68d", 118026, 9603),
+}
+
+
+def check_geometry(log, out, recording="pressure"):
     gs = re.search(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M)
-    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != (
-            "7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8"):
+    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != WORKLOADS[recording][0]:
         raise RuntimeError(f"Different primitive or GS register counts in {out}")
     return int(gs[1])
 
 
-def check_compiler(log, cache, cold):
-    libraries = list(cache.glob("????????-*.dll"))
-    if list(cache.glob("work-*")) or not libraries:
-        raise RuntimeError(f"Incomplete vector cache: {cache}")
-    # A previous build sometimes exited partway through its final report
-    # even with a usable DLL. Require one full line per cold batch.
-    batches = re.findall(r"\[vu-live \+([\d.]+)s\] (\d+) new vector programs compiled in [^\n]+, switched in\n", log)
-    if len(batches) != (len(libraries) if cold else 0) or log.count("new vector programs compiled") != len(batches):
-        raise RuntimeError(f"Unexpected or incomplete vector compilation reports: {cache}")
-    loaded = re.search(r"loaded [1-9]\d* compiled vector programs from (\d+) files in ", log)
-    if (cold and loaded) or (not cold and (not loaded or int(loaded[1]) != len(libraries))):
-        raise RuntimeError(f"Unexpected vector cache load report: {cache}")
-    return sum(int(count) for _, count in batches), float(batches[-1][0]) if batches else None
+def interruptions(stats):
+    """Include actual audio output, even if a stopped callback never counted an underrun."""
+    failures = [k for k in ("underruns", "drops", "discarded_s", "over100", "present_over100") if stats[k]]
+    # Allow for two-decimal log precision and the final queued block. Compare
+    # consumed to guest time, played to stretched output, not to one another.
+    if (stats["consumed_s"] is None or stats["played_s"] is None or
+            abs(stats["guest_audio_s"] - stats["chip_s"]) > 0.006 or
+            not -0.006 <= stats["chip_s"] - stats["consumed_s"] <= 0.15 or
+            abs(stats["played_s"] - stats["mixed_s"]) > 0.006 or
+            stats["heard_s"] != stats["mixed_s"] or
+            abs(stats["device_s"] - stats["heard_s"]) > 0.1):
+        failures.append("device audio")
+    return failures
 
 
 def main():
@@ -48,6 +56,9 @@ def main():
     p.add_argument("state", type=Path, help="Laguna at 4050, 1×")
     p.add_argument("cache", type=Path, help="copy of a warmed race cache to use as baseline")
     p.add_argument("--rounds", type=int, default=3)
+    p.add_argument("--input", choices=WORKLOADS, default="pressure", help="replay triggers or steering and pedals")
+    p.add_argument("--require-continuity", action="store_true",
+                   help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
     p.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
     p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan"), default=["dx12", "vulkan"])
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
@@ -82,9 +93,12 @@ def main():
                               for phase in ("cold", "repeat"))
     for i in range(args.rounds):
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
-    # 432,000 frames of 48 kHz stereo from the original controller capture.
-    reference_audio = "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f"
+    # Replay latched values: the SDL script is sampled asynchronously in threaded play.
+    recording = Path(__file__).resolve().parents[1] / f"tests/laguna-{args.input}.inputs"
+    _, reference_audio, raster, decode = WORKLOADS[args.input]
     columns = None
+    built = {}
+    interrupted_runs = []
     for number, phase, (device, api, presenter, mode, sampling, quick) in trials:
         run = f"{number}-{device}-{api}-{presenter}-{mode}-{sampling}-{phase}"
         if quick:
@@ -110,9 +124,6 @@ def main():
             env["PS2_GPU_LOW_POWER"] = "1"
         if presenter == "sdl":
             env["PS2_SDL_RENDERER"] = "1"
-        # SDL samples asynchronously during threaded play. Replay the exact
-        # pressure values latched in a captured, single-threaded trigger run.
-        recording = Path(__file__).resolve().parents[1] / "tests/laguna-pressure.inputs"
         diagnostic = ["--hitch-ms", str(args.hitch_ms)] if args.hitch_ms else []
         start = time.monotonic()
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
@@ -133,9 +144,9 @@ def main():
             raise RuntimeError(f"Unexpected swap chain latency in {out}")
         if ("[gpu] prepared 2x programs" in log) == quick:
             raise RuntimeError(f"Unexpected shader preparation in {out}")
-        primitives = check_geometry(log, out)
+        primitives = check_geometry(log, out, args.input)
         counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
-        if not counts or (int(counts[1]), int(counts[2])) != (118037, 9615 if sampling == "predecode" else 0):
+        if not counts or (int(counts[1]), int(counts[2])) != (raster, decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
         if (("Intel" if device == "low" else "NVIDIA") not in adapter[1] or
                 "[video] requested 1280x720, SDL 1280x720, windowed" not in log or
@@ -144,7 +155,10 @@ def main():
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
-        compiled, last_batch = check_compiler(log, cache, phase == "cold")
+        compiled, last_batch = check_compiler(log, cache, phase == "cold",
+                                              built[cache] if phase == "repeat" else None)
+        if phase == "cold":
+            built[cache] = compiled
         if phase == "cold" and not stats["interpreted"]:
             raise RuntimeError(f"Expected a cold vector cache: {out}")
         timer_used = "[window] High resolution frame timer" in log
@@ -152,14 +166,19 @@ def main():
             raise RuntimeError(f"High resolution timer active during fallback test: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
+        minimum = 432 if presenter == "sdl" else 540
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
                 stats["pictures"] != 540 or stats["displays"] != 540 or stats["intervals"] != 539 or
-                not 432 <= stats.get("presents", 0) <= 540 or
+                not minimum <= stats.get("presents", 0) <= 540 or
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
+        faults = interruptions(stats)
+        if faults:
+            interrupted_runs.append(f"{run} ({out.name}): {', '.join(faults)}")
         report = stage / "results.csv"
-        record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not quick, route_s=round(elapsed, 3),
-                      sampling=sampling, primitives=primitives, raster=int(counts[1]), decode=int(counts[2]),
+        record = dict(run=run, path=out.name, input=args.input, adapter=adapter[1], prewarm=not quick,
+                      route_s=round(elapsed, 3), sampling=sampling, primitives=primitives,
+                      raster=int(counts[1]), decode=int(counts[2]),
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off,
                       timer_used=timer_used, hitch_ms=args.hitch_ms, compiled=compiled,
                       last_batch_s=last_batch, **stats)
@@ -172,6 +191,10 @@ def main():
             if not stream.tell():
                 writer.writeheader()
             writer.writerow(record)
+    if interrupted_runs:
+        print("Continuity failures:\n" + "\n".join(interrupted_runs))
+        if args.require_continuity:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
