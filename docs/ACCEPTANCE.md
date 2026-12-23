@@ -2,25 +2,55 @@
 
 Status on 2026-12-23. Scope: SCUS-97502 v1.00, NTSC, locally supplied USA
 DVD. The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
-The desktop candidate uses `ps2-native-recomp` at `157e1781` plus
+The [v0.1.0 release](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.0)
+uses `ps2-native-recomp` at `157e1781` plus
 [`patches/order.txt`](../patches/order.txt). A result on one backend or
 platform does not certify the other. These are development results.
 
 | Required area | Evidence so far | Next check for acceptance |
 | --- | --- | --- |
 | Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
-| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Windows and Linux interruption and repair passed below. Concurrent Windows installers downloaded four archives once. VU drain completed a 122.6 s batch. | Repeat on release packages. |
-| Graphics | Windows Vulkan viewport, pause menu, recovery, matched 1×/2× Motegi windscreen and distant scenery, and moving full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | No visible mirror surface on the tested FTR camera. Check other bikes on the packaged build. |
+| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Interruption and repair passed on Windows `46e9672` and Linux `ffcb61f`. Concurrent Windows installers downloaded four archives once. | No real-disc Mac test. |
+| Graphics | Windows Vulkan viewport, [saved 16:9 projection](STATUS.md), pause menu, recovery, matched 1×/2× Motegi windscreen, distant scenery, Suzuki mirrors and full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | The mirror surfaces show blurred bands. Use Circle for a clear rear view. |
 | Timing and sound | Three timed NTSC movies, Music Theater, acceleration, braking, pause and menu effects passed. UHD 770 DX12 reached ≥40 FPS at 1× in multiple trials. | Heavy cold VU stalls, UHD Vulkan, sustained performance and any spoken material on release packages. |
-| Classic | Windows and Linux: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. | Confirm physical hotplug and menus on release. |
-| Racing triggers | Both: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Windows package `05ae30d` retested. Verify release build. |
+| Classic | All three CI builds: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. Windows `46e9672`: virtual pad hotplug, pause navigation, resume and braking matched direct guest input. | No physical gamepad connected. |
+| Racing triggers | All three CI builds: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Reproduced on `46e9672` with virtual SDL input on Windows. |
 | Wheels | Both: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
 | Saves | Windows 87/87, Linux 85/85 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
-| Distribution | [Actions 51213480164](https://github.com/PipeKnight/tourist-trophy/actions/runs/51213480164) on `8f2efab`: five checksums and entry points passed. Local Windows and Linux qualification below. | Repeat on release commit with provenance. macOS real-disc preparation and gameplay untested. |
-| RecompLauncher | 2026-12-23: profile passed published schema. No submitted version; score and missing features unknown. | Test each integration in the client against the release. Record the matching Developer Hub version, date, missing features and score ≥5/6. |
+| Distribution | [Actions 51273941184](https://github.com/PipeKnight/tourist-trophy/actions/runs/51273941184) on `46e9672`: five package checksums, attestations and entry points passed. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
+| RecompLauncher | 2026-12-23: submitted v0.1.0 for Windows and Linux. Developer Hub → My Submissions: **Automatic checks**. | No listed version, score or missing-feature list yet. Check My Games and the SDK when listed; require ≥5/6 and verified integrations. |
 
 ## Windows 11 x64, i7-12700, 32 GB
+
+**Clean Actions installation, `46e9672`.** `tools/check_install.py
+--interrupt --concurrent --api vulkan --jobs 3` with the portable EXE,
+Easy Setup ZIP and an N-1 gold card copy in a new path containing spaces
+and brackets. Both processes started the four tools with one download per
+archive. Direct launch refused the interrupted build in 2.4 s. Resume took
+952.2 s, verification 5.6 s and direct launch 13.8 s. After corrupting an
+EE unit and removing one VU library and the runner, refusal took 1.4 s,
+repair 115.2 s and relaunch 14.1 s. Each run loaded 69 vector programs
+from nine libraries, read 391 pages without writes, produced 594 pictures
+and consumed 9.80 s of sound without underruns or drops. The card, key
+bindings and mod retained their hashes. Other QA jobs ran concurrently.
+The clean and upgraded slots had identical generated translation units.
+
+Local 0.1.0 upgrade from the previous development installer: baseline
+15.5 s, prepare 1,095.2 s, candidate 15.7 s, rollback 16.6 s, forward
+16.6 s. The two receipts, card, key bindings and mod retained their hashes.
+All four sessions passed the 600-refresh and audio checks. The installer
+finished its last warm-up batch at 114.5 s, with 4,494 new pictures in
+4,500 refreshes, 22,118,473,697 cycles.
+
+The Actions ZIP and portable EXE at `46e9672` reused the upgraded slot.
+Both loaded 69 vector programs from eight libraries. The ZIP profile with
+1440p, 16:9, 1×, quick startup, Fifo and racing triggers applied on Vulkan.
+The portable EXE used classic controls and SDL with VSync off on DX12.
+Both retained all five hashes, with 594 pictures and 9.81 s of guest audio
+played without drops or underruns. The first 1440p attempt alongside other
+graphics tests and compilation had one underrun at frame 68 (0.61 s of
+silence). The repeated pair passed after the other graphics work ended.
 
 Local Windows package after `8f2efab` (EXE `73b83609…`, Easy Setup
 `60bdd23d…`), `tools/check_install.py --interrupt --concurrent --api vulkan
@@ -73,6 +103,26 @@ All four trigger and eleven wheel events passed in pressure mode. Both
 produced 540 new pictures, 18 captures and 22,560,841,697 final cycles.
 The wheel trace showed a connection with motor output disabled.
 
+On `46e9672` the same two tests loaded 69 vector programs from a copy
+of the new slot. All 18 trigger captures and all 18 wheel captures matched
+their respective earlier routes byte for byte. The pressure traces, picture
+counts, cycles and input-only wheel behavior also matched. Restoring Tsukuba
+at 12000 with Start at 12960 and Cross at 13140 matched all 22 fixed-build
+captures through 13320, including pause and resume (65,470,524,873 cycles).
+
+**Classic controller, Windows Vulkan.** Restore Laguna 4050 with
+`--desktop --classic --frames 5040 --every 60 --capture-audio` and
+`PS2_PRESENT_MODE=immediate`. Unplugging at 4160 released Cross 20
+frames before the requested hold ended. The replacement pad navigated
+Continue → Exit → Continue without leaving the race, resumed and braked
+to 0 mph. All 12 input transitions passed. For the Fifo control replace
+`--classic` with `--route idle --window`, then add `--press` for each of
+`4101:cross:60 4201:start:12 4321:down:12 4441:up:12 4561:cross:12
+4681:square:300` (the game reads SDL state on the following frame).
+Both produced 24,772,681,697 cycles, 17 identical captures and 792,000
+identical stereo frames of guest PCM, SHA-256
+`0345ff898f322648a2004579d23d81b0b31e5a47ff07f0bfeb251a220675e9ac`.
+
 `tools/check_video.py` uses a frame-4050 Laguna state. F1 switched 1× to 2×
 and reset picture filters without changing scale or button bindings. Allocation
 and shader failures at startup and on a live switch all yielded the same three
@@ -81,6 +131,17 @@ manual Vulkan launch took priority, and auto kept DX12. SDL Direct3D reported
 VSync flags 1 and 0, WebGPU Fifo and Immediate. The four sets of three captures
 were identical. 3×, 4×, 6× and 8× reached the requested resolution; the last
 two reserved 576 and 1024 MiB. No real-time claim for high scales.
+
+`46e9672`, RTX 4070, 1280×720 window: repeated the 19 VSync, API recovery,
+F1, fault and gain cases with a copy of the eight-library cache. All passed,
+including three distinct guest pictures identical across both VSync choices
+and both presenters. `tools/check_race_audio.py` also passed on four new
+9-second captures: coast, throttle and upshift, braking to idle, pause,
+navigation effects and resume.
+On the clean install, all 12 additional 3×–8× comparisons passed (worst
+channel mean error 5.006). F1 1× → 2× produced 390 pictures, 391 display
+dispatches and 390 returns with the expected guest PCM. No underruns,
+drops or discards during the 3.87 s menu interval.
 
 `tools/check_video.py --only switch-audio menu faults`, warm Laguna,
 Vulkan Immediate, quick startup. Previously the first 1× → 2× build ran
@@ -120,6 +181,27 @@ queue before audible music. The measurement does not establish absolute
 screen-to-speaker latency.
 
 ### Short clock delays and movie playback
+
+`46e9672`, RTX 4070 Vulkan Immediate, 1280×720, native scale and 69
+precompiled programs from the clean setup. Full shader preparation passed
+at 60.00 FPS (1% low 56.51, worst 28.52 ms, 36 anchors, 1.340 ms drift
+range). The first quick-start attempt **failed** at 2674: a 14,921 ms
+present following a 0.5 ms submit, one underrun and 14.667 s of silence.
+The 36th anchor moved outside tolerance (21.482 ms range). Both boots
+produced all 2,754 pictures, dispatches and returns with identical guest
+PCM and zero interpreted VU calls. These counts alone do not prove sync.
+
+Three consecutive quick-start repeats met the one-frame drift limit
+with 36 anchors apiece and no audio underruns, drops or stalls over
+100 ms. The second enabled diagnostic hitch logging at 40 ms.
+
+| Vulkan | FPS | 1% low | Worst frame (ms) | Drift range (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate | 59.99 | 47.94 | 32.08 | 16.620 |
+| Immediate, diagnostic | 59.94 | 47.67 | 58.69 | 4.354 |
+| Fifo | 59.99 | 56.50 | 21.88 | 1.020 |
+
+The long pause did not recur here. Its root cause remains open.
 
 `12c3ebd` plus present trace, audio recovery and `audio-jitter.patch`
 (local Windows runner `d756a9b5…`). A late 1,815-sample interval followed
@@ -247,7 +329,11 @@ repeats had zero new builds, interpreted calls, underruns or drops.
 Cold means restoring directly into a race without setup. The cold Intel
 DX12 process took 596.8 s end-to-end despite a 39.0 s timed segment;
 its final compiler message cut off at +73.3 s. Cause of that exit
-delay unconfirmed. The compiler now finishes logging before notifying
+delay unconfirmed. All four historical cold logs end partway through
+the fourth compiler message. `check_timing.py` now requires one complete
+report per cold DLL and a matching library count on reload. It rejected
+those four logs and accepted all four repeat logs. The compiler now
+finishes logging before notifying
 the waiter. The synthetic window test on Windows and Linux checks both
 the complete build report and a second process loading the two programs
 without interpreting either. Six additional Windows cold/repeat pairs
@@ -336,6 +422,27 @@ and off. The shared 104 cadence and 136 stall scenarios still passed.
 
 ## Linux x64, Ubuntu 24.04 WSL2
 
+**Release AppImage `ffcb61f` → `46e9672`, Clang 18, CPU GS, three jobs.**
+Baseline 33.9 s, preparation 1,715.7 s, candidate 10.6 s, rollback 10.8 s,
+forward 10.7 s. Both receipts, card, backup, keys, wheel settings and mod
+kept their hashes. The four sessions produced 594 pictures each with no
+underruns or drops. Under parallel load the baseline stretched 9.76 s of
+sound to 28.10 s; candidate, rollback and forward played 9.60, 9.62 and
+9.60 s in 10.22, 9.91 and 9.93 s. Extracted `AppRun` reused the AppImage
+setup with 69 programs in ten libraries. Direct play with racing triggers
+read 391 pages without writes, produced 594 pictures, and played 9.60 s
+in 10.14 s without underruns or drops. Card and backup still matched.
+
+For the launcher path, extracted the actual AppImage with
+`--appimage-extract`. Its `AppRun` and support files matched the tarball.
+Both pinned launcher revisions have identical `to_apprun` code. Compiled
+it in isolation and resolved both profile commands to the unpacked
+`AppRun`. Ran prepare and start with the profile arguments, adding
+`--api software` and a 600-frame limit for play. Native scale, quick
+startup, SDL, VSync off and racing triggers reached the runner. All seven
+hashes were unchanged; 594 pictures, 9.60 s played in 9.94 s without
+underruns or drops.
+
 CI `ffcb61f` AppImage and extracted tarball, Clang 18, CPU GS, path with
 spaces and brackets. `tools/check_install.py --interrupt --api software
 --jobs 2` stopped Ninja after the first EE unit. Direct play refused the
@@ -380,6 +487,48 @@ run into an empty directory, then run `python tools/check_artifacts.py DIR
 and requires GitHub-hosted provenance for each package from the `main`
 workflow at that revision. The launcher score and retail gameplay require
 separate checks.
+
+`46e9672`, 0.1.0: verified the five signed build attestations against the
+same public workflow run, the embedded profile, EXE and 242 runtime inputs.
+Windows job `158385157292` built the EXE payload, Linux `158385157620`
+compared the AppImage and tarball support trees and built the former,
+macOS `158385157662` verified the mounted app and built its resources.
+All three ran a synthetic two-frame EE test (9,830,404 cycles), reused both
+VU programs without interpretation, passed 78 classic, 89 trigger, 22 wheel
+and 87 save checks, and matched SPU2 fingerprint `64EFDF5544AA83C0`.
+Both Windows and both Linux entry points recognized SCUS-97502 v1.00.
+The DMG passed version, help and invalid-disc checks.
+
+On 2026-12-23, GitHub Latest and tag `v0.1.0` resolved to `46e9672`.
+Downloaded `SHA256SUMS` and all five assets anonymously and compared
+the sizes and SHA-256 values with the attested packages.
+
+### RecompLauncher
+
+The submission form read v0.1.0 from GitHub, found the setup file in the
+Windows ZIP and assigned that profile to the Linux AppImage. The service
+accepted the submission for Tourist Trophy (2006, PS2). On December 23,
+Developer Hub showed **Received** at 10:00 AM and a service-side issue
+under **Automatic checks**. Tourist Trophy was absent from My Games and
+the SDK's Check My Release selector. The DMG is a separate GitHub download.
+
+The released-format Windows EXE and the ISO reader from RecompLauncher
+Beta 70 (`ba3954c2`) and `32fd7858`, using the actual ZIP's TT.VOL and
+SCUS-97502 fields, accepted one disc and rejected twelve other PS2 images.
+A local build added to an isolated Windows Beta 70 client exposed seven
+settings, rejected SLUS-20721, and reached preparation with SCUS-97502.
+The client remembered the native scale, quick startup, VSync and trigger
+choices. Preparation was interrupted during tool installation. This
+does not establish the catalog status or a Developer Hub score.
+
+In an isolated Ubuntu harness, the unmodified `saves.rs` from each of
+these two launcher revisions used the actual Easy Setup profile's three
+save paths, with the original path expansion and input exclusions. Both
+backed up the N-1 card, key bindings and wheel calibration, skipped an
+unchanged duplicate, retained a second copy of the changed card and keys,
+then restored all three originals byte for byte including a missing wheel
+file. Cache, log, mod and `.bak` controls were untouched. Library and
+account context were simulated; no cloud transfer or client reinstall.
 
 `1da8f58`, 0.1.0-dev, [public run 51272729496](https://github.com/PipeKnight/tourist-trophy/actions/runs/51272729496):
 all three native jobs, provenance steps and `verify-packages` passed.

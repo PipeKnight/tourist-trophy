@@ -1,11 +1,12 @@
 # Tourist Trophy — development status
 
-## 2026-12-23 · Desktop development build
+## 2026-12-23 · Desktop release v0.1.0
 
 The desktop target uses `ps2-native-recomp` at
 `157e1781de61c1b338986a8f6350024838c048f1` plus [the patch stack](../patches/order.txt).
-The reference below uses a different translator and renderer. Game code, screenshots,
-test profiles and checkpoints stay local. See [acceptance](ACCEPTANCE.md).
+The reference below uses a different translator and renderer. Game code,
+test profiles and checkpoints stay local. See [acceptance](ACCEPTANCE.md)
+for the exact builds, tests and pending launcher review.
 
 **Build and dispatch.** The desktop scanner adds 91 entries after the initial
 1,131,326-instruction pass. The second pass covers 1,132,682 instructions,
@@ -106,6 +107,15 @@ scene changes in the central band after Play. It rejected the error and
 accepted both Windows runs and the Linux playback above. See the [cross-load
 tests](ACCEPTANCE.md#replay-interoperability) before transferring a card.
 
+On Windows `46e9672`, a full repeat with `--capture-audio --every 120`
+matched all 157 race/save and 43 playback captures, as well as both cycle
+counts. The eight files in the two card directories were identical to the
+earlier run. The new card passed the filesystem and ECC checks (3,104
+written pages). Its backup matched the original, and reopening the 2:42.930
+replay left the new card unchanged. Guest PCM matched across the first
+17 seconds of the two boots. One-second samples of the ride, automatic
+replay and reloaded replay had distinct stereo channels (RMS 2,592–9,111).
+
 **Photo Mode.** In a separate staged run, Best Shot Photo produced twelve
 thumbnails. Saving the front view of the Honda to slot 1 showed Save successful
 and wrote 1,606 pages with 138 erases. Photo Lab initially opens **Film**;
@@ -185,6 +195,44 @@ the control tower entered at left, then the handlebars and forward road
 returned by 4500. At both 1× and 2×: 540 pictures, 22,560,841,697 cycles,
 18 paired captures, worst channel mean difference 4.877. No in-mirror
 view was visible from the FTR riding position.
+
+**Suzuki RG 250 Gamma '83.** Windows `46e9672`, Vulkan, `--route suzuki
+--card INITIAL --every 120`. This selects the white/blue street bike in
+Laguna Time Trial. Select at 5160 brings the windscreen, instruments and
+both mirrors into view. The mirror faces show blurred light and dark
+bands, not a discernible rear scene. Circle at 5700 shows the road behind;
+release restores the cockpit. Select at 6180 switches to the road view.
+From boot the route produced 6,474 pictures in 6,480 refreshes, with all
+34 captures after frame 2400 identical to the restored route. The card
+was unchanged (391 reads, no writes or erases).
+Restoring from frame 4920 at 2× matched the 1× cycle count of 31,850,548,073.
+All 13 comparisons with `tools/check_scale.py NORMAL DOUBLE --first 5040
+--last 6480 --step 120` passed (worst channel mean error 3.863).
+The left and right mirror interiors at 5280, 5400 and 5520 differed by
+at most 4.997 and 2.320 levels per channel on average after downsampling.
+The CPU renderer reproduced the bands. In five native-scale comparisons
+at 5040–5520, the worst channel mean error versus Vulkan was 0.091 for
+the whole picture and 0.223 within the sampled mirror regions at 5280–5520.
+This rules out a Vulkan-only discrepancy at those frames.
+
+**Widescreen from a saved card.** `--widescreen` sets the output aspect
+and PS2 system preference. The original 4:3 card still showed 4:3 under
+Options → Screen. Use `--route save-wide --card INITIAL --widescreen`
+to change the game setting and save from the main menu. On Windows Vulkan
+this took 7,080 frames and 34,799,686,369 cycles. The game confirmed the
+save; 803 reads, 694 writes, 53 erases and a byte-identical pre-save backup.
+
+For comparison set `PS2_WINDOW_SIZE=1280x720`, then boot `--desktop
+--route time-trial --frames 4800 --every 120 --check-viewport` with
+`--card INITIAL` and with `--card WIDE --widescreen`. Pass the two capture
+directories to `python tools/check_aspect.py NORMAL WIDE` (Pillow).
+The game produced 4,794 pictures with 391 card reads and no writes on
+each boot. At frames 3960, 4320 and 4680 the rider, road and barriers line
+up in the centre at equal display heights, with more visible on the sides.
+Maximum channel mean error in the central area was 1.623 levels. The
+stretch-only hypothesis differed by at least 10.187 levels. As a negative
+control, `--widescreen` with the original 4:3 card produced a 16:9 viewport
+but all 40 raw images matched the 4:3 run. The comparison rejected it.
 
 ## 2026-12-22 · US NTSC headless reference
 

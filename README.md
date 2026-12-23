@@ -65,6 +65,10 @@ directory is for tools, generated code and warmed programs.
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
+- **16:9**: pair `--widescreen` with **Options → Screen → Aspect Ratio → 16:9**
+  inside Tourist Trophy. Confirm with **OK**, exit Options and choose **Save
+  Game** from the main menu. An existing card can keep its own 4:3 setting
+  even in a widescreen window. For 4:3, change both settings back.
 - **Quick start**: `--quick-start` skips advance preparation of unused 1×–4×
   shaders. The first manual change to another scale may pause while the
   driver compiles it. Initial game setup is still required.

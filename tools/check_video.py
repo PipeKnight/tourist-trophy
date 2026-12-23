@@ -114,6 +114,13 @@ def main():
             check(f"sdl-{value}", 1, 1, "[window] SDL driver", f"vsync flag {flag}",
                   PS2_SDL_RENDERER="1", vsync=value)
             check(f"standard-{value}", 1, 1, f"presenting with {mode} ", vsync=value)
+        # Compare guest captures, independently of how often the presenter
+        # returns. A correct swap mode alone does not establish game progress.
+        pictures = {tuple((slot / f"{presenter}-{value}" / f"frame_{frame:05d}.ppm").read_bytes()
+                          for frame in (4080, 4140, 4200))
+                    for presenter in ("standard", "sdl") for value in ("on", "off")}
+        if len(pictures) != 1 or len(set(pictures.pop())) != 3:
+            raise RuntimeError(f"VSync or presenter changed the ride, or the picture froze: {slot}")
     if "api" in groups:
         missing = str(slot / "missing-icd.json")
         check("fallback", 4, 4, "Direct3D 12 (Vulkan could not be used", api="auto",

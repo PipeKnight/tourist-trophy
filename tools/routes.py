@@ -57,11 +57,18 @@ PHOTO_LAB = ("1200:start:12", "1560:down:12", "1680:cross:12", "2700:cross:12", 
              "6300:cross:12")
 OPTIONS = ("1200:start:12", "1560:down:12", "1680:down:12", "1800:down:12",
            "1920:down:12", "2040:cross:12")
+SAVE_WIDE = (*OPTIONS, "2640:right:12", "2760:right:12", "2880:cross:12", "3120:cross:12",
+             "3240:down:12", "3360:cross:12", *(f"{frame}:down:12" for frame in range(3600, 3961, 120)),
+             "4140:cross:12", "4500:triangle:12", "4860:cross:12", "5400:down:12",
+             "5580:cross:12", "5820:right:12", "6060:cross:12", "6660:cross:12")
 MUSIC = (*OPTIONS[:4], "1920:cross:12", "2760:right:12", "2880:down:12",
          "3000:cross:12", "3120:right:12", "3240:cross:12", "4020:down:12", "4140:cross:12")
 TIME_TRIAL = ("1200:start:12", "1560:cross:12", "1680:right:12", "1740:right:12",
               *(f"{frame}:cross:12" for frame in range(1860, 3541, 240)),
               "3960:cross:12", "4140:cross:540")
+SUZUKI = (*TIME_TRIAL[:7], *(f"{frame}:right:12" for frame in range(2580, 3301, 240)),
+          *(f"{frame}:cross:12" for frame in range(3540, 4261, 240)),
+          "4920:cross:12", "5040:cross:1380", "5160:select:12", "5700:circle:240", "6180:select:12")
 MOTEGI_CAMERAS = (*TIME_TRIAL[:5], *(f"{frame}:right:10" for frame in range(2040, 2521, 60)),
                   *(f"{frame}:cross:12" for frame in range(2640, 4081, 240)),
                   "4500:cross:12", "4680:cross:2900",
@@ -115,23 +122,29 @@ def wheel_profile(out):
         "4543 axis 0 lefty 28000 20\n4572 unplug 0\n")
 
 
-def verify_input(out, wheel):
+def verify_input(out, wheel, classic=False):
     text = (out / "boot.log").read_text(errors="replace")
     pattern = (r"\[pad\] frame (\d+) port 1 buttons (\w+) .*?, left stick (\d+) 128,"
                r" right stick 128 128, lt (\d+) rt (\d+)")
     events = [" ".join(row) for row in re.findall(pattern, text) if int(row[0]) >= 4100]
-    wanted = ["4100 4000 128 0 128" if wheel else "4100 4000 128 0 127"]
-    if wheel:
-        wanted.extend(["4120 4000 0 0 128", "4125 4000 128 0 128",
-                       "4130 4000 255 0 128", "4135 4000 128 0 128"])
-    wanted.append("4160 4000 128 0 255")
-    if wheel:
-        wanted.append("4235 0000 128 0 0")
-    wanted.append("4250 8000 128 255 0")
-    if wheel:
-        wanted.extend(["4525 0000 128 0 0", "4543 8000 128 218 0", "4563 0000 128 0 0"])
+    if classic:
+        # SDL unplug while holding Cross must release it before the new
+        # controller navigates Pause, resumes the ride and brakes.
+        bindings = re.findall(r"\[pad\] ps2run virtual controller 0 (.*?) port 1$", text, re.M)
+        if bindings != ["(virtual) in", "unplugged from", "(virtual) in"]:
+            raise RuntimeError(f"Unexpected classic pad hotplug sequence: {bindings}")
+        wanted = [f"{frame} {buttons} 128 0 0" for frame, buttons in (
+            (4100, "4000"), (4160, "0000"), (4200, "0008"), (4212, "0000"),
+            (4320, "0040"), (4332, "0000"), (4440, "0010"), (4452, "0000"),
+            (4560, "4000"), (4572, "0000"), (4680, "8000"), (4980, "0000"))]
+    elif wheel:
+        wanted = ["4100 4000 128 0 128", "4120 4000 0 0 128", "4125 4000 128 0 128",
+                  "4130 4000 255 0 128", "4135 4000 128 0 128", "4160 4000 128 0 255",
+                  "4235 0000 128 0 0", "4250 8000 128 255 0", "4525 0000 128 0 0",
+                  "4543 8000 128 218 0", "4563 0000 128 0 0"]
     else:
-        wanted.append("4550 0000 128 0 0")
+        wanted = ["4100 4000 128 0 127", "4160 4000 128 0 255",
+                  "4250 8000 128 255 0", "4550 0000 128 0 0"]
     if events != wanted or "pad is in analog with pressure (id 79)" not in text:
         raise RuntimeError(f"Unexpected guest pad transitions: {events}")
     print(f"Pressure mode, {len(events)} virtual input transitions verified")
@@ -351,7 +364,8 @@ def main():
                "school": SCHOOL, "rankings": RANKINGS, "braking": BRAKING, "tsukuba": TSUKUBA,
                "motegi": MOTEGI, "save-replay": SAVE_REPLAY, "play-replay": PLAY_REPLAY,
                "save-photo": SAVE_PHOTO, "photo-lab": PHOTO_LAB,
-               "options": OPTIONS, "music": MUSIC, "time-trial": TIME_TRIAL, "motegi-cameras": MOTEGI_CAMERAS}
+               "options": OPTIONS, "save-wide": SAVE_WIDE, "music": MUSIC, "time-trial": TIME_TRIAL,
+               "motegi-cameras": MOTEGI_CAMERAS, "suzuki": SUZUKI}
     parser.add_argument("--route", choices=scripts, default="laguna")
     parser.add_argument("--card", type=Path, help="copy an existing card for the reload route")
     parser.add_argument("--resume", type=Path)
@@ -367,11 +381,13 @@ def main():
     parser.add_argument("--check-viewport", action="store_true")
     parser.add_argument("--timed", action="store_true", help="paced window, no screen capture")
     parser.add_argument("--capture-audio", action="store_true", help="also save guest PCM with screenshots")
+    parser.add_argument("--trace-card", action="store_true", help="log card commands and page numbers for comparisons")
     scale = parser.add_mutually_exclusive_group()
     scale.add_argument("--auto-scale", action="store_true", help="start at 2x and enable live fallback to 1x")
     scale.add_argument("--low-spec", choices=LOW_SPEC)
     parser.add_argument("--hitch-ms", type=int, help="trace slow frames (diagnostic; changes submission timing)")
     profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--classic", action="store_true", help="unplug the virtual pad, reconnect, pause and brake")
     profile.add_argument("--triggers", action="store_true", help="drive via virtual SDL triggers")
     profile.add_argument("--wheel", action="store_true", help="drive via virtual SDL wheel and pedals")
     profile.add_argument("--replay", type=Path, help="replay recorded guest pad samples from a matching state")
@@ -380,28 +396,31 @@ def main():
     args = parser.parse_args()
     if args.route != "idle" and bool(args.card) != (args.route not in ("create", "laguna")):
         parser.error("Provide --card for all routes except create and laguna; optional for idle")
-    virtual = args.triggers or args.wheel
+    virtual = args.triggers or args.wheel or args.classic
     args.window |= args.timed or virtual or args.fullscreen or args.check_viewport
     if (args.window or args.cache) and not args.desktop:
         parser.error("Use --desktop for SDL and VU cache tests")
     if virtual and args.route != "laguna":
         parser.error("The virtual input script requires the laguna route")
-    if args.replay and (not args.desktop or not args.resume or args.press or args.route != "laguna"):
+    if args.replay and (not args.desktop or not args.resume or args.press or virtual or args.route != "laguna"):
         parser.error("Replay requires the desktop Laguna checkpoint without additional presses")
     if args.timed and (args.reference or args.save):
         parser.error("Timing runs cannot capture frames or states")
+    if args.trace_card and (not args.desktop or args.timed or not args.card):
+        parser.error("Use --trace-card with --desktop and --card on an untimed route")
     if (args.auto_scale or args.low_spec) and not args.timed:
         parser.error("Use --timed for a paced Auto Scale or Low Spec trial")
     if args.hitch_ms is not None and (not args.timed or args.hitch_ms <= 0):
         parser.error("Hitch logging needs --timed and a positive threshold")
     read_only = args.route in ("reload", "school", "rankings", "play-replay", "music")
-    if args.resume and (read_only or args.route == "photo-lab"):
+    if args.resume and (read_only or args.route in ("photo-lab", "save-wide")):
         parser.error("A memory card reload must start from boot")
     frames = args.frames or {"create": 5220, "laguna": 5460, "idle": 600, "reload": 1200,
                              "school": 3120, "rankings": 4620, "braking": 9120, "tsukuba": 16200,
                              "motegi": 16200, "save-replay": 18840, "play-replay": 5220,
-                             "save-photo": 25620, "photo-lab": 6720,
-                             "options": 2940, "music": 4560, "time-trial": 4740, "motegi-cameras": 7620}[args.route]
+                             "save-photo": 25620, "photo-lab": 6720, "save-wide": 7080,
+                             "options": 2940, "music": 4560, "time-trial": 4740, "motegi-cameras": 7620,
+                             "suzuki": 6480}[args.route]
     if not 0 < args.every <= frames or args.timeout < 1:
         parser.error("Invalid frame limits or timeout")
     runner = args.runner.resolve(strict=True)
@@ -435,6 +454,8 @@ def main():
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_NO_LOG_COPY="1", PS2_WINDOW_TITLE="Tourist Trophy • QA")
     if args.desktop:
+        if args.trace_card:
+            env["PS2_TRACE_MC"] = "1"
         if env.get("PS2_PRESENT_MODE") in ("fifo", "immediate"):
             set_vsync(env, "on" if env["PS2_PRESENT_MODE"] == "fifo" else "off")
         if not args.timed:
@@ -448,6 +469,12 @@ def main():
         command.append("--fullscreen" if args.fullscreen else "--window")
     if args.widescreen:
         command.append("--widescreen")
+    if args.classic:
+        (out / "pad.txt").write_text(
+            "4098 plug 0\n4100 button 0 a 80\n4160 unplug 0\n4190 plug 0\n"
+            "4200 button 0 start 12\n4320 button 0 dpdown 12\n4440 button 0 dpup 12\n"
+            "4560 button 0 a 12\n4680 button 0 x 300\n", encoding="ascii")
+        env.update(PS2_PAD_PROFILE="classic", PS2_PAD_SCRIPT=str(out / "pad.txt"), PS2_PAD_LOG="1")
     if args.wheel:
         wheel_profile(out)
         env.update(PS2_PAD_PROFILE="wheel", PS2_PAD_SCRIPT=str(out / "pad.txt"), PS2_PAD_LOG="1")
@@ -482,7 +509,7 @@ def main():
     if args.route == "play-replay" and not args.timed and frames >= 5220:
         verify_replay(out)
     if virtual:
-        verify_input(out, args.wheel)
+        verify_input(out, args.wheel, args.classic)
     if args.timed:
         (out / "timing.json").write_text(json.dumps(timing(out), indent=2) + "\n")
     if args.route == "music" and frames >= 4560:
@@ -493,7 +520,7 @@ def main():
         raise RuntimeError("Missing checkpoint")
     if args.route == "create" and (out / "qa.ps2").stat().st_size != 528 * 16384:
         raise RuntimeError("Card was not persisted")
-    saves = {"save-replay": 18840, "braking": 9120, "save-photo": 25620, "photo-lab": 6720}
+    saves = {"save-replay": 18840, "braking": 9120, "save-photo": 25620, "photo-lab": 6720, "save-wide": 7080}
     if args.route in saves and frames >= saves[args.route]:
         verify_save(out, args.card)
     if read_only:

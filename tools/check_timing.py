@@ -25,6 +25,21 @@ def check_geometry(log, out):
     return int(gs[1])
 
 
+def check_compiler(log, cache, cold):
+    libraries = list(cache.glob("????????-*.dll"))
+    if list(cache.glob("work-*")) or not libraries:
+        raise RuntimeError(f"Incomplete vector cache: {cache}")
+    # A previous build sometimes exited partway through its final report
+    # even with a usable DLL. Require one full line per cold batch.
+    batches = re.findall(r"\[vu-live \+([\d.]+)s\] (\d+) new vector programs compiled in [^\n]+, switched in\n", log)
+    if len(batches) != (len(libraries) if cold else 0) or log.count("new vector programs compiled") != len(batches):
+        raise RuntimeError(f"Unexpected or incomplete vector compilation reports: {cache}")
+    loaded = re.search(r"loaded [1-9]\d* compiled vector programs from (\d+) files in ", log)
+    if (cold and loaded) or (not cold and (not loaded or int(loaded[1]) != len(libraries))):
+        raise RuntimeError(f"Unexpected vector cache load report: {cache}")
+    return sum(int(count) for _, count in batches), float(batches[-1][0]) if batches else None
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("runner", type=Path)
@@ -37,6 +52,7 @@ def main():
     p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan"), default=["dx12", "vulkan"])
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
+    p.add_argument("--hitch-ms", type=int, help="diagnostic only: trace slow frames and disable async submission")
     startup = p.add_mutually_exclusive_group()
     startup.add_argument("--single-scale", action="store_true", help="skip initial compilation of 2×–4× pipelines")
     startup.add_argument("--compare-startup", action="store_true", help="pair standard and quick startup")
@@ -48,6 +64,8 @@ def main():
     compiler = shutil.which("clang++")
     if not compiler or args.rounds < 1:
         p.error("Select a positive round count and add LLVM-MinGW to PATH")
+    if args.hitch_ms is not None and args.hitch_ms <= 0:
+        p.error("Select a positive hitch threshold")
     stage = Path(tempfile.mkdtemp(prefix="timing-", dir=args.game.resolve()))
     print(stage, flush=True)
     shutil.copyfile(args.game / "SCUS_975.02", stage / "SCUS_975.02")
@@ -95,10 +113,11 @@ def main():
         # SDL samples asynchronously during threaded play. Replay the exact
         # pressure values latched in a captured, single-threaded trigger run.
         recording = Path(__file__).resolve().parents[1] / "tests/laguna-pressure.inputs"
+        diagnostic = ["--hitch-ms", str(args.hitch_ms)] if args.hitch_ms else []
         start = time.monotonic()
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                                  args.runner, args.disc, stage, "--desktop", "--replay", recording, "--timed",
-                                 "--frames", "4590", "--cache", cache, "--resume", args.state],
+                                 "--frames", "4590", "--cache", cache, "--resume", args.state, *diagnostic],
                                 env=env, stdout=subprocess.PIPE, text=True)
         elapsed = time.monotonic() - start
         if result.returncode:
@@ -125,12 +144,12 @@ def main():
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
-        if list(cache.glob("work-*")) or not list(cache.glob("????????-*.dll")):
-            raise RuntimeError(f"Incomplete vector cache: {cache}")
+        compiled, last_batch = check_compiler(log, cache, phase == "cold")
         if phase == "cold" and not stats["interpreted"]:
             raise RuntimeError(f"Expected a cold vector cache: {out}")
-        if phase != "cold" and "new vector programs compiled" in log:
-            raise RuntimeError(f"Unexpected compilation with a warm cache: {out}")
+        timer_used = "[window] High resolution frame timer" in log
+        if args.timer_off and timer_used:
+            raise RuntimeError(f"High resolution timer active during fallback test: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
@@ -141,7 +160,9 @@ def main():
         report = stage / "results.csv"
         record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not quick, route_s=round(elapsed, 3),
                       sampling=sampling, primitives=primitives, raster=int(counts[1]), decode=int(counts[2]),
-                      latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off, **stats)
+                      latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off,
+                      timer_used=timer_used, hitch_ms=args.hitch_ms, compiled=compiled,
+                      last_batch_s=last_batch, **stats)
         if columns is None:
             columns = list(record)
         elif record.keys() != set(columns):
