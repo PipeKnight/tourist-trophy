@@ -12,6 +12,43 @@ import time
 import zipfile
 
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
+from probe import check_compiler
+from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
+
+
+def verify_preparation(slot):
+    """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
+    program = program_in(slot / "game")
+    if program == EUROPE:
+        first = (5100, 30081093167, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
+        motegi, reload_cycles, count, total = (6900, 40697980254, 6895), 5898243, 68, 76
+    else:
+        first = (4500, 22118473697, 4494, LAGUNA)
+        motegi, reload_cycles, count, total = (6900, 33914983086, 6894), 4915201, 69, 75
+
+    def boot(name, frames, cycles, pictures, route):
+        text = (slot / name).read_text(errors="replace")
+        if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
+                "--memcard" in text or "--load-state" in text or
+                re.findall(r"--press (\S+)", text) != list(route) or
+                f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached" not in text or
+                (pictures and f"[pace] {pictures} new pictures in {frames} refreshes" not in text)):
+            raise RuntimeError(f"Unexpected {program} setup route: {slot / name}")
+        return text
+
+    start = boot("warm.log", *first)
+    second = boot("motegi.log", *motegi, cardless_motegi(program))
+    reload = boot("reload.log", 1, reload_cycles, 0, ())
+    batches = r"\[vu-live \+[\d.]+s\] (\d+) new vector programs compiled in [^\n]+, switched in\n"
+    initial = list(map(int, re.findall(batches, start)))
+    added = list(map(int, re.findall(batches, second)))
+    if ("compiled vector programs from" in start or sum(initial) != count or sum(added) != total - count or
+            f"loaded {count} compiled vector programs from {len(initial)} files in " not in second or
+            len(initial) + len(added) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
+            list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
+        raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
+    check_compiler(reload, slot / "vu", False, total)
+    print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
 
 
 def verify_session(log, program=USA):
@@ -164,6 +201,7 @@ def main():
     program = EUROPE if args.pal else USA
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
+    verify_preparation(slot)
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
@@ -185,6 +223,7 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
+    verify_preparation(slot)
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     logs = sorted((data / "logs").glob("*.log"))
     if len(logs) != 2:

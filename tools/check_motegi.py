@@ -1,4 +1,4 @@
-"""Check a timed USA --route save-replay run against the two-lap Motegi finish."""
+"""Check a USA or European --route save-replay run against the two-lap Motegi finish."""
 import argparse
 import csv
 import hashlib
@@ -9,8 +9,8 @@ import wave
 
 from check_timing import interruptions
 from probe import verify
-from routes import PLAY_REPLAY, SAVE_REPLAY, timing, verify_replay
-from translate import EUROPE, USA, program_in, video_mode
+from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, timing, verify_replay
+from translate import EUROPE, program_in, video_mode
 
 
 def check_card(folder, log):
@@ -38,6 +38,14 @@ def check_card(folder, log):
         raise RuntimeError("Saved card differs from the verified Motegi replay")
 
 
+def check_scene(folder, first, last, expected):
+    scene = hashlib.sha256()
+    for frame in range(first, last + 1, 120):
+        scene.update(hashlib.sha256((folder / f"frame_{frame:05d}.ppm").read_bytes()).digest())
+    if scene.hexdigest() != expected:
+        raise RuntimeError(f"Pictures {first}–{last} differ from the native reference")
+
+
 def check_playback(folder, playback):
     """Require a fresh boot with this ride's actual card and the same race on screen."""
     program = program_in(folder)
@@ -60,11 +68,7 @@ def check_playback(folder, playback):
     verify_replay(playback)
     # A different adapter can change the icon in Replay Theater. Compare the
     # actual ride after Play, using the native-scale Vulkan reference.
-    scene = hashlib.sha256()
-    for frame in range(3480, 5220, 120):
-        scene.update(hashlib.sha256((playback / f"frame_{frame:05d}.ppm").read_bytes()).digest())
-    if scene.hexdigest() != image_hash:
-        raise RuntimeError("Playback differs from the native Vulkan reference")
+    check_scene(playback, 3480, 5160, image_hash)
     with wave.open(str(playback / "chip.wav")) as audio:
         if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth(), audio.getnframes()) !=
                 (48000, 2, 2, samples) or hashlib.sha256(audio.readframes(samples)).hexdigest() != pcm_hash):
@@ -72,23 +76,47 @@ def check_playback(folder, playback):
     print(f"Read-only Motegi reload matched the {result} ride and guest PCM")
 
 
-def check(folder, warm=False, playback=None):
+def check(folder, warm=False, playback=None, captures=False):
     log = (folder / "boot.log").read_text(errors="replace")
-    verify(folder, 18840, captures=False)
-    if ("--load-state" in log or re.findall(r"--press (\S+)", log) != list(SAVE_REPLAY) or
-            "[ee] stopped after 18840 frames, 92602467789 cycles:" not in log or
-            "[mc] card use so far: 731 page reads, 1526 page writes, 133 block erases" not in log):
+    program = program_in(folder)
+    if program == EUROPE:
+        route, frames, cycles, reads = PAL_SAVE_REPLAY, 16650, 98205783550, 733
+        hz, first, last, pictures = 50, 4440, 12480, 16645
+        image_hash = "21d0cbcdfa8590641177a92ccd2979e68c03ff1e29eb0007250f244088d4ed2f"
+        gs_hash = "22671a13baa27fce35a907dc3b227a179152f8d475bdb8d7834dbbadd70e3709"
+        pcm_hash = "e1dc919f88eab0ab302fe6fc7e72f4b6977eec75f35cc41b73bcf0ea9496a2ef"
+    else:
+        route, frames, cycles, reads = SAVE_REPLAY, 18840, 92602467789, 731
+        hz, first, last, pictures = 60, 4440, 14160, 18834
+        image_hash = "381345250785cf0f7dd9296dca68ec88cc0e2478993339e67f1bd3c6e299ec41"
+        gs_hash = "53c2143b5989b5b2147ab5fb80be32d2fd05168afdce0c0e1028d5d173310508"
+        pcm_hash = "0af6c9a01907752a8fe4444f462643b2b23bcf810c81f13a09a703695045cdc3"
+    verify(folder, frames, captures=captures)
+    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
+            "--load-state" in log or re.findall(r"--press (\S+)", log) != list(route) or
+            f"[ee] stopped after {frames} frames, {cycles} cycles:" not in log or
+            f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log or
+            f"[mc] card use so far: {reads} page reads, 1526 page writes, 133 block erases" not in log):
         raise RuntimeError("Expected the complete power-on, race and save sequence")
     check_card(folder, log)
     if playback:
         check_playback(folder, playback)
     gs = re.search(r"^\[gs\] \d+ primitives drawn, register writes: .+$", log, re.M)
-    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != (
-            "53c2143b5989b5b2147ab5fb80be32d2fd05168afdce0c0e1028d5d173310508"):
-        raise RuntimeError("GS work differs from the 2:42.930 finish")
+    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != gs_hash:
+        raise RuntimeError("GS work differs from the reference finish")
+    if captures:
+        # Include FINISH and Results, but not the date-dependent card UI.
+        check_scene(folder, first, last + 480, image_hash)
+        with wave.open(str(folder / "chip.wav")) as audio:
+            if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2) or
+                    hashlib.sha256(audio.readframes(audio.getnframes())).hexdigest() != pcm_hash):
+                raise RuntimeError("Different guest PCM in the captured race")
+        print("Matched the complete race, guest PCM, saved card and backup; no timing verdict")
+        return
     stats = timing(folder)
-    if (stats["chip_sha256"] != "0af6c9a01907752a8fe4444f462643b2b23bcf810c81f13a09a703695045cdc3" or
-            (stats["intervals"], stats["pictures"], stats["displays"]) != (18839, 18834, 18834) or
+    if (stats["chip_sha256"] != pcm_hash or
+            (stats["intervals"], stats["pictures"], stats["displays"]) != (frames - 1, pictures, pictures) or
             stats["presenter"] not in ("SDL", "WebGPU") or
             not 0.8 * stats["pictures"] <= stats.get("presents", 0) <= stats["pictures"] or
             (stats["presenter"] == "WebGPU" and stats["presents"] != stats["pictures"])):
@@ -96,10 +124,20 @@ def check(folder, warm=False, playback=None):
     # First and last 120-frame captures with the race timer running.
     with (folder / "frames.txt").open() as stream:
         rows = list(csv.DictReader(stream, delimiter=" ", skipinitialspace=True))
-    ride = [r for r in rows if 4440 < int(r["frame"]) <= 14160]
+    ride = [r for r in rows if first < int(r["frame"]) <= last]
+    if stats["presenter"] == "WebGPU":
+        # This route has only leading blank refreshes. SDL, in contrast,
+        # can merge pictures so its return index isn't a frame number.
+        blank = frames - pictures
+        with (folder / "presents.txt").open() as stream:
+            times = [float(line.split()[1]) for line in stream]
+        gaps = [(times[i] - times[i-1], i + blank + 1) for i in range(1, len(times))]
+        worst, frame = max((ms, frame) for ms, frame in gaps if first < frame <= last)
+        print(f"Race WebGPU returns: worst gap {worst:.3f} ms at refresh {frame}, "
+              f"{sum(ms > 100 for ms, f in gaps if first < f <= last)} gaps >100 ms")
     wall = sorted(float(r["wall_ms"]) for r in ride)
     tail = wall[-math.ceil(len(wall) / 100):]
-    print(f"Race 4440–14160: {len(wall)/60:.2f} guest seconds in {sum(wall)/1000:.2f} s, "
+    print(f"Race {first}–{last}: {len(wall)/hz:.2f} guest seconds in {sum(wall)/1000:.2f} s, "
           f"{1000*len(wall)/sum(wall):.2f} FPS, 1% low {1000*len(tail)/sum(tail):.2f}, "
           f"worst {wall[-1]:.2f} ms, {sum(x > 100 for x in wall)} stalls >100 ms, "
           f"{sum(int(r['interpreted']) for r in ride)} interpreted VU calls")
@@ -114,7 +152,10 @@ def check(folder, warm=False, playback=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--warm", action="store_true", help="require no interpretation or compilation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--warm", action="store_true", help="require no interpretation or compilation")
+    mode.add_argument("--captures", action="store_true",
+                      help="untimed 1x --every 120 --capture-audio (US Vulkan, PAL DX12); no timing verdict")
     parser.add_argument("--playback", type=Path, help="1x Vulkan play-replay output with --every 120 --capture-audio")
     args = parser.parse_args()
-    check(args.folder, args.warm, args.playback)
+    check(args.folder, args.warm, args.playback, args.captures)

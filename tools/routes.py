@@ -436,6 +436,8 @@ def main():
     parser.add_argument("--widescreen", action="store_true")
     parser.add_argument("--check-viewport", action="store_true")
     parser.add_argument("--timed", action="store_true", help="paced window, no screen capture")
+    parser.add_argument("--trace-voices", action="store_true",
+                        help="trace SPU2 voice activity and streamed input during an untimed desktop capture")
     parser.add_argument("--capture-audio", action="store_true", help="also save guest PCM with screenshots")
     parser.add_argument("--trace-card", action="store_true", help="log card commands and page numbers for comparisons")
     scale = parser.add_mutually_exclusive_group()
@@ -475,6 +477,8 @@ def main():
         parser.error("Timing runs cannot capture frames or states")
     if args.trace_card and (not args.desktop or args.timed or not args.card):
         parser.error("Use --trace-card with --desktop and --card on an untimed route")
+    if args.trace_voices and (not args.desktop or args.timed):
+        parser.error("Use --trace-voices with --desktop on an untimed route")
     if (args.auto_scale or args.low_spec) and not args.timed:
         parser.error("Use --timed for a paced Auto Scale or Low Spec trial")
     if args.hitch_ms is not None and (not args.timed or args.hitch_ms <= 0):
@@ -522,6 +526,9 @@ def main():
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_NO_LOG_COPY="1", PS2_WINDOW_TITLE="Tourist Trophy • QA")
     if args.desktop:
+        if args.trace_voices:
+            env.update(PS2_VOICE_TRACE="1", PS2_TRACE_ADMA="1", PS2_DUMP_ADMA="adma.bin")
+            args.capture_audio = True
         if args.trace_card:
             env["PS2_TRACE_MC"] = "1"
         if env.get("PS2_PRESENT_MODE") in ("fifo", "immediate"):

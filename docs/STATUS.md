@@ -26,7 +26,11 @@ These routes are for disposable test profiles:
 * `--desktop --route save-replay --card PATH --capture-audio` starts from
   the initial PAL profile and saves a two-lap Motegi race. Use the resulting
   `qa.ps2` with `--route play-replay --card PATH --every 120 --capture-audio`.
-  The PAL test ride is 2:44.888, 22 KB.
+  The PAL test ride is 2:44.888, 22 KB. For the reference profile use
+  1× DX12 to capture the race, 1× Vulkan for playback, then run
+  `tools/check_motegi.py RACE --captures --playback PLAYBACK`. For a
+  separate paced window run replace `--capture-audio` with `--timed` on
+  the race and `--captures` with `--warm` on the check.
 * `--desktop --route music --card PATH` selects the second library entry
   and checks Play and Stop with the regional audio clock.
 
