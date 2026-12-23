@@ -61,6 +61,35 @@ def check_window_cache(runner, stage, program, env):
     print("Threaded SDL: VU caller and JR target reused without interpretation")
 
 
+def check_quick_load(runner, stage, program, env):
+    """Prove that a rewind repeats four refreshes and a failed load repeats none."""
+    for mode, cycles in (("--ntsc", 49152020), ("--pal", 58982420)):
+        quick = stage / mode[2:]
+        quick.mkdir()
+        for damaged in (False, True):
+            window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1",
+                          PS2_TEST_KEYS="7:load" if damaged else "3:save,7:load")
+            result = subprocess.run([runner, program.name, "--window", mode, "--frames", "10",
+                                     "--no-record", "--game-dir", quick, "--quick-dir", quick],
+                                    cwd=stage, env=window, timeout=60, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT)
+            log = result.stdout.decode(errors="replace")
+            marker = ("[state] quick load failed: state section mismatch at iop" if damaged
+                      else "[state] quick load ")
+            if (result.returncode or marker not in log or "[peek] 00101000: 00005AA5" not in log or
+                    f"[ee] stopped after 10 frames, {cycles} cycles:" not in log or
+                    f"in {10 if damaged else 14} refreshes" not in log):
+                raise RuntimeError(f"Quick load regression ({mode}, damaged={damaged}): {log[-4000:]}")
+            if not damaged:
+                state, = (quick / "states").glob("quick_*.state")
+                with state.open("r+b") as stream:
+                    if stream.read(12) != b"PS2STATE" + struct.pack("<I", 12):
+                        raise RuntimeError("Unexpected quick save version")
+                    stream.seek(stream.read().rindex(b"iop\0\0\0\0\0") + 12)
+                    stream.write(b"X")
+    print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
+
+
 def check_setup(source, slot, jobs):
     """Run the packaged installer from its post-extraction boundary, without a game."""
     compiler = Path(shutil.which(os.environ.get("CXX", "clang++"))).absolute()
@@ -132,6 +161,7 @@ def check(work, jobs):
         if b"[peek] 00101000: 00005AA5" not in log or b"50 frames, 294912100 cycles:" not in log:
             raise RuntimeError("The PAL fixture did not run at 50 Hz")
         check_window_cache(runner, stage, program, env)
+        check_quick_load(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
         run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
@@ -144,6 +174,8 @@ def check(work, jobs):
         print(mix, end="")
         if "1873728 samples (1852726 not quiet), fingerprint 64EFDF5544AA83C0" not in mix:
             raise RuntimeError("Unexpected sound-chip output or guest memory")
+        if "SPU2 rewind: sample-exact" not in mix:
+            raise RuntimeError("Missing SPU2 save and rewind check")
         for profile in ("classic", "racing-triggers", "wheel"):
             subprocess.run([build / ("ps2padtest" + EXE)], cwd=stage, check=True, timeout=90,
                            env=dict(env, PS2_PAD_PROFILE=profile))

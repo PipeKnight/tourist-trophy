@@ -43,6 +43,59 @@ static bool check(int hz, bool stretch) {
            end.dry == reset.dry && std::abs(end.consumed - end.played) < 1;
 }
 
+// Old timeline positive, new timeline negative. A failed load resumes the
+// original queue. A successful load must cut before the *first* new push,
+// even if no device callback runs until several pushes later.
+enum class Load { failed, normal, late_callback, outage };
+
+static bool quick_load(int hz, bool stretch, Load mode) {
+    const bool success = mode != Load::failed;
+    ps2sound::PipeConfig config;
+    config.stretch = stretch;
+    ps2sound::SoundPipe pipe(config);
+    std::array<std::int16_t, 1920> data{}, output{};
+    const int block = ps2sound::kRate / hz;
+    double time = 0;
+    const auto push = [&](int value) {
+        data.fill(static_cast<std::int16_t>(value));
+        time += 1.0 / hz;
+        pipe.push(data.data(), block, time);
+        pipe.frame(time);
+    };
+    for (int i = 0; i < 6; ++i) push(10000);
+    pipe.render(output.data(), block, time);
+    if (output[block] != 10000) return false;
+    pipe.hold_menu_audio(true);
+    for (int i = 0; i < hz / 2; ++i) {
+        time += 1.0 / hz;
+        pipe.render(output.data(), block, time);
+        if (std::any_of(output.begin() + (i ? 0 : 192), output.begin() + 2 * block,
+                        [](auto x) { return x != 0; })) return false;
+    }
+    if (success) pipe.rewind(time);
+    else pipe.reset_cadence();
+    pipe.hold_menu_audio(false);
+    if (mode == Load::outage) {
+        // A genuine outage after restoration must not be hidden as a pause.
+        pipe.render(output.data(), block, time + 0.150);
+        return pipe.stats().dry == 1 && pipe.stats().silence == static_cast<unsigned>(block);
+    }
+    const int refill = success ? (hz == 50 ? 4 : 5) : 0;
+    for (int i = 0; i < refill; ++i) {
+        push(-1000 - i);
+        if (i + 1 < refill && mode != Load::late_callback) {
+            pipe.render(output.data(), block, time);
+            if (output[block]) return false;
+        }
+    }
+    pipe.render(output.data(), block, time);
+    const auto stats = pipe.stats();
+    return output[block] == (success ? -1000 : 10000) &&
+           stats.priming == static_cast<unsigned>(mode == Load::normal ? (refill - 1) * block : 0) &&
+           stats.discarded == (success ? 5 * block : 0) && stats.consumed == 2 * block &&
+           !stats.dropped && !stats.dry && !stats.silence && !stats.stretched;
+}
+
 // A 38 ms frame followed by two short frames still leaves enough sound
 // for the next callback. It must not move all subsequent movie samples.
 static bool movie_jitter(int block, int phase) {
@@ -80,8 +133,11 @@ static bool movie_jitter(int block, int phase) {
 
 int main() {
     for (int hz : {50, 60})
-        for (bool stretch : {false, true})
+        for (bool stretch : {false, true}) {
             if (!check(hz, stretch)) return 1;
+            for (auto mode : {Load::failed, Load::normal, Load::late_callback, Load::outage})
+                if (!quick_load(hz, stretch, mode)) return 2;
+        }
     int failed = 0;
     for (int block : {256, 480, 512, 1024})
         for (int phase = 0; phase < block; phase += block / 8)

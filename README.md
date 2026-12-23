@@ -67,7 +67,9 @@ that a fresh process can load the compiled programs before enabling play.
   release pedals before driving. A combined axis cannot give independent
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
-  quick state. Use the game's memory card for progress across builds.
+  quick state. Each disc region has its own quick saves. This build reads
+  v0.1.0 states; v0.1.0 cannot read the new states. Use the game's memory
+  card for progress across builds.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9

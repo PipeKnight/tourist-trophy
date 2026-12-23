@@ -1,0 +1,81 @@
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -103,3 +103,5 @@
+ std::function<void(const std::int16_t *, std::size_t)> g_sink;
+ std::uint64_t g_next_tick = 0;
++// The first 48 kHz sample interpolates from the preceding 24 kHz reverb step.
++std::int32_t g_last_echo[2][2] = {};
+ bool g_reverb_off = false;  // PS2_SPU2_REVERB=0 leaves the reverb out (to compare with the sound from before it existed)
+@@ -721,3 +723,2 @@
+     std::int16_t rings[2][8][kBatch] = {};
+-    static std::int32_t last_echo[2][2] = {};
+     // Optional 100 ms dry-mix windows. Read the actual contribution after
+@@ -801,3 +802,3 @@
+         if (route.reverb) {
+-            run_reverb(g_cores[c], g_next_tick / (2 * kCyclesPerSample), wet[c], echo[c], last_echo[c]);
++            run_reverb(g_cores[c], g_next_tick / (2 * kCyclesPerSample), wet[c], echo[c], g_last_echo[c]);
+             for (unsigned n = 0; n < kBatch; ++n) {
+@@ -1306,3 +1307,5 @@
+     s.pod(g_next_tick);
+     s.pod(g_tick_pending);
++    if (s.version() >= 12) s.pod(g_last_echo);
++    else if (s.loading()) std::memset(g_last_echo, 0, sizeof g_last_echo);
+ }
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -535,4 +535,4 @@
+ constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
+-constexpr std::uint32_t kStateVersion = 11;
++constexpr std::uint32_t kStateVersion = 12;
+ 
+ std::function<void()> event_action(int id, std::uint64_t at) {
+@@ -607,2 +607,3 @@
+     // 11 preserves a VU0 program waiting for a VI write from the EE.
++    // 12 restores the previous reverb step for the first stereo sample after load.
+     if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
+--- a/tests/spu2_mix_random.cpp
++++ b/tests/spu2_mix_random.cpp
+@@ -10,3 +10,4 @@
+ #include "iop/kernel.hpp"
+ #include "iop/spu2.hpp"
++#include "ps2/state.hpp"
+ 
+@@ -147,5 +148,32 @@
+     spu2::set_sink(nullptr);
+     return hash.h;
+ }
+ 
++// Compare a continuous run with a rewind after the mixer has advanced.
++// Exercise both cores without relying on a game's sound data.
++bool rewind_mix() {
++    Rng rng{12345};
++    iop::reset();
++    fill_ram(rng);
++    for (unsigned c = 0; c < 2; ++c) {
++        core_setup(rng, c);
++        reg(c * 0x400 + 0x19A, 0x8080);
++    }
++    iop::run(800000);
++    ps2::state::Writer saved;
++    saved.set_version(12);
++    iop::state(saved);
++    std::vector<std::int16_t> pcm;
++    spu2::set_sink([&](const std::int16_t *p, std::size_t n) { pcm.insert(pcm.end(), p, p + 2*n); });
++    iop::run(800000);
++    const auto reference = pcm;
++    ps2::state::Reader rewind(saved.out.data(), saved.out.size());
++    rewind.set_version(12);
++    iop::state(rewind);
++    pcm.clear();
++    iop::run(800000);
++    spu2::set_sink(nullptr);
++    return !pcm.empty() && pcm == reference;
++}
++
+ }
+@@ -162,3 +190,5 @@
+                 static_cast<unsigned long long>(g_loud), static_cast<unsigned long long>(all.h));
++    if (!rewind_mix()) return 2;
++    std::puts("SPU2 rewind: sample-exact");
+     return g_loud ? 0 : 1;
+ }

@@ -1,0 +1,213 @@
+"""Test both v1.00 editions' quick saves via the menu and a fresh --load-state newest."""
+import argparse
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import wave
+
+from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
+from probe import check_compiler, verify
+from routes import matches_device
+
+
+def pcm(folder, name="chip"):
+    with wave.open(str(folder / f"{name}.wav")) as audio:
+        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
+            raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
+        return audio.readframes(audio.getnframes())
+
+
+def check_taps(folder, log):
+    """Compare every active callback. Only a logged hold can insert a fade and zeroes."""
+    mixed, heard = pcm(folder, "mixed"), pcm(folder, "heard")
+    block = 1024 * 4  # SDL requests 1024 stereo frames per callback
+    shutdown = re.search(r"([\d.]+) s of device callbacks after the final buffer", log)
+    tail = float(shutdown[1]) if shutdown else 0
+    played = re.search(r"s of game sound played as ([\d.]+) s", log)
+    if not played or abs(len(mixed) / 192000 - float(played[1])) > 0.006:
+        raise RuntimeError(f"Missing mixed samples: {folder}")
+    pause = sum(float(x) for x in re.findall(r"the quick menu closes .*? after ([\d.]+) s", log))
+    pause += sum(float(x) / 1000 for x in re.findall(r"game stood still for (\d+) ms", log))
+    pause += sum(float(x) for x in re.findall(r"([\d.]+) s of device callbacks priming", log))
+    skip = len(heard) - len(mixed) - round(tail * 48000 / 1024) * block
+    if skip < 0 or skip % block or abs(skip / 192000 - pause) > 0.12:
+        raise RuntimeError(f"Unaccounted device pause: {folder}")
+    # Menu closure and key service share a vblank. If the callback straddles
+    # them there can be one active block between the two holds.
+    i = j = holds = 0
+    while i < len(mixed) and skip:
+        if mixed[i:i+block] == heard[j:j+block]:
+            i += block
+            j += block
+            continue
+        if not i or holds == 2 or not matches_device(mixed[i-4:i], heard[j-4:j+block], block / 192000):
+            raise RuntimeError(f"Bad device fade at {j // 4}: {folder}")
+        holds += 1
+        j += block
+        skip -= block
+        while skip and not any(heard[j:j+block]):
+            j += block
+            skip -= block
+    if skip or not matches_device(mixed[i:], heard[j:], tail):
+        raise RuntimeError(f"Different device output: {folder}")
+
+
+def check_audio(log, action, frames):
+    device = re.search(r"the device got ([\d.]+) s of sound .*?the queue ran dry (\d+) times "
+                       r"\(about ([\d.]+) s .*?\), (\d+) samples dropped", log)
+    playback = re.search(r"stretching: ([\d.]+) s of game sound played as ([\d.]+) s", log)
+    priming = re.findall(r"([\d.]+) s of device callbacks priming after quick load", log)
+    discard = re.findall(r"discarded ([\d.]+) s of queued audio on reset", log)
+    rewound = action in ("rewind", "threaded")
+    if (not device or not playback or abs(float(device[1]) - frames / 48000) > 0.006 or
+            int(device[2]) or float(device[3]) or int(device[4]) or "device stopped consuming" in log or
+            len(priming) > int(rewound) or len(discard) > int(rewound) or
+            (priming and float(priming[0]) > 0.15) or (discard and float(discard[0]) > 0.25)):
+        raise RuntimeError(f"Unexpected audio interruption during {action}")
+    old = float(discard[0]) if discard else 0
+    available = frames / 48000 - old
+    if not available - 0.25 <= float(playback[1]) <= available + 0.006 or float(playback[2]) < available - 0.25:
+        raise RuntimeError(f"Incomplete device playback during {action}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for region in ("usa", "pal"):
+        for item in ("slot", "disc", "card"):
+            parser.add_argument(f"{region}_{item}", type=Path)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "software"))
+    args = parser.parse_args()
+    root = Path(tempfile.mkdtemp(prefix="quick-pair-", dir=args.work.resolve()))
+    print(root, flush=True)
+    data = root / "player"
+    data.mkdir()
+    keys = data / "keys.ini"
+    keys.write_text("cross = P, Space\n")
+    protected = {keys: fingerprint(keys)}
+    compiler = shutil.which("clang++")
+    if not compiler:
+        parser.error("Add the runner's Clang++ to PATH")
+    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, 2949134438),
+                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360, 3538960588)}
+    for program, (slot, _, card, _, _) in editions.items():
+        if not valid(slot) or program_in(slot / "game") != program:
+            parser.error(f"Expected a verified {program} slot")
+        temp = root / program
+        shutil.copytree(slot / "vu", temp / "vu", ignore=shutil.ignore_patterns("work-*"))
+        quick = data / program if program == EUROPE else data
+        quick.mkdir(exist_ok=True)
+        name = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+        shutil.copyfile(card, data / name)
+        protected[data / name] = fingerprint(card)
+
+    def run(program, action):
+        slot, disc, _, start, cycles = editions[program]
+        temp = root / program
+        quick = data / program if program == EUROPE else data
+        card = data / ("TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2")
+        out = temp / action
+        out.mkdir()
+        shutil.copyfile(slot / "game" / program, out / program)
+        env = environment(temp, compiler, args.api)
+        env.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_LOG_COPY="1",
+                   PS2_KEYS=str(keys), PS2_DUMP_AUDIO="chip.wav", PS2_NO_BEEP="1")
+        if action != "load":
+            env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+        if action == "rollback":
+            # Damage a private copy after the EE and graphics sections. The
+            # header and end tag still pass the quick file preflight.
+            original, = (quick / "states").glob("quick_*.state")
+            quick = out / "damaged"
+            (quick / "states").mkdir(parents=True)
+            damaged = quick / "states" / original.name
+            content = bytearray(original.read_bytes())
+            at = content.rindex(b"iop\0\0\0\0\0")
+            content[at] ^= 1
+            damaged.write_bytes(content)
+            protected[damaged] = fingerprint(damaged)
+        cmd = [slot.resolve() / "build" / RUNNER, program, "--disc", disc.resolve(), video_mode(program),
+               "--memcard", card, "--game-dir", data, "--quick-dir", quick, "--no-record",
+               "--frames", "600", "--misses", "misses.txt"]
+        if action != "threaded":
+            cmd.extend(["--frame-every", "60", "--frames-dir", "."])
+        if action == "load":
+            cmd.extend(["--load-state", "newest"])
+        elif action in ("threaded", "rollback"):
+            # Capturing images disables the render thread. Inject the request
+            # directly at vblank here to avoid asynchronous controller polling.
+            cmd.append("--window")
+            env["PS2_TEST_KEYS"] = "480:load"
+        else:
+            cmd.append("--window")
+            pad = out / "pad.txt"
+            at = start if action == "save" else 480
+            buttons = ("guide", "dpdown", "a") if action == "save" else ("guide", "dpdown", "dpdown", "a")
+            pad.write_text("1 plug 0\n" + "".join(f"{at+18*i} button 0 {key} 6\n"
+                                                  for i, key in enumerate(buttons)))
+            env["PS2_PAD_SCRIPT"] = str(pad)
+        with (out / "boot.log").open("wb") as stream:
+            subprocess.run(cmd, env=env, cwd=out, check=True, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
+        verify(out, 600, captures=action != "threaded")
+        log = (out / "boot.log").read_text(errors="replace")
+        check_compiler(log, temp / "vu", False, 76 if program == EUROPE else 75)
+        state, = ((data / program if program == EUROPE else data) / "states").glob("quick_*.state")
+        snapshot = state.with_suffix(".state.ps2")
+        frame = int(re.search(r"_f(\d+)\.state$", state.name)[1])
+        if (frame != start or fingerprint(snapshot) != protected[card] or
+                f"[ee] stopped after 600 frames, {cycles} cycles:" not in log):
+            raise RuntimeError(f"Incorrect quick state, card or game progress: {out}")
+        if action == "save":
+            if f"[state] quick save {state}" not in log or "the quick menu closes (Quick save)" not in log:
+                raise RuntimeError(f"Missing quick menu save: {out}")
+            protected.update({state: fingerprint(state), snapshot: fingerprint(snapshot)})
+        else:
+            before = temp / "save"
+            marker = (f"[state] loaded frame {frame}" if action == "load" else
+                      f"[state] quick load {state} (frame {frame})")
+            if action == "rollback":
+                if ("[state] quick load failed: state section mismatch at iop" not in log or
+                        "[state] quick load " + str(damaged) in log or "could not be undone" in log):
+                    raise RuntimeError(f"Expected recovery after a partial load: {out}")
+            elif state not in protected or log.count(marker) != 1:
+                raise RuntimeError(f"Wrong regional state: {out}")
+            if action == "rewind" and ("the quick menu closes (Quick load)" not in log or
+                                       "at frame 480; the game waits" not in log):
+                raise RuntimeError(f"Expected a quick menu rewind from frame 480: {out}")
+            if action != "threaded":
+                for n in range(start + 60 if action == "load" else 60, 601, 60):
+                    image = f"frame_{n:05d}.ppm"
+                    if fingerprint(out / image) != fingerprint(before / image):
+                        raise RuntimeError(f"Different picture after quick load: {out / image}")
+
+            count = (600 - frame) * (960 if program == EUROPE else 800)
+
+            reference = pcm(before)
+            expected = reference[-4 * count:]
+            if len(expected) != 4 * count or not any(expected):
+                raise RuntimeError(f"Missing guest audio before quick load: {before}")
+            if action in ("rewind", "threaded"):
+                # The dump also contains the uninterrupted play up to the menu.
+                expected = reference[:-4 * 120 * (960 if program == EUROPE else 800)] + expected
+            elif action == "rollback":
+                expected = reference
+            if pcm(out) != expected:
+                raise RuntimeError(f"Different guest audio after quick load: {out}")
+        if action != "load":
+            with wave.open(str(out / "chip.wav")) as audio:
+                check_audio(log, action, audio.getnframes())
+            check_taps(out, log)
+        for path, digest in protected.items():
+            if fingerprint(path) != digest:
+                raise RuntimeError(f"Changed protected file: {path}")
+        print(f"{program} {out.name} at {frame}, {len(protected)} protected files intact", flush=True)
+
+    for action in ("save", "load", "rewind", "threaded", "rollback"):
+        for program in editions:
+            run(program, action)
+
+
+if __name__ == "__main__":
+    main()

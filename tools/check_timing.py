@@ -1,4 +1,4 @@
-"""Paired Windows benchmarks: USA Laguna (recording) or PAL Tsukuba (scripted pad)."""
+"""Paired GPU benchmarks: USA Laguna (recording) or PAL Tsukuba (scripted pad)."""
 import argparse
 import csv
 import hashlib
@@ -89,7 +89,7 @@ def main():
     frames = last - first
     compiler = shutil.which("clang++")
     if not compiler or args.rounds < 1:
-        p.error("Select a positive round count and add LLVM-MinGW to PATH")
+        p.error("Select a positive round count and add clang++ to PATH")
     if args.hitch_ms is not None and args.hitch_ms <= 0:
         p.error("Select a positive hitch threshold")
     stage = Path(tempfile.mkdtemp(prefix="timing-", dir=args.game.resolve()))
@@ -113,6 +113,7 @@ def main():
     columns = None
     built = {}
     interrupted_runs = []
+    output_failures = []
     for number, phase, (device, api, presenter, mode, sampling, quick) in trials:
         run = f"{number}-{device}-{api}-{presenter}-{mode}-{sampling}-{phase}"
         if quick:
@@ -182,10 +183,14 @@ def main():
             raise RuntimeError(f"Different guest sound at matched input: {out}")
         minimum = frames * 4 // 5 if presenter == "sdl" else frames
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
-                stats["pictures"] != frames or stats["displays"] != frames or stats["intervals"] != frames - 1 or
-                not minimum <= stats.get("presents", 0) <= frames or
+                stats["pictures"] != frames or stats["intervals"] != frames - 1 or
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
+        # A saturated readback queue may drop most of the visible output
+        # despite correct guest progress. Keep the row and its paired control.
+        if stats["displays"] != frames or not minimum <= stats.get("presents", 0) <= frames:
+            output_failures.append(f"{run} ({out.name}): {stats['displays']}/{frames} displays, "
+                                   f"{stats.get('presents', 0)} returns (expected {minimum}–{frames})")
         faults = interruptions(stats)
         if faults:
             interrupted_runs.append(f"{run} ({out.name}): {', '.join(faults)}")
@@ -205,10 +210,12 @@ def main():
             if not stream.tell():
                 writer.writeheader()
             writer.writerow(record)
+    if output_failures:
+        print("Presentation failures:\n" + "\n".join(output_failures))
     if interrupted_runs:
         print("Continuity failures:\n" + "\n".join(interrupted_runs))
-        if args.require_continuity:
-            raise SystemExit(1)
+    if output_failures or (args.require_continuity and interrupted_runs):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

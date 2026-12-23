@@ -1,0 +1,145 @@
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -195,2 +195,5 @@
+ enum class QuickKey { save, load, report };
++// Emulation-thread boundaries, before any sound from the restored state.
++enum class QuickAudio { hold, resume, rewind };
++void set_quick_audio(void (*callback)(QuickAudio));
+ // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -637,3 +637,3 @@
+-// The window thread plays the audio queue, which still holds the sound from before the load; it clears it when it sees the notice.
+-void load() {
++// Only a successful load invalidates the paused device queue.
++bool load() {
+     worker().drain(10000);  // a save made a moment ago must be in the folder
+@@ -642,3 +642,3 @@
+         notice(4, "No quick save yet. Press F5 to make one.");
+-        return;
++        return false;
+     }
+@@ -648,3 +648,3 @@
+         notice(4, "The newest quick save cannot be used: " + os::utf8(file.filename()));
+-        return;
++        return false;
+     }
+@@ -667,4 +667,4 @@
+             notice(4, "The quick load failed and the game cannot go on");
+         }
+-        return;
++        return false;
+     }
+@@ -675,2 +675,3 @@
+     notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
++    return true;
+ }
+@@ -997,2 +998,4 @@
++void (*audio)(QuickAudio) = nullptr;
++
+ // on the emulation thread, at the safe point
+ void service() {
+@@ -1002,4 +1005,7 @@
+     if (want & kReport) report(false);
++    const bool pause = audio && (want & (kSave | kLoad));
++    if (pause) audio(QuickAudio::hold);
+     if (want & kSave) save();
+-    if (want & kLoad) load();
++    const bool loaded = (want & kLoad) && load();
++    if (pause) audio(loaded ? QuickAudio::rewind : QuickAudio::resume);
+     std::fprintf(stderr, "[keys] the game stood still for %.0f ms\n", std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+@@ -1017,2 +1023,3 @@
++void set_quick_audio(void (*callback)(QuickAudio)) { quick::audio = callback; }
+ bool replay_active() { return quick::g_rep.active; }
+ int replay_status() { return quick::g_rep.status; }
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -59,2 +59,3 @@
+     std::int64_t read_ = 0;       // plain copying: the next frame to play
++    std::int64_t earliest_ = 0;   // never search across a discontinuity
+     bool stretching_ = false;
+@@ -87,2 +88,3 @@
+     double discarded = 0;                   // queued game frames skipped by a flush
++    std::uint64_t priming = 0;               // device frames waiting for new sound after a quick load
+ };
+@@ -128,3 +130,5 @@
+     void flush() { flush_.store(true, std::memory_order_relaxed); }
++    // Producer only, with the audio callback locked out.
++    void rewind(double now);
+ 
+     // ---- device thread. Fills `frames` frames. `overlay` (may be null) is applied to the whole block, before the taps see it.
+@@ -173,2 +177,3 @@
+     double level_ms_ = -1.0, last_render_ = -1.0;
++    double prime_until_ = -1.0;
+     bool starved_ = true, playing_ = false, fade_in_ = false, prev_complete_ = false, last_live_ = false;
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -61,2 +61,3 @@
+     read_ = static_cast<std::int64_t>(head());
++    earliest_ = read_;
+     stretching_ = false;
+@@ -112,2 +113,2 @@
+-    const std::int64_t lo = std::max<std::int64_t>(0, nom - kSeek);
++    const std::int64_t lo = std::max(earliest_, nom - kSeek);
+     const std::int64_t hi = std::min(nom + kSeek, head - 2 * kHop);
+@@ -302,2 +303,18 @@
++void SoundPipe::rewind(double now) {
++    // Both endpoints are stopped here. A deferred flush could also erase
++    // samples from the new timeline produced before the next callback.
++    flush_.store(false, std::memory_order_relaxed);
++    const double before = stretcher_.position();
++    stretcher_.flush();
++    position_.store(stretcher_.position(), std::memory_order_relaxed);
++    reset_cadence();
++    level_ms_ = -1.0;
++    starved_ = config_.stretch;
++    fade_in_ = true;
++    prime_until_ = now + 0.120;
++    std::lock_guard<std::mutex> lock(stats_mutex_);
++    stats_.discarded += stretcher_.position() - before;
++}
++
+ // ---- device thread
+ 
+@@ -365,2 +382,10 @@
+-    if (menu_hold_.load(std::memory_order_acquire)) {
++    const bool held = menu_hold_.load(std::memory_order_acquire);
++    if (!held && prime_until_ >= 0.0) {
++        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
++        else {
++            std::lock_guard<std::mutex> lock(stats_mutex_);
++            stats_.priming += frames;
++        }
++    }
++    if (held || prime_until_ >= 0.0) {
+         // Preserve the queue, playback position and genuine starvation counters.
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1421,3 +1421,2 @@
+         }
+-        if (n.kind == 2 && g_pipe) g_pipe->flush();  // the sound from before the load (the tone comes on top of the game's sound, so it stays)
+         if (g_beep_on && n.kind > 0) g_beep_request = n.kind;
+@@ -2128,2 +2127,5 @@
++        if (s.priming)
++            std::fprintf(stderr, "[audio] %.3f s of device callbacks priming after quick load\n",
++                         static_cast<double>(s.priming) / 48000.0);
+         if (s.discarded > 0.0)
+             std::fprintf(stderr, "[audio] discarded %.3f s of queued audio on reset\n", s.discarded / 48000.0);
+@@ -2285,2 +2287,17 @@
+         ps2::set_audio_sink(queue_audio);
++        ps2::set_quick_audio([](ps2::QuickAudio event) {
++            if (event == ps2::QuickAudio::hold) {
++                g_pipe->hold_menu_audio(true);
++                return;
++            }
++            if (event == ps2::QuickAudio::rewind) {
++                SDL_LockAudioDevice(g_audio);
++                g_pipe->rewind(audio_seconds());
++                SDL_UnlockAudioDevice(g_audio);
++            } else {
++                g_pipe->reset_cadence();
++            }
++            g_last = 0;
++            g_pipe->hold_menu_audio(false);
++        });
+     } else {

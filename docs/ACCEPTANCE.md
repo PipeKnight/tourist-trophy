@@ -15,17 +15,19 @@ platform does not certify the other. These are development results.
 is `b9599c6` (`0.1.1-dev`). Both discs completed two laps at Motegi,
 saved the result and played it back after a restart.
 
-- [ ] **Setup and updates:** finish the clean PAL install and damaged-cache
-  repair on Windows and Linux. Add USA to the same test profile and alternate
-  both discs four times. Verify each card, quick-save directory and compiled
-  cache. Check upgrade, rollback and forward from the public Windows release.
+- [ ] **Setup and updates:** finish Linux PAL repair and alternate both
+  discs four times in the same Linux profile. Windows passed PAL setup,
+  repair, four regional launches, US upgrade, rollback and forward on
+  `b9599c6`.
+  [Regional quick saves](#regional-quick-saves) passed on the newer local runtime.
 - [ ] **Frame pacing and sound:** PAL passed the full 50 Hz DX12 run.
   The latest timed USA run reached 59.99 FPS with no audio loss, but one
-  122.68 ms presentation gap broke the 100 ms limit. Recheck both GPU
-  vendors, isolate long stalls and confirm what speech the game actually plays.
+  122.68 ms presentation gap broke the 100 ms limit. A second run without
+  timing probes finished without underruns. Recheck both GPU vendors, isolate
+  long stalls and confirm what speech the game actually plays.
 - [ ] **Platform coverage:** run the retail setup, race and reload on
-  Apple Silicon. Linux has software-renderer evidence under WSL; hardware
-  rendering on a Linux desktop is unverified.
+  Apple Silicon. Two GPUs rendered Tsukuba in a diagnostic WSL build;
+  verify the packaged runtime on a Linux desktop with a conformant driver.
 - [ ] **Distribution:** qualify all six final packages from one release
   commit, then publish and check the public downloads.
 - [ ] **[RecompLauncher](#recomplauncher):** the v0.1.0 submission is
@@ -43,14 +45,14 @@ establishes BIOS-free startup, not a speed advantage.
 | Required area | Evidence so far | Next check for acceptance |
 | --- | --- | --- |
 | Disc | Both retail discs: CNF, respective loader, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, wrong video mode, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. | Both retail copies are v1.00. Synthetic 1.01 is a metadata test. |
-| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Interruption and repair passed on Windows `46e9672` and Linux `ffcb61f`. Concurrent Windows installers downloaded four archives once. | No real-disc Mac test. |
+| Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Interruption and repair passed on Windows `46e9672` and `b9599c6` and Linux `ffcb61f`. Concurrent Windows installers downloaded four archives once. | No real-disc Mac test. |
 | Graphics | Windows Vulkan viewport, [saved 16:9 projection](STATUS.md), pause menu, recovery, matched 1×/2× Motegi windscreen, distant scenery, Suzuki mirrors and full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | The mirror surfaces show blurred bands. Use Circle for a clear rear view. |
 | Timing and sound | NTSC and PAL movie sync, Music Theater, acceleration, braking, pause and menu effects tested. UHD 770 at 1× exceeded 40 FPS on both APIs in warm Laguna trials. Steering matched with VSync on/off. | Occasional long presentation stalls with audio loss, empty-cache slowdown and any spoken material on release packages. |
 | Classic | All three CI builds: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. Windows `46e9672`: virtual pad hotplug, pause navigation, resume and braking matched direct guest input. | No physical gamepad connected. |
 | Racing triggers | All three CI builds: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Reproduced on `46e9672` with virtual SDL input on Windows. |
 | Wheels | Three CI platforms: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
-| Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. | Replay exchange with PCSX2 fails both ways. |
+| Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. Both regional quick states reloaded with exact PCM after the reverb fix. | Replay exchange with PCSX2 fails both ways. |
 | Distribution | [Actions 51273941184](https://github.com/PipeKnight/tourist-trophy/actions/runs/51273941184) on `46e9672`: five package checksums, attestations and entry points passed. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-23: submitted v0.1.0 for Windows and Linux. Developer Hub → My Submissions: **Automatic checks**. | No listed version, score or missing-feature list yet. Check My Games and the SDK when listed; require ≥5/6 and verified integrations. |
 
@@ -136,6 +138,28 @@ Standard Fifo at 4293 (140.27 ms waiting for the window). Both Intel
 Standard runs stretched 16 seconds of guest audio to about 18 seconds.
 The same third-refresh wait also occurred after restoring US Laguna.
 
+**PAL follow-up, 1×, quick startup, parallel QA load.** The eight Vulkan
+trials passed continuity and reproduced the reference GS and PCM. RTX
+Standard 49.89/49.94 FPS, SDL 49.88/49.89. UHD Standard 32.14/31.75,
+SDL 37.09/37.16. Intel stretched 16 s of sound to 21.59–25.17 s.
+An empty Tsukuba cache built 56 programs on both APIs and both GPUs.
+Cold → repeat FPS (DX12, Vulkan): RTX 31.64 → 49.92, 32.85 → 49.88;
+UHD 32.43 → 43.44, 27.05 → 32.29. The repeats needed no interpretation.
+
+Three alternating Intel DX12 rounds: all six Standard runs stalled at
+4293 (116–432 ms). SDL Fifo passed all three at 49.87–49.91 FPS. SDL
+Immediate failed twice (267 ms frame, 108 ms gap between returns).
+On one Standard run the window also blocked at 4394: submit 1.1 ms,
+present 5,200 ms, no SPU2 pushes for 5.200 s, 5.12 s of device silence.
+An independent DwmFlush blocked for 5,165 ms, ending within 1 ms of
+the next audio push. Available memory was 618–826 MiB in that interval.
+The host also had a 9,829 ms DwmFlush after the last push. This is
+evidence of a shared stall, not proof of its cause.
+
+The RTX DX12 Fifo intro returned 2,295 times, 49.94 FPS, worst frame
+53.29 ms. All 36 PCM anchors matched, drift 2.801 ms, no audio loss.
+A 108.829 ms return gap near refresh 46 failed strict continuity.
+
 `check_video.py` passed presenter/VSync comparisons, API fallback and
 device-loss retry, F1 reset and 1×→2×, boot and live allocation/pipeline
 failures, fixed 3×/4×/6×/8× and five mix levels. Maximum mean channel
@@ -198,6 +222,21 @@ both editions. Neither the localized label
 nor a non-silent license demonstration establishes spoken commentary.
 This finding concerns the help option only.
 
+US Practice → Laguna Seca → Free Run → Exit → Replay showed the Yamaha
+moving, the BGM overlay and a return to the track menu. The run from
+12300 to 14640 produced 39 seconds of PCM, 20 captures and 390 SPU2
+trace windows. The PAL N-1 start used the UK `tt_license_start` stream.
+Neither run wrote an ADMA dump. Activity on SPU2 voices alone does not
+identify speech.
+
+On the PAL N-1 Demonstration route (Right at 3600, Cross at 3780), the
+Yamaha rode through the 500 m braking zone and the menu returned by 6120.
+`--trace-voices --voice-bus 1:22-23` recorded 1,246 windows of 100 ms.
+That pair faded out by window 849 and measured zero in both channels
+through 1133 while other voices continued. It resumed at 1134. The run
+produced 5,983,904 stereo frames and 52 captures, with 391 card reads and
+no writes. The silence concerns this pair only.
+
 ## Additional setup coverage (development)
 
 Laguna alone warmed 69 VU programs, Motegi alone 73. Both orders
@@ -219,7 +258,80 @@ An independent Windows PAL installer warm-up ran 5100 → 6900 → 1
 refreshes. The last process loaded 76 programs from 11 libraries and
 ran 5,898,243 cycles. The installation verified and no card was created.
 
+### Regional quick saves
+
+`tools/check_quick_saves.py USA_SLOT USA_ISO USA_CARD PAL_SLOT PAL_ISO PAL_CARD WORK --api software`
+uses disposable copies of both cards and both caches. On Windows, the
+virtual controller opened the quick menu and saved at frame 300 (US) or
+360 (Europe). In one profile the US state was in `states`, the European
+one in `SCES_533.72/states`. Two new processes loaded `newest` after
+both saves existed. All five US and four European pictures through 600
+matched the continuous runs. The two states, both snapshot cards, both
+active cards and shared key file kept their hashes.
+
+Before the fix, only the first stereo sample after load differed in each
+edition. State format 12 includes the preceding reverb step for each SPU2
+core (16 more bytes). The local patched runners reproduced all 240,000 US
+and 230,400 PAL stereo frames byte for byte, including sample zero. PCM
+before reloading was unchanged. Loading both original v11 states on the
+patched runners also reproduced their original v11 pictures and audio.
+Older states lack this history; loading one clears it instead of using
+the previous session's reverb.
+
+The initial in-session load still ran the device dry once per region
+(0.24 s US, 0.20 s PAL) despite correct guest PCM. Saving and loading
+now hold the device queue through serialization. Only a successful load
+discards the previous timeline, before the next game sample. The device
+gets up to 120 ms to refill; a longer outage still counts as a failure.
+
+Windows software renderer, ten processes: save via Guide, fresh `newest`,
+Guide → Quick load, threaded F8 and a damaged state per region. Rewinding
+from frame 480 matched all 617,152 US and 684,672 PAL guest stereo frames.
+The two menu rewinds and both failed loads each matched 10/10 pictures.
+Damaging the IOP marker after the EE and GS sections triggered rollback;
+the original audio continued and the cards, states and keys stayed intact.
+All eight window runs passed the device check, including the complete
+active mix, fade and intentional pause. The four successful in-session
+loads primed for 43–64 ms. No underruns or drops. Altering the beginning,
+middle or end of either device recording or deleting the load duration
+failed verification. `Test-AudioResume.cpp` also checks late callbacks,
+timeouts and failed rewinds at both rates with stretching on and off.
+
+In the synthetic mixer test the old runtime failed rewind and the patched
+one passed. Both produced `64EFDF5544AA83C0` across 120 uninterrupted
+setups. A fresh Linux build passed rewind, both synthetic boot rates,
+threaded VU reuse and the controller checks. Under WSL root the unreadable
+card test was skipped (85/85); dropping DAC override and read-search
+capabilities exercised it too (87/87).
+
 ## Windows 11 x64, i7-12700, 32 GB
+
+**Clean PAL install, Actions `b9599c6`, DX12, three jobs.** The standalone
+EXE and extracted Easy Setup both identified both discs. Concurrent first
+launches downloaded the four tool archives once. After interruption a
+direct launch refused in 1.0 s. Resume 470.8 s, warm prepare 3.5 s, direct
+16.9 s, damaged-cache refusal 1.4 s, repair 190.9 s, relaunch 21.0 s.
+Both sessions produced 595 pictures and consumed 11.82 of 11.86 s of
+game audio without drops or underruns. Card, bindings and mod retained
+their hashes. The repaired cache passed the 68 + 8 → 76 VU check and
+all four narration call sites matched the translated program.
+
+`tools/check_regions.py` added the US disc to that PAL profile. Direct
+launch refused the unprepared disc. A separate setup warmed 69 + 6 US
+programs. Four launches (PAL → US → PAL → US) each loaded the correct
+11 libraries, 76 / 75 programs, card and quick-save path. All six hashes
+(two receipts, two cards, bindings and mod) survived. PAL produced 595
+pictures each time, US 594. The device consumed 11.82 / 9.81 / 11.80 /
+9.81 seconds of game sound with no drops or underruns.
+
+**Windows upgrade, `46e9672` → `b9599c6`.** `tools/check_upgrade.py`
+used the public EXE, the two-disc Actions EXE and the existing US gold
+profile. DX12 with two build jobs: baseline 21.8 s, preparation 751.9 s,
+candidate 22.4 s, rollback 20.4 s, forward 21.6 s. The new translation
+used a separate slot and passed the 69 + 6 setup check. Both receipts,
+card, controls and mod survived. Each play session loaded the intended
+slot, produced 594 pictures, queued 9.86 s of audio and read the card
+without writes, audio underruns or drops.
 
 **Clean Actions installation, `46e9672`.** `tools/check_install.py
 --interrupt --concurrent --api vulkan --jobs 3` with the portable EXE,
@@ -771,6 +883,14 @@ the same event was absent from the earlier test. There was no matching
 compositor stall. The VU improvement alone does not explain the timing
 difference under different host loads.
 
+The same runner and 75-program cache also completed an ordinary window
+run without frame, WAV or present tracing. It matched the GS counters,
+92,602,467,789 cycles, 18,834 pictures, card operations, backup and
+normalized replay. The device received 313.86 s in 313.98 s without
+underruns or drops; 1.22 s stretched. Median system CPU 62.0%, minimum
+available RAM 3,386 MiB, worst sampled `DwmFlush` 32.45 ms. This checks
+normal playback under load but does not measure individual present gaps.
+
 On a second warm Vulkan Fifo attempt with `--hitch-ms 40`, the last
 flushed frame was 9960. `wgpuSurfaceGetCurrentTexture` aborted with
 `Parent device is lost`. An independent `DwmFlush` call took 7.465 s
@@ -802,6 +922,20 @@ presentations. Every run failed continuity: controls stalled for
 produced 480–499 ms gaps **between** guest returns. All six matched
 input, geometry, PCM and 540 returns without audio loss. This variant
 is also excluded.
+
+Three further pairs separated queue completion from the swap itself.
+Waiting for the first DX12 submission on UHD 770 took 401–480 ms;
+the following flip took 14–17 ms. On the next nine frames, waits were
+18–25 ms and flips below 2 ms. All six runs stalled on 4053 with exact
+guest workload and no audio loss. The first stall is already observable
+before the flip. The diagnostic fence is not a fix.
+
+Also primed the two split-raster variants in a private Intel DX12 build.
+In three alternating pairs the wait at 4053 varied even on the control
+(327 / 34 / 17 ms versus 136 / 27 / 17 ms with the change). All six
+matched the workload, PCM and 540 returns. Both builds still exceeded
+100 ms at least once. Available RAM fell as low as 266 MiB. No default
+or shader change was made from this comparison.
 
 `present-trace.patch` logs API returns with `PS2_PRESENT_TRACE`. These
 are neither guest frames nor physical scan-out measurements. Three warm
@@ -908,7 +1042,24 @@ The extracted tarball reused the installation on both setup and direct play,
 loading 69 VU programs from 21 libraries. SDL OpenGL window 960×720,
 200 frames, 983,046,156 cycles, 71 card reads, no writes or erases. Both card
 hash checks passed. Device audio 3.19 s in 3.19 s, no underruns or drops.
-Only llvmpipe was available to Vulkan. Hardware Linux gameplay remains open.
+The installed Vulkan driver exposed only llvmpipe. A private Mesa
+25.2.8 Dozen build exposed the RTX 4070 and UHD 770 via WSL's D3D12
+bridge. Stock WebGPU rejected the nonconformant adapter and fell back to
+CPU GS. In a separate diagnostic runner, enabling the WebGPU flag for
+nonconformant adapters reproduced the PAL Tsukuba drive on both GPUs:
+4290 → 5090, 30,022,110,767 cycles, 52,181,959 primitives, 185,390 raster
+and 15,153 decode dispatches. Both matched all 768,000 stereo frames.
+Against native Windows RTX Vulkan, RTX matched 16/16 pictures byte for
+byte; Intel's maximum mean channel error was 0.000208 on a 0–255 scale.
+This tests GPU execution through WSL, not a Linux desktop release.
+
+Timed Dozen with SDL, Immediate / Fifo: RTX 49.78 / 49.53 FPS, 1% lows
+33.21 / 38.23, worst 66.42 / 50.08 ms. Both produced 800 displays and
+788 / 792 returns, no interpretation or audio loss. UHD Immediate failed
+despite exact guest PCM, GS primitives and 800 pictures: 34 display
+dispatches, 31 returns, 4,762 ms worst gap and five underruns. Guest
+24.89 FPS, 1% low 2.69, worst frame 564 ms. This configuration is not
+suitable for play.
 
 The same Linux installation loaded the N-1 gold card from boot through
 Rankings. The 91-seed packaged runner matched the Windows development
@@ -980,6 +1131,11 @@ scripts on a synthetic program: two-pass translation, race warm-up,
 independent VU reload, receipt and failure on a missing seed file.
 macOS also passed the 78/89/22 controller checks, 87 save checks,
 pending interrupts and SPU2 fingerprint `64EFDF5544AA83C0`.
+Local verification against the exact `b9599c6` source archive passed
+all six checksums and provenance records, both ZIP profiles and all 242
+common runtime inputs. The extracted Windows disc helper also passed
+the altered-disc tests for both editions. [Run 51298013527](https://github.com/PipeKnight/tourist-trophy/actions/runs/51298013527)
+on `eb44b83` passed all three platforms and package verification.
 
 Using `macos.rs` from both launcher revisions below in isolation on Linux,
 the ZIP's `TouristTrophy.app` resolved to `Contents/MacOS/TouristTrophy`
@@ -992,7 +1148,7 @@ The submission form read v0.1.0 from GitHub, found the setup file in the
 Windows ZIP and assigned that profile to the Linux AppImage. The service
 accepted the submission for Tourist Trophy (2006, PS2). On December 23,
 Developer Hub showed **Received** at 10:00 AM and a service-side issue
-under **Automatic checks**. At 11:20 AM the same status remained. Tourist
+under **Automatic checks**. At 11:48 AM the same status remained. Tourist
 Trophy was absent from My Games and the 11 choices in the SDK's Check My
 Release selector. The DMG is a separate GitHub download.
 

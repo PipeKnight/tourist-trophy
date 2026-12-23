@@ -1,0 +1,97 @@
+"""Install a second disc into a disposable check_install profile and alternate both regions."""
+import argparse
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from check_install import verify_preparation, verify_session
+from desktop import EUROPE, USA, fingerprint, program_in, valid
+from probe import check_compiler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("program", type=Path)
+    parser.add_argument("profile", type=Path, help="TT [QA] .../player from check_install")
+    parser.add_argument("usa", type=Path)
+    parser.add_argument("europe", type=Path)
+    parser.add_argument("other_card", type=Path, help="reference card for the edition not installed yet")
+    parser.add_argument("--api", default="auto")
+    parser.add_argument("--jobs", type=int, default=3)
+    args = parser.parse_args()
+    data = args.profile.resolve(strict=True)
+    if data.name != "player" or not data.parent.name.startswith("TT [QA] "):
+        parser.error("Use a disposable check_install profile")
+    setup = data / "cache/setup"
+    initial = list(setup.glob("*/ready.json"))
+    if len(initial) != 1 or not valid(initial[0].parent):
+        parser.error("Expected one verified installation before adding the other region")
+    first = program_in(initial[0].parent / "game")
+    verify_preparation(initial[0].parent)
+    other = EUROPE if first == USA else USA
+    discs = {USA: args.usa.resolve(strict=True), EUROPE: args.europe.resolve(strict=True)}
+    cards = {USA: "TouristTrophy.ps2", EUROPE: "TouristTrophy-PAL.ps2"}
+    expected = [data / name for name in (cards[first], "keys.ini", "mods/keep.txt")]
+    if not all(p.is_file() for p in expected) or (data / cards[other]).exists():
+        parser.error("Expected the first reference card, bindings and mod only")
+    with args.other_card.open("rb") as src, (data / cards[other]).open("xb") as dest:
+        shutil.copyfileobj(src, dest)
+    protected = {p: fingerprint(p) for p in data.rglob("*")
+                 if p.relative_to(data).parts[0] not in ("cache", "logs") and p.is_file()}
+    protected[initial[0]] = fingerprint(initial[0])
+    slots = {first: initial[0].parent}
+    stage = Path(tempfile.mkdtemp(prefix="regions-", dir=data.parent))
+    print(stage, flush=True)
+
+    def run(edition, step, prepare=False, missing=False):
+        before = set((data / "logs").glob("*.log"))
+        command = [args.program.resolve(strict=True), "--disc", discs[edition], "--data-dir", data,
+                   "--setup-dir", setup, "--jobs", str(args.jobs), "--api", args.api]
+        command.extend(["--prepare"] if prepare else ["--direct", "--quick-start", "--frames", "600"])
+        log = stage / f"{step}.log"
+        with log.open("wb") as stream:
+            result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
+        text = log.read_text(errors="replace")
+        for path, digest in protected.items():
+            if fingerprint(path) != digest:
+                raise RuntimeError(f"{step} changed {path}")
+        added = set((data / "logs").glob("*.log")) - before
+        if missing:
+            if not result.returncode or "run --prepare to repair" not in text or added:
+                raise RuntimeError(f"Unprepared edition did not fail cleanly: {log}")
+        else:
+            result.check_returncode()
+            if prepare:
+                if added or "Reusing verified EE build" in text:
+                    raise RuntimeError(f"Unexpected game start or cross-region reuse: {log}")
+                new, = set(setup.glob("*/ready.json")) - set(initial)
+                slots[edition] = new.parent
+                protected[new] = fingerprint(new)
+                verify_preparation(new.parent)
+            else:
+                session, = added
+                log_text = session.read_text(encoding="utf-8", errors="replace")
+                loaded = re.search(r"loaded \d+ compiled vector programs from \d+ files in (.+)", log_text)
+                cache = slots[edition] / "vu"
+                if (not loaded or Path(loaded[1]) != cache or
+                        "Reusing verified EE build" not in text or
+                        f"--memcard {cards[edition]} " not in log_text or
+                        f"--quick-dir {EUROPE if edition == EUROPE else data.name} " not in log_text):
+                    raise RuntimeError(f"Wrong card, quick saves or cache: {session}")
+                check_compiler(log_text, cache, False, 76 if edition == EUROPE else 75)
+                verify_session(session, edition)
+        if (set(setup.glob("*/ready.json")) != {slot / "ready.json" for slot in slots.values()} or
+                any(not valid(slot) or program_in(slot / "game") != key for key, slot in slots.items())):
+            raise RuntimeError(f"Invalid installation after {step}")
+        print(f"{step}: {edition}, {len(protected)} protected hashes intact", flush=True)
+
+    run(other, "refuse", missing=True)
+    run(other, "prepare", prepare=True)
+    for i, edition in enumerate((first, other, first, other)):
+        run(edition, f"direct-{i}")
+
+
+if __name__ == "__main__":
+    main()
