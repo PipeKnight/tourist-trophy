@@ -42,7 +42,16 @@
         {"label": "Game window setting", "args": []},
         {"label": "Native PS2", "args": ["--scale", "1"]},
         {"label": "2x", "args": ["--scale", "2"]},
-        {"label": "Auto (2x to 1x)", "args": ["--scale", "auto"]}
+        {"label": "Auto (2x to 1x)", "args": ["--scale", "auto"]},
+        {"label": "Low Spec (1x, fewer threads)", "args": ["--scale", "low-spec"]},
+        {"label": "Low Spec (1x, single-threaded emulation)", "args": ["--scale", "low-spec-single"]}
+      ]
+    },
+    {
+      "id": "shader-startup", "label": "Shader preparation", "in": "args",
+      "choices": [
+        {"label": "Prepare 1x–4x for faster switching", "args": []},
+        {"label": "Quick start (first scale change may pause)", "args": ["--quick-start"]}
       ]
     },
     {

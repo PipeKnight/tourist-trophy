@@ -9,7 +9,7 @@ import tempfile
 import wave
 
 from desktop import PROGRAM, environment, remember_api
-from routes import set_vsync
+from routes import set_vsync, timing
 from probe import verify
 
 
@@ -40,7 +40,7 @@ def main():
     parser.add_argument("game", type=Path)
     parser.add_argument("state", type=Path, help="1x Laguna Seca checkpoint at frame 4050")
     parser.add_argument("cache", type=Path, help="warm VU cache to copy")
-    parser.add_argument("--only", nargs="+", choices=("api", "menu", "faults", "scales", "vsync", "audio"))
+    parser.add_argument("--only", nargs="+", choices=("api", "menu", "faults", "scales", "vsync", "audio", "switch-audio"))
     args = parser.parse_args()
     compiler = shutil.which("clang++")
     if not compiler:
@@ -48,7 +48,7 @@ def main():
     slot = Path(tempfile.mkdtemp(prefix="video-", dir=args.game.resolve()))
     print(slot, flush=True)
     shutil.copytree(args.cache, slot / "vu", ignore=shutil.ignore_patterns("work-*"))
-    groups = args.only or ("api", "menu", "faults", "scales", "vsync", "audio")
+    groups = args.only or ("api", "menu", "faults", "scales", "vsync", "audio", "switch-audio")
 
     def check(name, scale, expected, *markers, api="vulkan", menu=(), vsync=None, **options):
         stage = slot / name
@@ -67,26 +67,44 @@ def main():
             markers += ("[menu] the quick menu closes",)
         keys = stage / "keys.ini"
         keys.write_text("cross = Space, P\nlook = soft\nsharp_2d = soft\nscale = 3\n")
-        end = 4440 if name.startswith("headroom-") else 4200
+        timed = name == "switch-audio"
+        end = 4440 if timed or name.startswith("headroom-") else 4200
         command = [args.runner.resolve(), PROGRAM, "--disc", args.disc.resolve(), "--ntsc", "--window",
                    "--load-state", args.state.resolve(), "--game-dir", stage, "--quick-dir", stage,
-                   "--frames", str(end), "--frame-every", "60", "--frames-dir", ".", "--no-record",
+                   "--frames", str(end), "--no-record",
                    "--misses", "misses.txt", "--press", "4120:cross:60"]
+        if timed:
+            env.update(PS2_FRAME_LOG="frames.txt", PS2_PRESENT_TRACE="presents.txt",
+                       PS2_DUMP_AUDIO="chip.wav", PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+        else:
+            command.extend(["--frame-every", "60", "--frames-dir", "."])
         log = stage / "boot.log"
         with log.open("wb") as stream:
             subprocess.run(command, cwd=stage, env=env, stdout=stream, stderr=subprocess.STDOUT,
                            timeout=600, check=True)
-        verify(stage, end)
+        verify(stage, end, captures=not timed)
         text = log.read_text(errors="replace")
         for marker in ("[state] loaded frame 4050", f"[video] render {expected}x", *markers):
             if marker not in text:
                 raise RuntimeError(f"{name}: missing {marker}, see {log}")
         if "[gs] WebGPU unavailable" in text:
             raise RuntimeError(f"Unexpected CPU fallback: {log}")
-        with (stage / f"frame_{end:05d}.ppm").open("rb") as frame:
-            if frame.readline() != b"P6\n" or frame.readline().split() != [
-                    str(n * expected).encode() for n in (640, 448)]:
-                raise RuntimeError(f"Incorrect final resolution: {stage}")
+        if timed:
+            stats = timing(stage)
+            # F1 deliberately stops the guest while the player selects a scale.
+            # The audio queue must survive that pause and the shader build.
+            if (stats["underruns"] or stats["drops"] or stats["discarded_s"] or
+                    stats["chip_s"] != 6.5 or stats["consumed_s"] < 6.25 or
+                    stats["chip_sha256"] != "387df0193a40621391e146ed644d8c4e8e9fc1f15ae8c3c204e90ee5fd3ac192" or
+                    stats["pictures"] != 390 or stats["presents"] != 390 or
+                    "[gpu] prepared 2x programs" in text or
+                    text.index("resolution scale switched to 2x") > text.index("[menu] the quick menu closes")):
+                raise RuntimeError(f"Live resolution switch interrupted playback or ran outside F1: {log}")
+        else:
+            with (stage / f"frame_{end:05d}.ppm").open("rb") as frame:
+                if frame.readline() != b"P6\n" or frame.readline().split() != [
+                        str(n * expected).encode() for n in (640, 448)]:
+                    raise RuntimeError(f"Incorrect final resolution: {stage}")
         remember_api(slot, log, api)
         print(name, "passed", flush=True)
         return keys.read_text()
@@ -105,8 +123,13 @@ def main():
         check("override", 1, 1, "Vulkan (asked for by PS2_GPU_BACKEND)")
         check("after-override", 1, 1, forced, api="auto")
     scale_row = ("dpdown",) * 4
+    if "switch-audio" in groups:
+        check("switch-audio", 1, 2, "resolution scale switched to 2x", menu=(*scale_row, "dpright"),
+              vsync="off")
     if "menu" in groups:
-        check("switch", 1, 2, "resolution scale switched to 2x", menu=(*scale_row, "dpright"))
+        keys = check("switch", 1, 2, "resolution scale switched to 2x", menu=(*scale_row, "dpright"))
+        if "scale = 2" not in keys.splitlines():
+            raise RuntimeError("The new scale was not saved")
         keys = check("reset", 1, 1, menu=(*scale_row, "dpdown", "dpdown", "a", "a"))
         for line in ("cross = Space, P", "scale = 3", "look = sharp_edges", "sharp_2d = sharp"):
             if line not in keys.splitlines():
@@ -120,6 +143,14 @@ def main():
         check("live-allocation", 1, 1, "6x buffer reservation failed", "retained previous scale 1x",
               menu=menu, PS2_TEST_REJECT_ULTRA="1")
         check("live-pipeline", 1, 1, "pipeline rollback to 1x", menu=menu, PS2_TEST_REJECT_PIPELINE="1")
+        for fault in ("live-allocation", "live-pipeline"):
+            if "scale = 3" not in (slot / fault / "keys.ini").read_text().splitlines():
+                raise RuntimeError(f"{fault} overwrote the saved scale")
+        for frame in (4080, 4140, 4200):
+            captures = {(slot / case / f"frame_{frame:05d}.ppm").read_bytes()
+                        for case in ("allocation", "pipeline", "live-allocation", "live-pipeline")}
+            if len(captures) != 1:
+                raise RuntimeError(f"Different 1x recovery pictures at {frame}")
     if "scales" in groups:
         for scale in (3, 4, 6, 8):
             check(f"fixed-{scale}", scale, scale)

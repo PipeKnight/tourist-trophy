@@ -49,7 +49,9 @@ def movie(folder):
           f"device vs frame-clock drift range {span:.3f} ms")
     report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats}
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
-    if span > 1000 / 60 or stats["drops"] or stats["underruns"] or stats["over100"]:
+    if (max(errors) - min(errors) > 1000 / 60 or stats["drops"] or stats["underruns"] or
+            stats["discarded_s"] or stats["over100"] or stats.get("present_over100") or
+            stats["chip_sha256"] != "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de"):
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
 

@@ -1,12 +1,12 @@
 """Upgrade an isolated check_install profile using two actual package entry points."""
 import argparse
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import time
 
 from desktop import fingerprint, valid
+from check_install import verify_session
 
 
 def main():
@@ -33,6 +33,7 @@ def main():
     old = initial[0]
     protected[old] = fingerprint(old)
     stage = Path(tempfile.mkdtemp(prefix="upgrade-", dir=data.parent))
+    sessions = []
     print(stage, flush=True)
 
     def run(program, name, prepare=False):
@@ -56,11 +57,7 @@ def main():
                 raise RuntimeError("Unexpected player session during setup")
         else:
             log, = added
-            text = log.read_text(errors="replace")
-            if not (re.search(r"loaded [1-9]\d* compiled vector programs", text) and
-                    re.search(r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text) and
-                    "[ee] stopped after 600 frames, 2949134438 cycles: frame limit reached" in text):
-                raise RuntimeError(f"Unexpected execution on the reference gold card: {log}")
+            sessions.append(log)
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)
 
     run(args.previous, "before")
@@ -72,6 +69,9 @@ def main():
     run(args.candidate, "after")
     run(args.previous, "rollback")
     run(args.candidate, "forward")
+    # Always exercise rollback and forward even if e.g. an audio sink stalled.
+    for log in sessions:
+        verify_session(log)
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")
 
 

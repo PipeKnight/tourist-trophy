@@ -49,6 +49,11 @@ def check(work, jobs):
         if b"[peek] 00101000: 00005AA5" not in log:
             raise RuntimeError(f"EE store not observed: {log[-1500:]!r}")
         verify(stage, 2, captures=False)
+        resume = stage / ("audio-resume" + EXE)
+        run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
+            Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
+            source / "host/stretch.cpp", "-o", resume)
+        subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
         for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],

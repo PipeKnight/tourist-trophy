@@ -60,3 +60,7 @@ riding-input.patch
 first-present.patch
 virtual-rumble.patch
 final-present.patch
+present-trace.patch
+audio-resume.patch
+audio-jitter.patch
+menu-scale.patch

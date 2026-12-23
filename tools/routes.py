@@ -75,6 +75,22 @@ def presses(route):
     return [arg for press in route for arg in ("--press", press)]
 
 
+LOW_SPEC = ("low-spec", "low-spec-single")
+
+
+def set_scale(env, scale, fullscreen):
+    if scale in LOW_SPEC:
+        env.update(PS2_AUTO_SCALE="0", PS2_SCALE="1", PS2_NO_VU_THREAD="1", PS2_HW_CHECK_THREADS="0",
+                   PS2_VU_LIVE_JOBS="1", PS2_EE_LIVE_JOBS="1")
+        if scale == "low-spec-single":
+            env["PS2_ONE_THREAD"] = "1"
+        if not fullscreen:
+            env.setdefault("PS2_WINDOW_SIZE", "640x480")
+    elif scale:
+        env["PS2_SCALE"] = "2" if scale == "auto" else scale
+        env["PS2_AUTO_SCALE"] = "1" if scale == "auto" else "0"
+
+
 def set_vsync(env, vsync):
     if vsync:
         env["PS2_PRESENT_MODE"] = "fifo" if vsync == "on" else "immediate"
@@ -133,6 +149,31 @@ def verify_race_progress(out, first=12000):
             raise RuntimeError(f"Frozen race image from frame {start} through {frame}")
 
 
+def verify_replay(out):
+    """Reject the animated Replay Theater error dialog as well as a freeze."""
+    verify_race_progress(out, first=3480)
+    previous = None
+    transitions = 0
+    for path in sorted(out.glob("frame_*.ppm")):
+        frame = int(path.stem[6:])
+        if not 3480 <= frame <= 5220:
+            continue
+        # Ignore the scrolling caption and menu header. Sample a fixed grid
+        # in the scene so the test works at different internal resolutions.
+        _, dimensions, _, pixels = path.read_bytes().split(b"\n", 3)
+        w, h = map(int, dimensions.split())
+        scene = [pixels[3 * ((y*h//48)*w + x*w//64) + 1]
+                 for y in range(8, 40) for x in range(64)]
+        if previous is not None:
+            changed = sum(abs(a-b) >= 20 for a, b in zip(previous, scene))
+            if changed * 10 < len(scene):
+                continue
+            transitions += 1
+        previous = scene
+    if transitions < 2:
+        raise RuntimeError("No substantial scene changes after Play; inspect Replay Theater for errors")
+
+
 def verify_save(out, card):
     log = (out / "boot.log").read_text(errors="replace")
     if not re.search(r"\[mc\] card use so far: \d+ page reads, [1-9]\d* page writes, [1-9]\d* block erases", log):
@@ -144,6 +185,28 @@ def verify_save(out, card):
     if not any(path.read_bytes() == original for path in (out / "qa.backups").glob("*.ps2")):
         raise RuntimeError("No matching backup of the original card")
     print("New card persisted, pre-save backup matches input")
+
+
+def presentation(out, stats):
+    # SDL may coalesce multiple completed readbacks into a single flip.
+    # Count returns independently of both display dispatches and vblanks.
+    rows = (out / "presents.txt").read_text().splitlines()
+    clocks = []
+    for row in rows:
+        api, value = row.split()
+        if api != stats["presenter"] or not math.isfinite(float(value)):
+            raise RuntimeError(f"Unexpected presentation trace: {row}")
+        clocks.append(float(value))
+    gaps = sorted(b-a for a, b in zip(clocks, clocks[1:]))
+    if not gaps or gaps[0] < 0 or gaps[-1] <= 0 or abs(clocks[0] - stats["first_ms"]) > 0.006:
+        raise RuntimeError("Missing or inconsistent presentation clock")
+    stats.update(presents=len(clocks), present_fps=round(1000*len(gaps)/sum(gaps), 2),
+                 present_worst_ms=round(gaps[-1], 3), present_over50=sum(g > 50 for g in gaps),
+                 present_over100=sum(g > 100 for g in gaps))
+    for p in (50, 95, 99):
+        stats[f"present_p{p}"] = round(gaps[math.ceil(len(gaps)*p/100)-1], 3)
+    print(f"{len(clocks)} {stats['presenter']} returns, {stats['present_fps']} per second, "
+          f"worst gap {stats['present_worst_ms']} ms")
 
 
 def timing(out):
@@ -175,6 +238,8 @@ def timing(out):
     stats = {"presenter": present[1] if present else None, "first_ms": float(present[2]) if present else None}
     if present:
         print(f"First {present[1]} present returned after {present[2]} ms")
+    if (out / "presents.txt").is_file() or "PS2_PRESENT_TRACE=" in log:
+        presentation(out, stats)
     for p in (50, 95, 99):
         stats[f"p{p}"] = wall[math.ceil(len(wall)*p/100)-1]
     print("Wall p50/p95/p99 (ms):", stats["p50"], stats["p95"], stats["p99"])
@@ -188,6 +253,8 @@ def timing(out):
     stats.update(zip(("consumed_s", "played_s", "stretched_s", "at_limit_s"),
                      map(float, stretch.groups()) if stretch else (None,) * 4))
     stats["dry_frames"] = [int(f) for f in re.findall(r"sound ran dry at frame (\d+)", log)]
+    reset = re.search(r"\[audio\] discarded ([\d.]+) s of queued audio on reset", log)
+    stats["discarded_s"] = float(reset[1]) if reset else 0.0
     stats["worst_frame"] = int(max(rows, key=lambda row: float(row["wall_ms"]))["frame"])
     stats["queue_min_ms"] = min(float(row["audio_ms"]) for row in rows)
     stats["queue_max_ms"] = max(float(row["audio_ms"]) for row in rows)
@@ -264,6 +331,10 @@ def main():
     parser.add_argument("--widescreen", action="store_true")
     parser.add_argument("--check-viewport", action="store_true")
     parser.add_argument("--timed", action="store_true", help="paced window, no screen capture")
+    scale = parser.add_mutually_exclusive_group()
+    scale.add_argument("--auto-scale", action="store_true", help="start at 2x and enable live fallback to 1x")
+    scale.add_argument("--low-spec", choices=LOW_SPEC)
+    parser.add_argument("--hitch-ms", type=int, help="trace slow frames (diagnostic; changes submission timing)")
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--triggers", action="store_true", help="drive via virtual SDL triggers")
     profile.add_argument("--wheel", action="store_true", help="drive via virtual SDL wheel and pedals")
@@ -283,6 +354,10 @@ def main():
         parser.error("Replay requires the desktop Laguna checkpoint without additional presses")
     if args.timed and (args.reference or args.save):
         parser.error("Timing runs cannot capture frames or states")
+    if (args.auto_scale or args.low_spec) and not args.timed:
+        parser.error("Use --timed for a paced Auto Scale or Low Spec trial")
+    if args.hitch_ms is not None and (not args.timed or args.hitch_ms <= 0):
+        parser.error("Hitch logging needs --timed and a positive threshold")
     read_only = args.route in ("reload", "school", "rankings", "play-replay")
     if args.resume and (read_only or args.route == "photo-lab"):
         parser.error("A memory card reload must start from boot")
@@ -319,7 +394,8 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
            k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
                  "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
-                 "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY")}
+                 "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_DECODE", "PS2_PACE",
+                 "PS2_AUDIO_WAIT_VIDEO", "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET")}
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_NO_LOG_COPY="1", PS2_WINDOW_TITLE="Tourist Trophy • QA")
     if args.desktop:
@@ -346,7 +422,11 @@ def main():
             encoding="ascii")
         env.update(PS2_PAD_PROFILE="racing-triggers", PS2_PAD_SCRIPT=str(out / "pad.txt"), PS2_PAD_LOG="1")
     if args.timed:
-        env.update(PS2_NO_LIMIT="0", PS2_FRAME_LOG="frames.txt", PS2_AUDIO_HEARD="heard.wav",
+        set_scale(env, "auto" if args.auto_scale else args.low_spec, args.fullscreen)
+        if args.hitch_ms:
+            env["PS2_HITCH_LOG"] = str(args.hitch_ms)
+        env.update(PS2_NO_LIMIT="0", PS2_FRAME_LOG="frames.txt", PS2_PRESENT_TRACE="presents.txt",
+                   PS2_AUDIO_PUSHLOG="pushes.txt", PS2_AUDIO_HEARD="heard.wav",
                    PS2_AUDIO_DUMP="mixed.wav", PS2_DUMP_AUDIO="chip.wav")
     else:
         command.extend(["--frame-every", str(args.every), "--frames-dir", "."])
@@ -362,7 +442,7 @@ def main():
     if args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)
     if args.route == "play-replay" and not args.timed and frames >= 5220:
-        verify_race_progress(out, first=3480)
+        verify_replay(out)
     if virtual:
         verify_input(out, args.wheel)
     if args.timed:

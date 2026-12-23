@@ -1,0 +1,117 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1655,6 +1655,22 @@
+     }
+     if (no_limit()) return;
+-    static bool stuck = false;  // the device took no sound for a second; the clock paces the game until it takes some again
++    static bool stuck = false;
++    // A resumed consumer running at the producer's rate cannot catch up
++    // with half a second of stale audio. Discard it on the device thread,
++    // once, at its first callback. Keep the game clock running meanwhile.
++    const auto device_stopped = [] {
++        g_pipe->flush();
++        stuck = true;
++        std::fprintf(stderr, "[audio] the device stopped consuming sound; restarting from current audio on its next callback\n");
++    };
++    if (stuck && !g_pipe->full()) {
++        // Dropped pushes during the outage are not slow emulation.
++        g_pipe->reset_cadence();
++        stuck = false;
++        g_last = 0;
++    } else if (stuck) {
++        note_audio();
++    }
+     if (g_audio && !audio_paced() && !stuck) {
+         g_pipe->frame(audio_seconds());
+         const double started = audio_seconds();
+@@ -1673,14 +1689,12 @@
+         const double hold = audio_seconds();
++        const double before = g_pipe->queued_ms();
+-        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) SDL_Delay(1);
++        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
+         const double waited = audio_seconds() - started;
+         g_pipe->note_wait(waited);
+         note_audio();
+-        if (audio_seconds() - hold >= 1.0) {
+-            std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
+-            stuck = true;
+-        }
++        if (before > 3.0 * kSteerMs && g_pipe->queued_ms() >= before) device_stopped();
+         return;
+     }
+-    if (g_audio && !(stuck && g_pipe->full())) {
++    if (g_audio && !stuck) {
+         // The audio device clock paces emulation: wait while more than ~80 ms of sound is waiting. The pipe times the game between
+         // the frames (how much it slows down decides how much the sound is stretched) and does not count this wait as slowness.
+@@ -1687,11 +1701,10 @@
+         g_pipe->frame(audio_seconds());
+         const double started = audio_seconds();
+-        while (g_pipe->full() && audio_seconds() - started < 1.0) SDL_Delay(1);  // at most a second: a stopped device must not hold the game
++        while (g_pipe->full() && audio_seconds() - started < 0.25) SDL_Delay(1);
+         const double waited = audio_seconds() - started;
+         g_pipe->note_wait(waited);
+         note_audio();
+-        if (!stuck && waited >= 1.0) std::fprintf(stderr, "[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does\n");
+-        stuck = waited >= 1.0;
++        if (g_pipe->full()) device_stopped();
+         return;
+     }
+     const std::uint64_t frequency = SDL_GetPerformanceFrequency();
+@@ -2101,6 +2114,8 @@
+         std::fprintf(stderr, "[audio] the device got %.2f s of sound in %.2f s; the queue ran dry %llu times (about %.2f s of silence in between), %llu samples dropped\n",
+                      static_cast<double>(s.pushed) / 48000.0, wall, static_cast<unsigned long long>(s.dry), static_cast<double>(s.silence) / 48000.0,
+                      static_cast<unsigned long long>(s.dropped));
++        if (s.discarded > 0.0)
++            std::fprintf(stderr, "[audio] discarded %.3f s of queued audio on reset\n", s.discarded / 48000.0);
+         if (g_pipe->config().stretch)
+             std::fprintf(stderr, "[audio] stretching: %.2f s of game sound played as %.2f s, %.2f s of that stretched (slowest tempo x%.2f; %.2f s at the limit of x%.1f, where it runs dry like without stretching)\n",
+                          s.consumed / 48000.0, static_cast<double>(s.played) / 48000.0, static_cast<double>(s.stretched) / 48000.0, 1.0 / s.slowest,
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -84,6 +84,7 @@
+     double consumed = 0;                    // game frames those made up
+     double slowest = 1.0;                   // slowest tempo asked for
+     double first = -1.0, last = -1.0;       // device time of the first sound and of the latest block
++    double discarded = 0;                   // queued game frames skipped by a flush
+ };
+ 
+ // A copy of what the device thread plays, for the dump files; the emulation thread takes it away.
+@@ -106,6 +107,13 @@
+     void push(const std::int16_t *lr, std::size_t frames, double now);
+     // Once per video frame, before the wait for the sound: how fast the game runs is measured between these.
+     void frame(double now);
++    void reset_cadence() {
++        marks_count_ = 0;
++        rate_.store(1.0, std::memory_order_relaxed);
++        frame_gap_.store(0.0, std::memory_order_relaxed);
++        pace_limit_ms_ = config_.pace_ms;
++        last_push_t_ = -1.0;
++    }
+     // Seconds the emulation spent waiting for the sound (that is not slowness of the game).
+     void note_wait(double seconds) { wait_since_ += seconds; }
+     // Sound waiting, in milliseconds of game time (what the title bar shows).
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -343,7 +343,13 @@
+ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t)) {
+     device_block_ms_.store(frames * 1000.0 / kRate, std::memory_order_relaxed);
+     if (flush_.exchange(false, std::memory_order_relaxed)) {
++        const double before = stretcher_.position();
+         stretcher_.flush();
++        position_.store(stretcher_.position(), std::memory_order_relaxed);
++        {
++            std::lock_guard<std::mutex> lock(stats_mutex_);
++            stats_.discarded += stretcher_.position() - before;
++        }
+         if (config_.stretch && playing_) {
+             starved_ = true;
+             fade_in_ = true;
+@@ -447,7 +453,7 @@
+     if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
+     stats_.first = first_;
+     stats_.last = now;
+-    stats_.consumed = stretcher_.position();
++    stats_.consumed = stretcher_.position() - stats_.discarded;
+ }
+ 
+ PipeStats SoundPipe::stats() const {

@@ -1,0 +1,38 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -60,3 +60,4 @@
+ #ifdef PS2_GPU
++#include "../runtime/src/gs/gpu/gpu.hpp"
+ #include "../runtime/src/gs/gpu/overlay.hpp"  // the quick menu's panel in the WebGPU present pass
+ #endif
+@@ -1075,13 +1076,22 @@
+     // Apply just the final choice. Intermediate F1 values can each trigger a shader build.
+     if (g_menu_scale) {
+-        g_auto_scale.enabled = false;
+-        g_scale_transient = g_menu_scale > 4;
+-        g_scale_now = g_scale_next = g_menu_scale;
+-        if (!g_scale_transient) g_keys.scale = g_menu_scale;
++        const auto requested = static_cast<std::uint32_t>(g_menu_scale);
+         g_menu_scale = 0;
+-        if (static_cast<int>(ps2::video_scale()) != g_scale_next)
+-            ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
+-        if (!g_scale_transient) rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
+-        std::fprintf(stderr, "[menu] applied final resolution %dx\n", g_scale_next);
++        // This is the render thread. Keep the guest and its audio queue
++        // paused until the driver has finished building the new pipelines.
++#ifdef PS2_GPU
++        if (ps2::gs::gpu::mode() != ps2::gs::gpu::Mode::off)
++            ps2::gs::gpu::set_scale(requested);
++        else
++#endif
++            ps2::set_video_scale(requested);
++        if (ps2::video_scale() == requested) {
++            g_auto_scale.enabled = false;
++            g_scale_transient = requested > 4;
++            g_scale_now = g_scale_next = static_cast<int>(requested);
++            if (!g_scale_transient) g_keys.scale = g_scale_next;
++            if (!g_scale_transient) rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
++            std::fprintf(stderr, "[menu] applied final resolution %dx\n", g_scale_next);
++        }
+     }
+     g_menu.close();

@@ -1,0 +1,34 @@
+--- a/runtime/include/ps2/first_present.hpp
++++ b/runtime/include/ps2/first_present.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "ps2/os.hpp"
+ #include <atomic>
+ #include <chrono>
+ #include <cstdio>
+@@ -9,17 +10,22 @@
+ using Clock = std::chrono::steady_clock;
+ inline Clock::time_point start;
+ inline std::atomic<bool> pending{false};
++inline std::FILE *trace = nullptr;
+ 
+ inline void begin() {
+     start = Clock::now();
+     pending.store(std::getenv("PS2_FRAME_LOG") != nullptr);
++    const auto path = os::env("PS2_PRESENT_TRACE");
++    if (!path.empty()) trace = os::open(path, "w");
+ }
+ 
+ // The first guest present call returned. This is not a scan-out timestamp.
+ inline void presented(const char *api) {
+-    if (!pending.load(std::memory_order_relaxed) || !pending.exchange(false)) return;
++    if (!trace && !pending.load(std::memory_order_relaxed)) return;
+     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+-    std::fprintf(stderr, "[startup] first %s guest present returned %.2f ms after main\n", api, ms);
++    if (trace) std::fprintf(trace, "%s %.6f\n", api, ms);
++    if (pending.exchange(false))
++        std::fprintf(stderr, "[startup] first %s guest present returned %.2f ms after main\n", api, ms);
+ }
+ 
+ }  // namespace ps2::startup

@@ -25,8 +25,13 @@ def main():
     p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan"), default=["dx12", "vulkan"])
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
-    p.add_argument("--single-scale", action="store_true", help="skip initial compilation of 2×–4× pipelines")
+    startup = p.add_mutually_exclusive_group()
+    startup.add_argument("--single-scale", action="store_true", help="skip initial compilation of 2×–4× pipelines")
+    startup.add_argument("--compare-startup", action="store_true", help="pair standard and quick startup")
     p.add_argument("--latency", type=int, choices=range(1, 9), help="WebGPU maximum queued frames")
+    p.add_argument("--sampling", nargs="+", choices=("predecode", "direct"), default=["predecode"])
+    p.add_argument("--presenters", nargs="+", choices=("standard", "sdl"), default=["standard", "sdl"])
+    p.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = p.parse_args()
     compiler = shutil.which("clang++")
     if not compiler or args.rounds < 1:
@@ -35,18 +40,25 @@ def main():
     print(stage, flush=True)
     shutil.copyfile(args.game / "SCUS_975.02", stage / "SCUS_975.02")
     print("Runner", fingerprint(args.runner), "state", fingerprint(args.state), flush=True)
-    matrix = [(device, api, presenter, mode) for device in args.devices for api in args.apis
-              for presenter in ("standard", "sdl") for mode in ("immediate", "fifo")]
+    startup_modes = (False, True) if args.compare_startup else (args.single_scale,)
+    matrix = [(device, api, presenter, mode, sampling, quick) for device in args.devices for api in args.apis
+              for presenter in args.presenters for mode in args.modes for sampling in args.sampling
+              for quick in startup_modes]
     trials = []
     if args.cold:
         for device in args.devices:
             for api in args.apis:
-                trials.extend((0, phase, (device, api, "standard", "immediate")) for phase in ("cold", "repeat"))
+                trials.extend((0, phase, (device, api, "standard", "immediate", "predecode", args.single_scale))
+                              for phase in ("cold", "repeat"))
     for i in range(args.rounds):
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
-    reference_audio = None
-    for number, phase, (device, api, presenter, mode) in trials:
-        run = f"{number}-{device}-{api}-{presenter}-{mode}-{phase}"
+    # 432,000 frames of 48 kHz stereo from the original controller capture.
+    reference_audio = "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f"
+    columns = None
+    for number, phase, (device, api, presenter, mode, sampling, quick) in trials:
+        run = f"{number}-{device}-{api}-{presenter}-{mode}-{sampling}-{phase}"
+        if quick:
+            run += "-quick"
         print(run, flush=True)
         if phase == "warm":
             cache = stage / f"vu-{run}"
@@ -54,13 +66,15 @@ def main():
         else:
             cache = stage / f"vu-{device}-{api}"
         env = dict(os.environ, PS2_VU_CXX=compiler, PS2_SCALE="1", PS2_GPU_BACKEND=api,
+                   PS2_DECODE="1" if sampling == "predecode" else "0",
                    PS2_PRESENT_MODE=mode, PS2_WINDOW_SIZE="1280x720", PS2_FRAME_TIMER="0" if args.timer_off else "1")
         for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
-                    "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY"):
+                    "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_PACE", "PS2_AUDIO_WAIT_VIDEO",
+                    "PS2_QA_FIRST_PRESENT_STALL"):
             env.pop(key, None)
         if args.latency and presenter == "standard":
             env["PS2_FRAME_LATENCY"] = str(args.latency)
-        if args.single_scale:
+        if quick:
             env["PS2_PREWARM_STANDARD"] = "0"
         if device == "low":
             env["PS2_GPU_LOW_POWER"] = "1"
@@ -82,6 +96,13 @@ def main():
         marker = f"vsync flag {int(vsync)}" if presenter == "sdl" else f"presenting with {mode.title()} "
         if not adapter or adapter[2] != ("Vulkan" if api == "vulkan" else "Direct3D 12") or marker not in log:
             raise RuntimeError(f"Unexpected GPU or presentation mode in {out}")
+        if presenter == "standard" and f"frame latency {args.latency or 'default'}\n" not in log:
+            raise RuntimeError(f"Unexpected swap chain latency in {out}")
+        if ("[gpu] prepared 2x programs" in log) == quick:
+            raise RuntimeError(f"Unexpected shader preparation in {out}")
+        counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
+        if not counts or (int(counts[1]), int(counts[2])) != (118037, 9615 if sampling == "predecode" else 0):
+            raise RuntimeError(f"Unexpected texture sampling path in {out}")
         if (("Intel" if device == "low" else "NVIDIA") not in adapter[1] or
                 "[video] requested 1280x720, SDL 1280x720, windowed" not in log or
                 "[video] render 1x 640x448" not in log or "[state] loaded frame 4050" not in log or
@@ -89,19 +110,23 @@ def main():
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
-        if reference_audio is None:
-            reference_audio = stats["chip_sha256"]
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
                 stats["pictures"] != 540 or stats["displays"] != 540 or stats["intervals"] != 539 or
+                not 432 <= stats.get("presents", 0) <= 540 or
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
         report = stage / "results.csv"
-        record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not args.single_scale,
+        record = dict(run=run, path=out.name, adapter=adapter[1], prewarm=not quick,
+                      sampling=sampling, raster=int(counts[1]), decode=int(counts[2]),
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off, **stats)
+        if columns is None:
+            columns = list(record)
+        elif record.keys() != set(columns):
+            raise RuntimeError(f"Timing fields changed during the benchmark: {out}")
         with report.open("a", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=record)
+            writer = csv.DictWriter(stream, fieldnames=columns)
             if not stream.tell():
                 writer.writeheader()
             writer.writerow(record)

@@ -99,6 +99,12 @@ and 133 erases. The backup matched the input. A new process showed the 23 KB
 Single Race entry at 2:42.930 and played it through frame 5220. The card
 before and after playback had SHA-256
 `8cce610e84cf0813d38f50d7ff13b850d81a1e96ff4c062860ea18bfae5f2625`.
+Playback of an imported PCSX2 2.8.2 recording failed. The error dialog
+animates its OK button and scrolls the footer, so changing frame hashes alone
+passed it incorrectly. `verify_replay` now also requires two substantial
+scene changes in the central band after Play. It rejected the error and
+accepted both Windows runs and the Linux playback above. See the [cross-load
+tests](ACCEPTANCE.md#replay-interoperability) before transferring a card.
 
 **Photo Mode.** In a separate staged run, Best Shot Photo produced twelve
 thumbnails. Saving the front view of the Honda to slot 1 showed Save successful
@@ -113,6 +119,17 @@ the preview from power-on in 6,720 frames (33,030,242,133 cycles, 907 reads,
 for byte. The saved picture is compressed: the upper 390 lines differed
 from the original shot by 2.126 / 1.908 / 3.403 levels on average.
 
+The full `--route save-photo --card INITIAL --every 180` Windows run
+completed the two laps and saved the picture without a state restore:
+25,620 frames, 125,927,610,760 cycles, 25,559 new pictures, 909 reads,
+1,606 writes and 138 erases. `mcformat.py check` found no ECC errors.
+The new card's SHA-256 was
+`5b4d70c51833adcf23c765501efee6053ffef8534de8d60bb6b2afc302c7164c`.
+A separate Photo Lab boot read 909 pages and autosaved (694 writes, 53
+erases), with the same hash on its pre-write backup. The upper 390 lines
+of the restored preview at frame 6720 differed from the original frame
+23040 by 2.137 / 1.923 / 3.449 RGB levels on average.
+
 **Other routes.** From TT World after N-1, Right opens Challenge Mode and
 its bike manufacturer selector, Down opens Practice and its circuit list,
 Down then Right opens Photo Mode. A fresh card showed empty photo and replay
@@ -123,6 +140,12 @@ Trial for 7,620 frames (37,453,876,024 cycles, 391 card reads and no writes).
 Select cycled through chase, handlebars and road views. The clock started
 after the line and advanced from 0:00.663 at frame 6240 to 0:20.663 at 7440.
 The stand, chain-link fence, distant hills and rider shadow are visible.
+Repeating from 4620 at 2× produced 3,000 new pictures in 3,000 refreshes
+and identical final cycles. On 25 paired captures (4680–7560, step 120)
+the largest per-channel mean error after downsampling was 5.539 at 6840.
+At 5280 and 7200 both scales show the road through the tinted windscreen,
+the same fence geometry and hill outlines. These views do not establish
+working rear-view reflections.
 
 ## 2026-12-22 · US NTSC headless reference
 

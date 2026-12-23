@@ -1,0 +1,16 @@
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -314,6 +314,13 @@
+     const double overdue = std::clamp(gap + 0.002, 0.022, 0.040);
+     // A producer can be waiting on a full queue. Only spend the extra
+     // reserve on a short interruption to otherwise healthy playback.
++    // A late clock wake can be followed by two short frames. Starting
++    // WSOLA here permanently moves the movie samples even when the next
++    // whole device block fits with a full search window left over.
++    const double block = device_block_ms_.load(std::memory_order_relaxed);
++    const double lookahead = Stretcher::lookahead() * 1000.0 / kRate;
++    if (rate >= kHealthy && gap <= 0.020 && !stretcher_.stretching() &&
++        now - last < 0.040 && waiting_ms > block + lookahead) return 1.0;
+     const bool overdue_push = last >= 0.0 && now - last > overdue && waiting_ms < config_.pace_ms;
+     const bool stalled = overdue_push && rate >= kHealthy && now - last >= 0.032;
+     const bool normal = deadline >= 0.0 && now >= deadline && !stalled;

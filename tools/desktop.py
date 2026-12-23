@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from probe import verify
-from routes import LAGUNA, presses, set_vsync
+from routes import LAGUNA, LOW_SPEC, presses, set_scale, set_vsync
 from translate import fingerprint
 
 
@@ -241,9 +241,9 @@ def play(args, slot, compiler):
     env.update(PS2_PAD_PROFILE=args.controls, PS2_NO_LOG_COPY="1")
     if args.size:
         env["PS2_WINDOW_SIZE"] = args.size
-    if args.scale:
-        env["PS2_SCALE"] = "2" if args.scale == "auto" else args.scale
-        env["PS2_AUTO_SCALE"] = "1" if args.scale == "auto" else "0"
+    set_scale(env, args.scale, args.fullscreen)
+    if args.quick_start:
+        env["PS2_PREWARM_STANDARD"] = "0"
     set_vsync(env, args.vsync)
     if args.presentation == "sdl":
         env["PS2_SDL_RENDERER"] = "1"
@@ -279,9 +279,11 @@ def main():
     p.add_argument("--jobs", type=int, default=min(6, os.cpu_count() or 1))
     p.add_argument("--api", choices=("auto", "vulkan", "dx12", "software"), default="auto")
     p.add_argument("--presentation", choices=("standard", "sdl"), default="standard")
+    p.add_argument("--quick-start", action="store_true",
+                   help="Defer unused 1x–4x shaders until the first manual resolution change")
     p.add_argument("--controls", "--controller-layout", choices=("classic", "racing-triggers", "wheel"),
                    default="classic")
-    p.add_argument("--scale", "--render-scale", choices=("auto", "1", "2", "3", "4", "6", "8"))
+    p.add_argument("--scale", "--render-scale", choices=("auto", "1", "2", "3", "4", "6", "8", *LOW_SPEC))
     p.add_argument("--size", "--window-size", help="window width x height, e.g. 2560x1440")
     p.add_argument("--fullscreen", action="store_true")
     p.add_argument("--widescreen", action="store_true")

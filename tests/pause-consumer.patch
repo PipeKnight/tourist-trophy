@@ -1,0 +1,16 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1648,6 +1648,13 @@
+ void pace() {
++    // QA-only: suppress actual callbacks while the producer keeps running.
++    const auto frame = ps2::frames_run();
++    if (g_audio && (frame == 4170 || frame == 4260)) {
++        SDL_PauseAudioDevice(g_audio, frame == 4170);
++        std::fprintf(stderr, "[test] device %s at frame %llu\n", frame == 4170 ? "paused" : "resumed",
++                     static_cast<unsigned long long>(frame));
++    }
+     // The first blocking readback can land after five frames. Keep the first
+     // samples queued until that present returns, then resume normal pacing.
+     // Always release before the queue can reach the clock pacing ceiling.
+     if (g_audio_start_frames && (--g_audio_start_frames == 0 || g_pipe->queued_ms() >= 135.0)) {
+         g_audio_start_frames = 0;

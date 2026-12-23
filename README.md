@@ -58,10 +58,17 @@ directory is for tools, generated code and warmed programs.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9
-  request), `--scale 1` or `--scale 2`, `--vsync on|off`. Auto scale can
+  request), `--scale 1` or `--scale 2`, `--vsync on|off`. `--scale auto` can
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
+- **Quick start**: `--quick-start` skips advance preparation of unused 1×–4×
+  shaders. The first manual change to another scale may pause while the
+  driver compiles it. Initial game setup is still required.
+- **Low Spec**: `--scale low-spec` starts at 1× without a separate VU thread.
+  `--scale low-spec-single` also runs the game and drawing on one thread.
+  Both limit background compilation to one job and default to a 640×480
+  window unless you choose a size or fullscreen.
 
 ### Finding saved results
 
@@ -70,6 +77,10 @@ Best field reads zero. After an Arcade race, choose **Save Replay**. In
 **Replay Theater**, select the recorded movie, move right to Play and confirm.
 For pictures saved with **Best Shot Photo**, open **Photo Lab → Photo**.
 The initial Film list can be empty even when a photo is on the card.
+
+Keep a separate copy of your card when moving between this build and PCSX2.
+Both read the tested N-1 license result, but Motegi replays only played on
+the system that recorded them. The other system showed “Data is corrupted.”
 
 ## Developer builds
 

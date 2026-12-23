@@ -90,6 +90,10 @@ def smoke(program, temp):
     version = subprocess.check_output([program, "--version"], text=True).strip()
     if version != "Tourist Trophy Recomp " + VERSION:
         raise RuntimeError(f"Unexpected version: {version}")
+    help_text = subprocess.check_output([program, "--help"])
+    for flag in (b"--prepare", b"--direct", b"--controls", b"--quick-start", b"--vsync"):
+        if flag not in help_text:
+            raise RuntimeError(f"Missing player option {flag!r} in {program.name}")
     wrong = temp / "not a DVD [test].iso"
     wrong.write_bytes(b"invalid")
     check = subprocess.run([program, "--inspect-disc", "--disc", wrong], capture_output=True)

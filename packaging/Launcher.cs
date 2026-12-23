@@ -93,8 +93,9 @@ class Launcher {
             Console.WriteLine("Tourist Trophy Recomp --disc IMAGE.iso [--inspect-disc | --prepare | --direct]");
             Console.WriteLine("  [--data-dir DIR] [--setup-dir DIR] [--jobs N] [--frames N] [--no-card]");
             Console.WriteLine("  [--controls classic|racing-triggers|wheel] [--api auto|dx12|vulkan|software]");
-            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--widescreen] [--scale auto|1|2|3|4|6|8]");
-            Console.WriteLine("  [--presentation standard|sdl] [--vsync on|off]");
+            Console.WriteLine("  [--fullscreen] [--size WIDTHxHEIGHT] [--widescreen]");
+            Console.WriteLine("  [--scale auto|1|2|3|4|6|8|low-spec|low-spec-single]");
+            Console.WriteLine("  [--presentation standard|sdl] [--vsync on|off] [--quick-start]");
             return 0;
         }
         bool interactive = args.Count == 0;

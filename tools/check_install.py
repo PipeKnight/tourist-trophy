@@ -14,6 +14,29 @@ import zipfile
 from desktop import LIB, RUNNER, fingerprint, valid
 
 
+def verify_session(log):
+    """Check the 600-refresh installed-player smoke run, including the output device."""
+    text = log.read_text(errors="replace")
+    if ("[mc] card in slot 1" not in text or not re.search(
+            r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text)):
+        raise RuntimeError(f"Expected read-only card use: {log}")
+    if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
+        raise RuntimeError(f"Expected precompiled VU libraries: {log}")
+    if ("[ee] stopped after 600 frames, 2949134438 cycles: frame limit reached" not in text or
+            "[pace] 594 new pictures in 600 refreshes" not in text):
+        raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
+    audio = re.search(r"the device got ([\d.]+) s of sound in ([\d.]+) s; the queue ran dry "
+                      r"(\d+) times .*?, (\d+) samples dropped", text)
+    playback = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s", text)
+    if (not audio or abs(float(audio[1]) - 9.86) > 0.02 or float(audio[2]) <= 0 or
+            not playback or not 9.59 <= float(playback[1]) <= 9.88 or float(playback[2]) < 9.59 or
+            "[audio] discarded" in text or
+            int(audio[3]) or int(audio[4]) or "device stopped consuming" in text or "took no sound" in text):
+        raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
+    print(f"594 pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
+          f"in {audio[2]} s, no underruns or drops")
+
+
 def simultaneous_bootstrap(programs, root, data, disc):
     # Force both launchers through the actual PowerShell download stage.
     # The invalid job count stops Python before either starts compilation.
@@ -42,7 +65,7 @@ def main():
     parser.add_argument("program", type=Path, help="portable EXE or AppImage")
     parser.add_argument("archive", type=Path, help="Easy Setup ZIP or extracted AppRun")
     parser.add_argument("disc", type=Path)
-    parser.add_argument("card", type=Path, help="known good card to copy")
+    parser.add_argument("card", type=Path, help="reference N-1 gold card to copy")
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--api", default="auto")
@@ -137,7 +160,7 @@ def main():
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
-                                                      "racing-triggers", "--size", "1280x720"))]:
+                                                      "racing-triggers", "--size", "1280x720", "--quick-start"))]:
         if "Reusing verified EE build" not in invoke(exe, name, *options) or receipt.stat().st_mtime_ns != before:
             raise RuntimeError(f"{name} did not reuse the prepared installation")
     # Simulate three independent losses together. The case is confined to
@@ -159,13 +182,11 @@ def main():
     logs = sorted((data / "logs").glob("*.log"))
     if len(logs) != 2:
         raise RuntimeError(f"Expected two session logs, found {len(logs)}")
+    first = logs[0].read_text(errors="replace")
+    if "PS2_PREWARM_STANDARD=0" not in first or "[gpu] prepared 2x programs" in first:
+        raise RuntimeError("The installed player ignored --quick-start")
     for log in logs:
-        lines = log.read_text(errors="replace")
-        if "[mc] card in slot 1" not in lines or not re.search(
-                r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", lines):
-            raise RuntimeError(f"Expected read-only card use: {log}")
-        if not re.search(r"loaded [1-9]\d* compiled vector programs", lines):
-            raise RuntimeError(f"Expected precompiled VU libraries: {log}")
+        verify_session(log)
 
 
 if __name__ == "__main__":
