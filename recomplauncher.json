@@ -10,12 +10,12 @@
     "check": {"iso9660": "TT.VOL", "ids": ["SCUS-97502"]}
   }],
   "prepare": {
-    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
+    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"],
     "args": ["--prepare", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"],
     "label": "Compile the game from your DVD and warm the first race"
   },
   "start": {
-    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage"],
+    "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"],
     "args": ["--direct", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
   },
   "settings": [

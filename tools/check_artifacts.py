@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import tarfile
@@ -16,8 +17,9 @@ from translate import fingerprint
 EXE = "TouristTrophy-Windows-x64.exe"
 EASY = "TouristTrophy-Easy-Setup-Windows-x64.zip"
 TAR = "TouristTrophy-Linux-x64.tar.gz"
+MAC = "TouristTrophy-macOS-arm64.zip"
 EXPECTED = {"Windows-X64": {EXE, EASY}, "Linux-X64": {TAR, "TouristTrophy-Linux-x64.AppImage"},
-            "macOS-ARM64": {"TouristTrophy-macOS-arm64.dmg"}}
+            "macOS-ARM64": {"TouristTrophy-macOS-arm64.dmg", MAC}}
 
 
 def sources(payload):
@@ -77,7 +79,30 @@ def verify(root):
     inputs = sources(win["runtime.zip"])
     if inputs != sources(linux["runtime.zip"]):
         raise RuntimeError("Embedded runtime source mismatch")
-    print(f"Easy Setup matches portable EXE and profile; {len(inputs)} matching Windows/Linux runtime files")
+    with zipfile.ZipFile(files[MAC]) as archive:
+        prefix = "TouristTrophy.app/Contents/"
+        resources = prefix + "Resources/"
+        entry = prefix + "MacOS/TouristTrophy"
+        expected = {PROFILE.name, entry, prefix + "Info.plist", prefix + "_CodeSignature/CodeResources"}
+        expected.update(resources + name for name in common | {"tt-disc", "AppRun"})
+        if sorted(archive.namelist()) != sorted(expected) or archive.read(PROFILE.name) != PROFILE.read_bytes():
+            raise RuntimeError("Unexpected Mac bundle contents or profile")
+        info = plistlib.loads(archive.read(prefix + "Info.plist"))
+        if (info["CFBundleExecutable"] != "TouristTrophy" or
+                info["CFBundleShortVersionString"] != VERSION.split("-")[0] or
+                archive.read(resources + "AppRun") != source_bytes(ROOT / "packaging/AppRun")):
+            raise RuntimeError("Wrong Mac entry point or version")
+        for name in (entry, resources + "tt-disc"):
+            if not (archive.getinfo(name).external_attr >> 16) & 0o111:
+                raise RuntimeError(f"Missing execute permission: {name}")
+        if (any(archive.read(resources + name) != win[name] for name in common - {"runtime.zip"}) or
+                sources(archive.read(resources + "runtime.zip")) != inputs):
+            raise RuntimeError("Mac support files differ from Windows/Linux")
+    programs = json.loads(PROFILE.read_bytes())
+    for task in ("prepare", "start"):
+        if set(programs[task]["program"]) != {EXE, "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"}:
+            raise RuntimeError(f"Missing or unexpected launcher target for {task}")
+    print(f"Both ZIP profiles match; {len(inputs)} matching Windows/Linux/macOS runtime files")
     return files
 
 

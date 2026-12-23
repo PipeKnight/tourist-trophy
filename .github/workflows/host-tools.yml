@@ -70,6 +70,10 @@ jobs:
             hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" local/packages/*.dmg
             trap 'hdiutil detach -quiet "$mount"' EXIT
             codesign --verify --strict "$mount/TouristTrophy.app"
+            unzip -q local/packages/*-macOS-arm64.zip -d local/mac
+            cmp recomplauncher.json local/mac/recomplauncher.json
+            diff -qr "$mount/TouristTrophy.app" local/mac/TouristTrophy.app
+            codesign --verify --strict local/mac/TouristTrophy.app
             cp -R "$mount/TouristTrophy.app/Contents/Resources" local/support
           else
             local/packages/*.AppImage --appimage-extract >/dev/null

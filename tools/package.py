@@ -15,7 +15,7 @@ from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from translate import fingerprint
 
 
-VERSION = "0.1.0"
+VERSION = "0.1.1-dev"
 NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
@@ -163,8 +163,9 @@ def macos(stage, app, output):
     folder = contents / "MacOS"
     folder.mkdir(parents=True)
     (app / "support").rename(contents / "Resources")
-    shutil.copyfile(LAUNCH / "AppRun", folder / NAME)
-    (folder / NAME).chmod(0o755)
+    shutil.copyfile(LAUNCH / "AppRun", contents / "Resources/AppRun")
+    run("clang", "-arch", "arm64", "-mmacosx-version-min=15.0", "-Wall", "-Werror",
+        LAUNCH / "MacLauncher.c", "-o", folder / NAME)
     (contents / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleName": "Tourist Trophy Recomp", "CFBundleExecutable": NAME,
         "CFBundleIdentifier": "io.github.pipeknight.tourist-trophy", "CFBundlePackageType": "APPL",
@@ -182,7 +183,18 @@ def macos(stage, app, output):
         smoke(mount / f"{NAME}.app/Contents/MacOS" / NAME, stage)
     finally:
         run("hdiutil", "detach", "-quiet", mount)
-    return [image]
+    bundle = output / f"{NAME}-macOS-arm64.zip"
+    with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(PROFILE, PROFILE.name)
+        for path in sorted(contents.rglob("*")):
+            if path.is_file():
+                z.write(path, path.relative_to(stage / "distribution"))
+    extracted = stage / "unpacked"
+    run("unzip", "-q", bundle, "-d", extracted)
+    unpacked = extracted / f"{NAME}.app"
+    run("codesign", "--verify", "--strict", unpacked)
+    smoke(unpacked / "Contents/MacOS" / NAME, stage)
+    return [image, bundle]
 
 
 def main():

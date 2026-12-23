@@ -33,6 +33,9 @@ arm64, copy the app from the DMG to Applications. Use the same arguments with
 Python 3.10+, CMake, Ninja, curl, SDL2 development files and a C++20 Clang
 toolchain. On Ubuntu 24.04 set `CXX=clang++-18` if needed. The macOS package
 is ad-hoc signed. Package tests and actual gameplay are tracked separately.
+Development builds also include a macOS ZIP with `TouristTrophy.app`
+and `recomplauncher.json` together at the top level. The v0.1.0 release
+provides the DMG only on macOS.
 
 | Platform | Default profile |
 | --- | --- |
