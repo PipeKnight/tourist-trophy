@@ -10,7 +10,7 @@ platform does not certify the other. These are development results.
 | --- | --- | --- |
 | Disc | USA loader, CNF, TT.VOL, ELF and IOP inventory validated. `tools/check_disc.py`: relocated CNF, changed version, two custom loaders, truncated disc, foreign ID and changed PADMAN with identical EE. SLUS-20721 rejected. | Only one retail edition available. Synthetic 1.01 is a metadata test. |
 | Setup | Cache key includes reconstructed EE, boot and IOP code, backend, compiler and translation scripts. Windows and Linux interruption and repair passed below. Concurrent Windows installers downloaded four archives once. VU drain completed a 122.6 s batch. | Repeat on release packages. |
-| Graphics | Windows Vulkan viewport, pause menu, recovery and matched 1×/2× Motegi windscreen and distant scenery. UHD 770 DX12 automatic 2× → 1× tested below. | Mirrors in motion. Recheck on packaged build. |
+| Graphics | Windows Vulkan viewport, pause menu, recovery, matched 1×/2× Motegi windscreen and distant scenery, and moving full-screen rear view at Laguna. UHD 770 DX12 automatic 2× → 1× tested below. | No visible mirror surface on the tested FTR camera. Check other bikes on the packaged build. |
 | Timing and sound | Three timed NTSC movies, Music Theater, acceleration, braking, pause and menu effects passed. UHD 770 DX12 reached ≥40 FPS at 1× in multiple trials. | Heavy cold VU stalls, UHD Vulkan, sustained performance and any spoken material on release packages. |
 | Classic | Windows and Linux: 78/78 pad checks including keyboard fallback, simultaneous presses and focus loss. | Confirm physical hotplug and menus on release. |
 | Racing triggers | Both: 89/89 protocol checks, 0/64/127/255 pressure, digital priority and both Back + LB/RB release orders. Laguna: RT 127 → 255, LT 255 → release. Honda accelerated from 49 to 56 mph and stopped; idle control slowed. | Windows package `05ae30d` retested. Verify release build. |
@@ -274,6 +274,20 @@ Medians except ranges and worst intervals:
 SDL can combine pictures after readback. One Vulkan Fifo run averaged
 47.91 FPS. Do not equate complete dispatch counts with display refresh.
 
+On Intel UHD 770 DX12 at 1×, a warm Immediate run returned only 423
+times for 540 display dispatches, below the 432-return check. When two
+copies finish together, consume the older one first and retain the other
+for the next refresh. The ring still holds at most three copies. Retest:
+`--single-scale --rounds 3 --devices low --apis dx12 --presenters sdl`,
+local `978c792b…`, driver 101.7092, 1280×720, concurrent compilation.
+All six matched the guest workload, PCM and 540 display dispatches, with
+537–538 returns, no interpreted calls, dropped or discarded samples or
+underruns. Median Immediate/Fifo FPS 59.91/59.80, 1% lows 45.24/45.62.
+The third pair had one frame over 100 ms each (156.91/413.83 ms).
+Six control runs (`f4e66595…`, same state, input and 92-program cache)
+returned 457–506 times. The control and candidate batches had different
+background loads. The gain is in picture retention; stalls remain.
+
 ### Return timestamps and audio recovery
 
 `present-trace.patch` logs API returns with `PS2_PRESENT_TRACE`. These
@@ -359,6 +373,20 @@ At frame 4620 the 640×448 CPU GS and Windows Vulkan images differed by
 not change.
 
 ## Package and Apple Silicon checks
+
+From the exact source checkout, download one successful Desktop packages
+run into an empty directory, then run `python tools/check_artifacts.py DIR
+--commit FULL_SHA`. This checks the manifests, embedded sources and profile
+and requires GitHub-hosted provenance for each package from the `main`
+workflow at that revision. The launcher score and retail gameplay require
+separate checks.
+
+`1da8f58`, 0.1.0-dev, [public run 51272729496](https://github.com/PipeKnight/tourist-trophy/actions/runs/51272729496):
+all three native jobs, provenance steps and `verify-packages` passed.
+Verified all five downloads against the committed source and the public
+workflow. The Windows EXE, AppImage and extracted AppRun recognized the
+USA DVD and reported the same reconstructed ELF. The Windows job exercised
+the embedded runtime with its portable compiler and a synthetic EE program.
 
 `8f2efab`, 0.1.0-dev: all three native jobs and `verify-packages`
 (`158188003759`) passed. The five downloaded SHA-256 values matched,

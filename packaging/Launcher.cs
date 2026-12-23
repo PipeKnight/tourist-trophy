@@ -14,7 +14,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Tourist Trophy Recomp")]
 [assembly: AssemblyProduct("Tourist Trophy Recomp")]
 [assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyInformationalVersion("0.1.0-dev")]
+[assembly: AssemblyInformationalVersion("0.1.0")]
 
 class Launcher {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -86,7 +86,8 @@ class Launcher {
     static int Main(string[] command) {
         var args = new List<string>(command);
         if (args.Contains("--version")) {
-            Console.WriteLine("Tourist Trophy Recomp 0.1.0-dev");
+            Console.WriteLine("Tourist Trophy Recomp " +
+                Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion);
             return 0;
         }
         if (args.Contains("--help") || args.Contains("-h")) {

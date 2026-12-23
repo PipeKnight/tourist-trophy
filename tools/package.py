@@ -15,7 +15,7 @@ from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from translate import fingerprint
 
 
-VERSION = "0.1.0-dev"
+VERSION = "0.1.0"
 NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"

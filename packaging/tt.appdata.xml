@@ -12,6 +12,9 @@
   </description>
   <launchable type="desktop-id">io.github.PipeKnight.TouristTrophy.desktop</launchable>
   <developer id="io.github.pipeknight"><name>PipeKnight</name></developer>
-  <url type="homepage">https://github.com/PipeKnight</url>
+  <url type="homepage">https://github.com/PipeKnight/tourist-trophy</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-23" />
+  </releases>
   <categories><category>Game</category><category>SportsGame</category></categories>
 </component>

@@ -1,6 +1,6 @@
 # Tourist Trophy — static recompilation
 
-An independent developer build for Tourist Trophy (USA, PS2, SCUS-97502).
+An independent early port of Tourist Trophy (USA, PS2, SCUS-97502).
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
@@ -9,7 +9,9 @@ See [tested routes](docs/STATUS.md) and [open checks](docs/ACCEPTANCE.md).
 
 ## Desktop setup
 
-The Windows x64 EXE opens a disc picker. Easy Setup contains that same program
+Download the [Windows x64 EXE](https://github.com/PipeKnight/tourist-trophy/releases/latest/download/TouristTrophy-Windows-x64.exe)
+or choose a [package for another platform](https://github.com/PipeKnight/tourist-trophy/releases/latest).
+The Windows EXE opens a disc picker. Easy Setup contains that same program
 and its RecompLauncher profile. First setup downloads build tools and graphics
 dependencies, compiles the game and warms the first race. Allow time for this
 step. Subsequent launches verify the selected disc and reuse a compatible build.
@@ -46,7 +48,8 @@ directory is for tools, generated code and warmed programs.
 
 - **Classic** is the default. Use the D-pad or arrow keys for menus, the left
   stick or WASD to steer, Cross (Space/Enter) to accelerate, Square (B or left
-  click) to brake, Triangle (Z or right click), Circle (E) and Start (Escape).
+  click) to brake, Triangle (Z or right click), Circle (E) to look back on
+  the track and Start (Escape) to pause.
   Existing key files take priority.
 - **Racing triggers** map RT to Cross and LT to Square with analog pressure.
   The face buttons still work. Hold Back and press LB/RB for L2/R2.

@@ -2,7 +2,10 @@
 import argparse
 import hashlib
 import io
+import json
 from pathlib import Path
+import re
+import subprocess
 import tarfile
 import zipfile
 
@@ -75,9 +78,40 @@ def verify(root):
     if inputs != sources(linux["runtime.zip"]):
         raise RuntimeError("Embedded runtime source mismatch")
     print(f"Easy Setup matches portable EXE and profile; {len(inputs)} matching Windows/Linux runtime files")
+    return files
+
+
+def verify_provenance(files, commit):
+    """Require public main provenance for every download, pinned to one source commit."""
+    repo = "PipeKnight/tourist-trophy"
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("Provide the full source commit SHA")
+    runs = None
+    for path in sorted(files.values()):
+        results = json.loads(subprocess.check_output([
+            "gh", "attestation", "verify", path, "--repo", repo, "--format", "json",
+            "--source-digest", commit, "--source-ref", "refs/heads/main",
+            "--signer-workflow", f"{repo}/.github/workflows/host-tools.yml",
+            "--deny-self-hosted-runners"]))
+        digest = fingerprint(path)
+        matches = set()
+        for result in results:
+            statement = result["verificationResult"]["statement"]
+            if any(s["name"] == path.name and s["digest"]["sha256"] == digest for s in statement["subject"]):
+                invocation = statement["predicate"]["runDetails"]["metadata"]["invocationId"]
+                if re.fullmatch(rf"https://github\.com/{repo}/actions/runs/\d+/attempts/\d+", invocation):
+                    matches.add(invocation.split("/attempts/")[0])
+        runs = matches if runs is None else runs & matches
+        if not runs:
+            raise RuntimeError(f"No matching common Actions run for {path.name}")
+    print(f"Verified {len(files)} packages from {commit}: {', '.join(sorted(runs))}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="directory populated by gh run download RUN -D DIR")
-    verify(parser.parse_args().root)
+    parser.add_argument("--commit", help="also check GitHub provenance against this full commit SHA")
+    args = parser.parse_args()
+    files = verify(args.root)
+    if args.commit:
+        verify_provenance(files, args.commit)

@@ -26,19 +26,18 @@ jobs:
           python -m pip install jsonschema==4.23.0
           curl -fsSL --retry 3 https://recomplauncher.com/schema/recomplauncher.json -o "$RUNNER_TEMP/schema.json"
           python -c 'import json, jsonschema, sys; jsonschema.validate(json.load(open("recomplauncher.json")), json.load(open(sys.argv[1])))' "$RUNNER_TEMP/schema.json"
-      - name: Build and exercise the patched desktop host without a disc
+      - name: Install Linux and macOS build dependencies
         if: runner.os != 'Windows'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             command -v ninja || brew install ninja
             brew list sdl2 >/dev/null 2>&1 || brew install sdl2
-            export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
+            echo "CMAKE_PREFIX_PATH=$(brew --prefix sdl2)" >> "$GITHUB_ENV"
           else
             sudo apt-get update
             sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin
           fi
-          CXX=clang++ python tools/check_runtime.py local/desktop
       - name: Build Windows x64 tools
         if: runner.os == 'Windows'
         shell: cmd
@@ -62,6 +61,27 @@ jobs:
           else
             sha256sum --check SHA256SUMS
           fi
+      - name: Test the runtime from the mounted DMG or extracted AppImage
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            mount="$RUNNER_TEMP/tt-dmg"
+            hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" local/packages/*.dmg
+            trap 'hdiutil detach -quiet "$mount"' EXIT
+            codesign --verify --strict "$mount/TouristTrophy.app"
+            cp -R "$mount/TouristTrophy.app/Contents/Resources" local/support
+          else
+            local/packages/*.AppImage --appimage-extract >/dev/null
+            tar -C local -xzf local/packages/*.tar.gz
+            diff -qr squashfs-root/support local/TouristTrophy/support
+            mv squashfs-root/support local/support
+          fi
+          test -s local/support/runtime.zip
+          cp tools/check_runtime.py local/support/tools/
+          mkdir local/support/tests
+          cp tests/Test-AudioResume.cpp local/support/tests/
+          CXX=clang++ python local/support/tools/check_runtime.py local/desktop
       - name: Test the packaged Windows runtime with the portable toolchain
         if: runner.os == 'Windows'
         shell: pwsh
@@ -72,6 +92,7 @@ jobs:
           New-Item -ItemType Directory local/support/tests | Out-Null
           Copy-Item tests/Test-AudioResume.cpp local/support/tests/
           $tools = "$env:RUNNER_TEMP\tt-tools"
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"

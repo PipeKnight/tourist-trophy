@@ -151,8 +151,18 @@ sounds two seconds apart (RMS difference 1.88 PCM levels). The timer
 held at 0:03.650 and advanced again after Continue. These check game
 audio content separately from device pacing.
 
-**Other routes.** From TT World after N-1, Right opens Challenge Mode and
-its bike manufacturer selector, Down opens Practice and its circuit list,
+**Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.
+After accepting the explanation, Down → Honda → FTR '05 → Tricolore
+opened Autumn Ring Mini (three laps, Yamaha TW225E '05 opponent).
+From the start menu at 11520, press Cross at 11640, accelerate at
+11940 for 145 frames and ride off the track. FAIL and the replay appeared.
+Cross at 12360 selected Retry. Square at 12540 for 300 frames stopped the
+Honda, Start at 13020 paused at 0:08.449, Cross at 13260 resumed, and
+Cross at 13440 for 600 frames accelerated back to 33 mph before another
+fall. Windows Vulkan reached 14220, 69,894,314,017 cycles. This checks
+the failure, retry and pause paths; no motorcycle unlock tested.
+
+**Other routes.** Down opens Practice and its circuit list,
 Down then Right opens Photo Mode. A fresh card showed empty photo and replay
 lists. Additional routes reached Options, Music Theater (20 tracks), the
 N-1 demonstration and the Laguna Seca Time Trial.
@@ -167,6 +177,14 @@ the largest per-channel mean error after downsampling was 5.539 at 6840.
 At 5280 and 7200 both scales show the road through the tinted windscreen,
 the same fence geometry and hill outlines. These views do not establish
 working rear-view reflections.
+
+**Looking back.** Windows Vulkan from Laguna 4050, `--route idle --frames
+4590 --every 30 --press 4100:select:12 --press 4200:circle:270`. The
+handlebars gave way to a full rear view by 4230. The bridge receded and
+the control tower entered at left, then the handlebars and forward road
+returned by 4500. At both 1× and 2×: 540 pictures, 22,560,841,697 cycles,
+18 paired captures, worst channel mean difference 4.877. No in-mirror
+view was visible from the FTR riding position.
 
 ## 2026-12-22 · US NTSC headless reference
 
