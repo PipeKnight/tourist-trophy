@@ -171,6 +171,7 @@ def linux(stage, app, output, cache):
     (app / desktop.name).symlink_to(desktop.relative_to(app))
     shutil.copyfile(ART / "icon.png", app / "tt.png")
     (app / ".DirIcon").symlink_to("tt.png")
+    shutil.copyfile(PROFILE, app / PROFILE.name)  # RecompLauncher reads it from the AppImage or the archive
     metainfo = app / "usr/share/metainfo"
     metainfo.mkdir(parents=True)
     shutil.copyfile(LAUNCH / "tt.appdata.xml", metainfo / (app_id + ".appdata.xml"))

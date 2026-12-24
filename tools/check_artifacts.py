@@ -64,6 +64,8 @@ def verify(root):
         if (archive.getmember("TouristTrophy/.DirIcon").linkname != "tt.png" or
                 archive.extractfile("TouristTrophy/tt.png").read(8) != b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Missing or invalid AppDir PNG icon")
+        if archive.extractfile("TouristTrophy/" + PROFILE.name).read() != PROFILE.read_bytes():
+            raise RuntimeError("Wrong or missing RecompLauncher profile in the Linux package")
         linux = {p.name[len(prefix):]: archive.extractfile(p).read() for p in archive
                  if p.isfile() and p.name.startswith(prefix)}
         if archive.extractfile("TouristTrophy/AppRun").read() != (ROOT / "packaging/AppRun").read_bytes():
