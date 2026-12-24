@@ -103,7 +103,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          python -m zipfile -e local/packages/TouristTrophy-Windows-x64.exe local/support
+          python -B tools/launcher_zip.py local/packages/TouristTrophy-Windows-x64.exe local/support
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item tools/check_runtime.py local/support/tools/
           New-Item -ItemType Directory local/support/tests | Out-Null

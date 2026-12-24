@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import zipfile
 
+from launcher_zip import open_zip
 from package import PROFILE, ROOT, VERSION, source_bytes
 from translate import fingerprint
 
@@ -56,7 +57,7 @@ def verify(root):
                 archive.read(EXE) != files[EXE].read_bytes() or archive.read(PROFILE.name) != PROFILE.read_bytes()):
             raise RuntimeError("Easy Setup differs from portable EXE or profile")
     # .NET embeds the support ZIP as an assembly resource.
-    with zipfile.ZipFile(files[EXE]) as archive:
+    with open_zip(files[EXE]) as archive:
         win = {p.filename: archive.read(p) for p in archive.infolist() if not p.is_dir()}
     with tarfile.open(files[TAR]) as archive:
         prefix = "TouristTrophy/support/"

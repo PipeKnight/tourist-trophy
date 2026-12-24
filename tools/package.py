@@ -19,6 +19,7 @@ VERSION = "0.1.1"
 NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
+ART = ROOT / "store-art"
 
 
 def portable_installer(source):
@@ -145,7 +146,7 @@ def windows(stage, app, output):
     binary = output / f"{NAME}-Windows-x64.exe"
     run(csc, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/r:System.Windows.Forms.dll",
         "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
-        f"/resource:{payload},Support", f"/out:{binary}", LAUNCH / "Launcher.cs", LAUNCH / "ToolIntegrity.cs")
+        f"/win32icon:{ART / 'icon.ico'}", f"/resource:{payload},Support", f"/out:{binary}", LAUNCH / "Launcher.cs", LAUNCH / "ToolIntegrity.cs")
     bundle = output / f"{NAME}-Easy-Setup-Windows-x64.zip"
     with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(binary, binary.name)
@@ -168,11 +169,7 @@ def linux(stage, app, output, cache):
     desktop.write_text("[Desktop Entry]\nType=Application\nName=Tourist Trophy Recomp\n"
                        "Exec=AppRun\nIcon=tt\nCategories=Game;SportsGame;\nTerminal=true\n")
     (app / desktop.name).symlink_to(desktop.relative_to(app))
-    (stage / "tt.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">'
-                               '<rect width="128" height="128" rx="26" fill="#192337"/>'
-                               '<path d="M22 39H110 M48 39L32 92 M90 39L74 92" fill="none" '
-                               'stroke="#e9b847" stroke-width="15"/></svg>')
-    run("rsvg-convert", "-w", "256", "-h", "256", stage / "tt.svg", "-o", app / "tt.png")
+    shutil.copyfile(ART / "icon.png", app / "tt.png")
     (app / ".DirIcon").symlink_to("tt.png")
     metainfo = app / "usr/share/metainfo"
     metainfo.mkdir(parents=True)
@@ -201,11 +198,15 @@ def macos(stage, app, output):
     folder.mkdir(parents=True)
     (app / "support").rename(contents / "Resources")
     shutil.copyfile(LAUNCH / "AppRun", contents / "Resources/AppRun")
+    icon = contents / "Resources/AppIcon.icns"
+    shutil.copyfile(ART / "icon.icns", icon)
+    run("iconutil", "-c", "iconset", "-o", stage / "AppIcon.iconset", icon)  # fails if macOS cannot read the icon
     run("clang", "-arch", "arm64", "-mmacosx-version-min=15.0", "-Wall", "-Werror",
         LAUNCH / "MacLauncher.c", "-o", folder / NAME)
     (contents / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleName": "Tourist Trophy Recomp", "CFBundleExecutable": NAME,
         "CFBundleIdentifier": "io.github.pipeknight.tourist-trophy", "CFBundlePackageType": "APPL",
+        "CFBundleIconFile": "AppIcon",
         "CFBundleShortVersionString": VERSION.split("-")[0], "CFBundleVersion": "1",
         "LSMinimumSystemVersion": "15.0",
     }))

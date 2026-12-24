@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import zipfile
 
+from launcher_zip import open_zip
+
 
 def digest(stream):
     h = hashlib.sha256()
@@ -16,7 +18,7 @@ def digest(stream):
 def verify(launcher, folders):
     source = (Path(__file__).resolve().parents[1] / "packaging/ToolIntegrity.cs").read_text()
     pins = dict(re.findall(r'\{"([\w-]+)", "([0-9a-f]{64})"\}', source))
-    with zipfile.ZipFile(launcher) as payload:
+    with open_zip(launcher) as payload:
         script = payload.read("portable.ps1").decode("utf-8-sig")
     specs = re.findall(r"@\{ Name = '([^']+)'.*?File = '([^']+)'.*?Sha256 = '([a-f0-9]{64})'.*?Top = '([^']*)'",
                        script, re.S)
