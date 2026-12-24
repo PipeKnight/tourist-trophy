@@ -88,11 +88,13 @@ def verify(root):
         resources = prefix + "Resources/"
         entry = prefix + "MacOS/TouristTrophy"
         expected = {PROFILE.name, entry, prefix + "Info.plist", prefix + "_CodeSignature/CodeResources"}
-        expected.update(resources + name for name in common | {"tt-disc", "AppRun"})
+        expected.update(resources + name for name in common | {"tt-disc", "AppRun", "AppIcon.icns"})
         if sorted(archive.namelist()) != sorted(expected) or archive.read(PROFILE.name) != PROFILE.read_bytes():
             raise RuntimeError("Unexpected Mac bundle contents or profile")
         info = plistlib.loads(archive.read(prefix + "Info.plist"))
         if (info["CFBundleExecutable"] != "TouristTrophy" or
+                info.get("CFBundleIconFile") != "AppIcon" or
+                archive.read(resources + "AppIcon.icns") != (ROOT / "store-art/icon.icns").read_bytes() or
                 info["CFBundleShortVersionString"] != VERSION.split("-")[0] or
                 archive.read(resources + "AppRun") != source_bytes(ROOT / "packaging/AppRun")):
             raise RuntimeError("Wrong Mac entry point or version")
