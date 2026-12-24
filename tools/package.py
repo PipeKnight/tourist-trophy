@@ -15,7 +15,7 @@ from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from translate import fingerprint
 
 
-VERSION = "0.1.1-dev"
+VERSION = "0.1.1"
 NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
@@ -34,6 +34,43 @@ def portable_installer(source):
     script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + \
         script[script.index("    Set-Content -LiteralPath (Marker $tool)"):]
     script = script[:script.index("function Write-EnvFiles")] + script[script.index("function Show-Version"):]
+    # Load the same pinned verifier as --direct, before any cached tool runs.
+    # Verify a replacement in staging before the original is removed. Keep
+    # .installed for old launchers only. Never count it as evidence of integrity.
+    script = script.replace("param(", "param(\n    [Parameter(Mandatory=$true)][string]$Launcher,", 1)
+    start = script.index("function Is-Installed(")
+    script = script[:start] + """[void][Reflection.Assembly]::LoadFile([IO.Path]::GetFullPath($Launcher))
+[ToolIntegrity]::CheckRoot($Dir)
+[ToolIntegrity]::CheckRoot($archives)
+function Is-Installed($tool) {
+    [ToolIntegrity]::Matches((Join-Path $Dir $tool.Name), $tool.Name)
+}
+
+""" + script[script.index("function Download-File(", start):]
+    replace = script.index("    if (Test-Path -LiteralPath $target)")
+    end = script.index("    Set-Content -LiteralPath (Marker $tool)", replace)
+    script = script[:replace] + """    if (![ToolIntegrity]::Matches($root, $tool.Name)) {
+        Fail "Integrity check failed after unpacking $($tool.Name). Original tools preserved."
+    }
+    $backup = $null
+    if (Test-Path -LiteralPath $target) {
+        $backup = "$target.invalid-$([Guid]::NewGuid().ToString('N'))"
+        [IO.Directory]::Move($target, $backup)
+        Say "  kept previous tool folder at $backup"
+    }
+    try { [IO.Directory]::Move($root, $target) }
+    catch {
+        if ($backup) { [IO.Directory]::Move($backup, $target) }
+        throw
+    }
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+""" + script[end:]
+    script = script.replace("$scratch = Join-Path $Dir '.unpack'",
+                            "$scratch = Join-Path $Dir ([IO.Path]::GetRandomFileName())")
+    # Avoid hashing the same 18k files twice in Main.
+    script = script.replace("if (-not $Force -and (Is-Installed $tool))", "if ($todo -notcontains $tool)")
+    if script.count("[ToolIntegrity]::Matches") != 2 or "$todo -notcontains" not in script:
+        raise RuntimeError("Unexpected portable integrity checks")
     script = "\n".join(line for line in script.splitlines() if not line.strip().startswith(
         ("Write-EnvFiles", "Show-Version 'bash'", "Show-Version 'busybox'", "Say 'Next:", "Say '  bash ")))
     if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
@@ -108,7 +145,7 @@ def windows(stage, app, output):
     binary = output / f"{NAME}-Windows-x64.exe"
     run(csc, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/r:System.Windows.Forms.dll",
         "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
-        f"/resource:{payload},Support", f"/out:{binary}", LAUNCH / "Launcher.cs")
+        f"/resource:{payload},Support", f"/out:{binary}", LAUNCH / "Launcher.cs", LAUNCH / "ToolIntegrity.cs")
     bundle = output / f"{NAME}-Easy-Setup-Windows-x64.zip"
     with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(binary, binary.name)

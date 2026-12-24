@@ -1,8 +1,7 @@
-# Tourist Trophy — static recompilation
+An independent early port of Tourist Trophy for PS2. The **v0.1.1 download** supports the US (SCUS-97502) and European (SCES-53372) discs.
 
-An independent early port of Tourist Trophy for PS2. The **v0.1.0 download**
-uses the US disc (SCUS-97502, NTSC). European disc support (SCES-53372,
-PAL) is in development on `main`.
+Windows now checks the installed build tools before use. If direct launch detects damage, run setup again to restore the affected tools from verified archives. This version also supports the European disc alongside the US disc. Each region has its own memory card and quick states. Keep an in-game card save before updating. The previous version cannot read new quick states.
+
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
@@ -35,7 +34,7 @@ arm64, copy the app from the DMG to Applications. Use the same arguments with
 Python 3.10+, CMake, Ninja, curl, SDL2 development files and a C++20 Clang
 toolchain. On Ubuntu 24.04 set `CXX=clang++-18` if needed. The macOS package
 is ad-hoc signed. Package tests and actual gameplay are tracked separately.
-Development builds also include a macOS ZIP with `TouristTrophy.app`
+Packages also include a macOS ZIP with `TouristTrophy.app`
 and `recomplauncher.json` together at the top level. The v0.1.0 release
 provides the DMG only on macOS.
 
@@ -45,12 +44,12 @@ provides the DMG only on macOS.
 | Linux | `$XDG_DATA_HOME/TouristTrophyRecomp` or `~/.local/share/TouristTrophyRecomp` |
 | macOS | `~/Library/Application Support/TouristTrophyRecomp` |
 
-`TouristTrophy.ps2` is the US game card. Development builds use a separate
+`TouristTrophy.ps2` is the US game card. This version uses a separate
 `TouristTrophy-PAL.ps2` and separate quick states for the European disc.
 Keep your cards, their backups, `keys.ini` and
 `wheel.ini` when upgrading. Session logs are under `logs/`. The `cache/`
 directory is for tools, generated code and warmed programs.
-On `main`, prepare each disc once. Both editions can use the same profile.
+Prepare each disc once. Both editions can use the same profile.
 Setup runs the opening course and Motegi without a memory card, then checks
 that a fresh process can load the compiled programs before enabling play.
 

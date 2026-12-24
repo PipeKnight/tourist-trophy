@@ -14,7 +14,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Tourist Trophy Recomp")]
 [assembly: AssemblyProduct("Tourist Trophy Recomp")]
 [assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyInformationalVersion("0.1.1-dev")]
+[assembly: AssemblyInformationalVersion("0.1.1")]
 
 class Launcher {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -58,7 +58,7 @@ class Launcher {
         }
     }
 
-    static int InstallTools(string powershell, string tmp, string portable) {
+    static int EnsureTools(string powershell, string tmp, string portable, bool direct) {
         string key;
         using (var hash = SHA256.Create()) {
             key = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(
@@ -71,11 +71,16 @@ class Launcher {
                 if (!gate.WaitOne(TimeSpan.FromMinutes(30)))
                     throw new TimeoutException("Another tool installation is still running.");
             } catch (AbandonedMutexException) {
-                // This process owns the mutex now. Recheck all install markers.
+                // This process owns the mutex now. Recheck the installed files.
             }
             try {
+                if (direct) {
+                    ToolIntegrity.Verify(portable);
+                    return 0;
+                }
                 return Run(powershell, new List<string> {"-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                    "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable});
+                    "RemoteSigned", "-File", Path.Combine(tmp, "portable.ps1"), "-Dir", portable,
+                    "-Launcher", Assembly.GetExecutingAssembly().Location});
             } finally {
                 gate.ReleaseMutex();
             }
@@ -131,16 +136,16 @@ class Launcher {
                 // PowerShell 7's Utility module is incompatible with Windows PowerShell.
                 Environment.SetEnvironmentVariable("PSModulePath",
                     Path.Combine(Path.GetDirectoryName(powershell), "Modules"));
-                status = InstallTools(powershell, tmp, portable);
-                if (status != 0) return status;
             }
+            status = EnsureTools(powershell, tmp, portable, args.Contains("--direct"));
+            if (status != 0) return status;
             var path = new List<string>();
             if (!args.Contains("--direct")) path.Add(CMakeBin(portable, tmp));
             foreach (string sub in new[] {@"llvm-mingw\bin", "ninja", "python"})
                 path.Add(Path.Combine(portable, sub));
             path.Add(Environment.SystemDirectory);
             Environment.SetEnvironmentVariable("PATH", String.Join(";", path));
-            Environment.SetEnvironmentVariable("CXX", "clang++");
+            Environment.SetEnvironmentVariable("CXX", Path.Combine(portable, @"llvm-mingw\bin\clang++.exe"));
             string python = Path.Combine(portable, @"python\python.exe");
             if (!File.Exists(python))
                 throw new InvalidOperationException("Setup missing or incomplete; run --prepare to install the toolchain");

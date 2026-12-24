@@ -97,8 +97,15 @@ jobs:
           Copy-Item tests/Test-AudioResume.cpp local/support/tests/
           $tools = "$env:RUNNER_TEMP\tt-tools"
           $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools -Launcher $launcher
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [void][Reflection.Assembly]::LoadFile($launcher)
+          [ToolIntegrity]::Verify($tools)
+          $probe = Join-Path $env:RUNNER_TEMP "tt-corruption-test"
+          Copy-Item -LiteralPath "$tools/ninja" -Destination $probe -Recurse -Force
+          if (![ToolIntegrity]::Matches($probe, 'ninja')) { throw 'Clean copy rejected' }
+          [IO.File]::AppendAllText("$probe/ninja.exe", "damage")
+          if ([ToolIntegrity]::Matches($probe, 'ninja')) { throw 'Corrupt tool accepted' }
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
           $env:CXX = 'clang++'
           python local/support/tools/check_runtime.py local/desktop
