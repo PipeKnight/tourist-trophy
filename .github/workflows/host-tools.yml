@@ -97,6 +97,7 @@ jobs:
           Copy-Item tests/Test-AudioResume.cpp local/support/tests/
           $tools = "$env:RUNNER_TEMP\tt-tools"
           $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          $launcher = (Get-Item -LiteralPath 'local/packages/TouristTrophy-Windows-x64.exe').FullName
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools -Launcher $launcher
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [void][Reflection.Assembly]::LoadFile($launcher)
