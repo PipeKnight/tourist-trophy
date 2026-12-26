@@ -14,7 +14,7 @@ Download the [Windows x64 EXE](https://github.com/PipeKnight/tourist-trophy/rele
 or choose a [package for another platform](https://github.com/PipeKnight/tourist-trophy/releases/latest).
 The Windows EXE opens a disc picker. Easy Setup contains that same program
 and its RecompLauncher profile. First setup downloads build tools and graphics
-dependencies, compiles the game and warms the first race. Allow time for this
+dependencies, compiles the game and prepares two race tracks. Allow time for this
 step. Subsequent launches verify the selected disc and reuse a compatible build.
 
 ```powershell
@@ -27,6 +27,10 @@ step. Subsequent launches verify the selected disc and reuse a compatible build.
 or damaged generated files. Use `--data-dir DIR` consistently for a custom profile.
 After an update, keep the same profile and run `--prepare` with the new
 package. An interrupted setup can be resumed with that same command.
+If preparation times out, close other CPU-intensive applications and retry.
+The development launcher allows 30–60 minutes for Twin Ring Motegi based
+on the time needed for the first track. It checks the compiled programs
+again before marking setup complete.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with
