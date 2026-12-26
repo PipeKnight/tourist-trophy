@@ -20,9 +20,9 @@ original checklist link. Results below identify the build tested.
   launches on `b9599c6`.
 - [x] **Updates:** Windows (both editions) and Linux (USA) passed upgrade,
   rollback and forward to `0c5cc23`. The installed Windows builds passed
-  all ten [regional quick-save cases](#regional-quick-saves). Windows USA
-  and Linux PAL passed upgrade, rollback and forward between `0c5cc23`
-  and v0.1.1.
+  all ten [regional quick-save cases](#regional-quick-saves). Both Windows
+  editions and Linux PAL passed upgrade, rollback and forward between
+  `0c5cc23` and v0.1.1.
 - [x] **Full race, sound and replay:** both editions passed the strict
   [Motegi check](#two-lap-motegi-timing) on RTX 4070 DX12 Fifo at 1×.
   The latest US run reached 59.99 FPS with a 74.527 ms worst return gap.
@@ -42,16 +42,20 @@ original checklist link. Results below identify the build tested.
   Developer Hub lists Windows, Linux and macOS.
 - [ ] **Graphics recovery:** three December 26 DX12 launches crashed in the
   NVIDIA driver. A fourth crash occurred during the `b607a75` tests.
-  US race and PAL quick-state Auto recovery each passed two Vulkan
-  launches. The DX12 fault and full race stability remain open.
+  The [adapter-only test](#windows-adapter-selection) reproduced the
+  same module offset. Automatic recovery passed with the recorded
+  failures. The DX12 fault and full race stability remain open.
 - [ ] **[RecompLauncher](#recomplauncher):** v0.1.1 is live with **3/4**
   on the new scale. Verify Straight to Game after the next update.
   The Hub no longer displays the six-feature score required for 5/6.
 - [x] **Development packages `b607a75`:** all six attestations, icons,
   profiles and synthetic CI tests passed. See [package checks](#packaged-quick-load-checks).
-- [ ] **Next packages:** validate released controls after loading a state,
-  then repeat retail setup, both race routes, movies and Motegi with the
-  corrected runtime. Keep failed timings alongside any successful repeats.
+- [x] **Local controller fix `95a38f4`:** [startup load and live F8](#input-after-state-restoration)
+  matched released controls on Windows USA/PAL and Linux PAL. The previous
+  runners reproduced the stuck throttle on the same saved bytes.
+- [ ] **Next packages:** repeat retail setup, controls, both race routes,
+  movies and Motegi with the corrected runtime. Keep failed timings
+  alongside any successful repeats.
 
 **Known limitations:** [PCSX2 replay exchange](#replay-interoperability)
 fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
@@ -448,6 +452,59 @@ the relinked Linux runner matched the released control in 8/8 pictures
 and all 115,200 stereo frames with recording off. Holding Cross matched
 the original full-throttle run instead. All runs reached 26,719,096,367
 cycles without a dispatch miss and reused 76 VU programs.
+
+Windows 11 x64, RTX 4070 Vulkan 621.47, 1×. Repeated the comparison
+with local `b607a75` and `95a38f4` runners. The state was byte-identical
+between builds for each region. In Laguna, press Cross from frame 4100,
+save at 4170 and compare through 4290. In Tsukuba repeat the Linux route.
+Before the fix, neutral input with recording off matched held Cross on
+both discs. With the fix it matched the released reference on both:
+8/8 captures each and exactly 96,000 US and 115,200 European stereo
+frames. Holding Cross still matched the old throttle control in both
+cases. An initial US CPU GS trial timed out under memory pressure before
+reaching the save frame; it contributes no result to this comparison.
+
+The corrected local Linux PAL runner also completed the standard
+4290 → 5090 route with 16 captures, 76 VU programs, 30,022,110,767
+cycles and all 768,000 stereo frames matching the reference.
+
+On the local Windows `95a38f4` build, the RTX 4070 Vulkan suite
+passed all ten regional quick-save processes in a single run with
+`--require-menu-hold`. The eight windowed cases passed guest PCM,
+device output and queue checks. The final rollback protected nine files.
+Menu-to-service waits for save and rewind were 4.753 / 5.151 ms US,
+3.830 / 5.720 ms PAL. Median system CPU usage was 73.54%, minimum
+available RAM 1,826 MiB, peak commit 86.43%, longest independent
+`DwmFlush` 15.287 ms. This is a passing run under load; the previous
+long DWM stalls remain unexplained.
+
+The in-race F8 test starts at 4050 US or 4290 PAL. Hold Cross from
+4100 or 4340 for 71 frames, request F5 on the last held frame, then
+F8 sixty frames after the save. Run without recording. The actual
+F5 files matched the startup test's state bytes for each platform and
+region. On RTX 4070 Vulkan (both discs) and Linux CPU GS (PAL), every
+old runner matched the held reference for the next 120 frames after F8.
+Every corrected runner matched the neutral reference: eight pictures
+per test and all 96,000 or 115,200 stereo frames. None of the eight
+pictures matched the opposite control in any process.
+
+To repeat with a prepared slot and the cardless v12 checkpoint from
+`check_hardware.py`, use a private directory outside the installation:
+
+```text
+python tools/check_resume_input.py SLOT DISC CHECKPOINT WORK --api vulkan --adapter 4070
+```
+
+Use `--api software` alone for CPU GS. The F5 file supplies all three
+new processes. The test checks the actual neutral pad packet in the
+recording, separates held and released by picture and audio, and checks
+the input state, receipt and F5 file for changes. Keep the output private.
+
+Four local RTX 4070 Vulkan Standard steering runs on the US checkpoint
+matched 36/36 input checks, 540/540 returns and the reference PCM
+each. At 1×, Immediate predecode/direct gave 59.97/59.96 FPS and Fifo
+59.98/59.97. Slowest 1%: 49.93/56.82 and 48.10/59.14 FPS. Worst frame
+23.47 ms, worst return gap 29.912 ms. No audio underruns or drops.
 
 ## Windows 11 x64, i7-12700, 32 GB
 
@@ -1305,6 +1362,45 @@ in the same module before adapter selection. Both menu saves and the
 US reload had already passed. The pre-start crash gives no evidence
 of a bad card or state. Keep the failed attempt in the stability record.
 
+#### Windows adapter selection
+
+December 26, Windows 11, RTX 4070 621.47 and UHD 770 101.7092. A
+standalone program created a wgpu-native v29.0.1.1 instance, requested
+one adapter, read the adapter description and released the handles.
+There was no game, SDL window, surface, shader or command submission.
+One DX12 high-performance request reached selection and then failed
+with `0xc0000005` at `nvwgf2umx.dll+0x80EC56`, the exact offset in
+the four game logs. A low-power DX12 request returned the Intel
+adapter with the NVIDIA module also loaded.
+
+A separate executable used only DXGI and `D3D12CreateDevice`. It
+enumerated two logical RTX 4070 adapters with distinct LUIDs, one Intel
+adapter and one software adapter. Creating and releasing a device on
+each hardware adapter reproduced an access violation at `+0x80EC74`
+in the same module. This is a different offset. One further native
+process timed out after 90 s. These results isolate a failure outside
+the game. They do not establish which driver operation is responsible
+or whether the separate Windows presentation stalls share this cause.
+
+The development launcher allows one Vulkan retry in Auto after a
+confirmed NVIDIA access violation **only** if the crash report says the
+game has not started and there is no evidence of card access, state
+load or guest progress. It retains the first log. Manual choices and
+interrupted races never restart automatically.
+
+Injected the four saved crash logs and exit codes at the first process
+boundary in `desktop.play`. For each of the three pre-boot failures,
+the next process and a subsequent Auto launch used real local `95a38f4`
+runners on RTX 4070 Vulkan. All six sessions passed 600 refreshes with
+594/595 pictures, 75/76 compiled VU programs, one card open each,
+unchanged settings and card, and no audio losses. Each first log was
+preserved byte for byte. The PAL frame-4844 input launched no second
+process and left a suggestion for the next start. An initial test
+directory collision stopped the harness before the last PAL case;
+the last case ran in a separate directory.
+
+#### Further December 26 timing controls
+
 All six further Tsukuba cases matched 76 loaded VU programs, GS totals,
 768,000 stereo frames and the callback mix. Immediate / Fifo FPS:
 RTX DX12 SDL 49.92 / 49.91, Intel Vulkan SDL 37.02 / 37.13 and RTX
@@ -1627,6 +1723,13 @@ drops. Startup was slow with only 727 MiB of available RAM at the low
 point. The earlier failed rollback during a desktop stall remains
 recorded separately.
 
+The PAL repeat preserved eight hashes. Four launches each displayed
+595 pictures and consumed 11.82 s without underruns or drops. All 290
+generated files matched between the two installed PAL versions, with
+only `eerecomp.exe` differing in the recorded translation inputs. The
+initial `--reuse` expectation failed for both regions; the passing
+upgrade checks used the actual separate installations.
+
 On Linux x64 the PAL v0.1.1 AppImage prepared both tracks on the software
 renderer (5,100 and 6,900 refreshes) and reloaded 68 + 8 VU programs.
 `0c5cc23` AppRun and the v0.1.1 AppImage both selected the same build.
@@ -1664,6 +1767,17 @@ the selected card, quick directory, VU cache and six protected files.
 The four device runs lasted 9.99 / 12.06 / 9.98 / 12.09 s with 594 or
 595 pictures and no underruns or drops on WSL CPU GS.
 
+The Windows portable EXE prepared the US and European discs using the
+profile's setup arguments. The extracted ZIP launched USA → PAL → PAL
+→ USA on RTX 4070 Vulkan. All six protected hashes matched. All four
+launches selected the correct card, state directory and 75/76 compiled
+programs. The device played 9.81 / 12.01 / 11.82 / 9.81 s with zero
+underruns or drops. These 600-refresh boots measure startup only.
+Intel DX12 direct sampling after reload matched 18/18 Laguna and 16/16
+Tsukuba images and both audio tails. After the PAL race fault, both
+UHD 770 Auto launches selected Vulkan, matched all 16 Tsukuba pictures,
+GS counts, sound and VU coverage, and retained the working preference.
+
 **Development `b607a75`, [run 51971270717](https://github.com/PipeKnight/tourist-trophy/actions/runs/51971270717).**
 Windows x64, Linux x64 and macOS 26 arm64 all ran. Local verification
 matched the six SHA-256 digests and attestations to this single run,
@@ -1680,6 +1794,23 @@ preparation and direct launch passed with AppImage/AppRun and the signed
 DMG/ZIP apps. These checks do not include a retail disc on macOS.
 Separately, a Windows local automatic graphics test under load timed
 out after 300 s on the two-frame NTSC fixture following both CPU passes.
+
+On Linux PAL, both entry points identified both discs. Upgrading from
+v0.1.1 to this AppImage took 2,062.2 s with two build jobs and CPU GS.
+Both warm-up routes and the independent 76-program reload passed.
+Before, after, rollback and forward launches each displayed 595 pictures
+and consumed 11.61–11.63 s without audio loss. Four protected files
+survived setup and all five hashes, including the new receipt, survived
+the rest of the test.
+
+**Development `95a38f4`, [run 51974749946](https://github.com/PipeKnight/tourist-trophy/actions/runs/51974749946).**
+Windows and Linux passed the 23 Python tests, 78/89/22 controller
+checks, 87/87 save checks, restored SIO2 input and sample-exact SPU2
+rewind (`64EFDF5544AA83C0`). The first macOS job expired without a
+runner. The four Windows/Linux files passed local digest and provenance
+checks. All 242 runtime inputs agreed; only `runtime/src/system.cpp`
+changed from `b607a75`. Both packaged disc helpers passed both regional
+mutation suites.
 
 `0c5cc23` Windows, Linux and macOS jobs `158483693549` / `158483694458`
 / `158494393639`:
@@ -1722,6 +1853,14 @@ list marked two minor flags on the Windows ZIP (2/74) and 0/74 on both
 Linux files and the macOS ZIP. The Hub accepted this release.
 
 SDK → Check My Release read v0.1.1 and returned “Looks good.”
+
+Separately, on `b607a75` and `95a38f4` the parser extracted from each
+Windows EXE processed all 4,320 combinations of the ZIP's seven settings
+and two regions. The test inspected the runner command and environment,
+including card and quick directories, FFB off and static EE. It stubbed
+setup and the game process. It does not test the launcher client or
+cloud synchronization.
+
 The new schema asks what Play opens after setup. Windows only displays
 the picker with zero arguments. The Mac executable forwards the full
 argument list to AppRun, where the pickers also require zero arguments.

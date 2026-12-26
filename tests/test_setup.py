@@ -203,6 +203,56 @@ class Installation(unittest.TestCase):
                 self.assertEqual(preference.read_text(), "vulkan")
                 preference.write_text("dx12")
 
+    def test_auto_retries_only_before_boot_and_preserves_the_failure(self):
+        log = self.slot / "session.log"
+        pending = self.slot / "api-retry.txt"
+        preference = self.slot / "api.txt"
+        preference.write_text("dx12")
+        command = ["runner", app.USA, "--memcard", "copy.ps2"]
+        early = b"[crash] at: nvwgf2umx.dll+0x80EC56\r\n[crash] game: not started yet\r\n"
+        ready = b"[gpu] graphics API: Vulkan (asked for by PS2_GPU_BACKEND)\n[pace] 594 new pictures\n"
+
+        def invoke(request, first, code, second=ready, second_code=0):
+            calls = []
+
+            def child(argv, *, env, stdout, cwd, timeout, stderr):
+                self.assertEqual((argv, cwd, timeout), (command, self.slot, 1800))
+                self.assertEqual(env["PS2_KEYS"], "keys.ini")
+                calls.append(env.get("PS2_GPU_BACKEND"))
+                stdout.write(first if len(calls) == 1 else second)
+                return subprocess.CompletedProcess(argv, code if len(calls) == 1 else second_code)
+
+            settings = dict(app.environment(self.slot, "clang++", request), PS2_KEYS="keys.ini")
+            with patch.object(app.os, "name", "nt"), patch.object(app.subprocess, "run", child):
+                result = app.run_guest(self.slot, command, log, request, settings, self.slot, timeout=1800)
+            return result.returncode, calls
+
+        for request, text, code in [
+                ("dx12", early, 0xC0000005), ("software", early, 0xC0000005),
+                ("auto", early, 1), ("auto", early, 0),
+                ("auto", early.replace(b"nvwgf2umx", b"unrelated"), 0xC0000005),
+                ("auto", early.replace(b"not started yet", b"frame 5"), 0xC0000005),
+                *(("auto", marker + b"\n" + early, 0xC0000005) for marker in
+                  (b"[mc] card in slot 1", b"[state] loaded frame 360", b"[pace] 12 new pictures",
+                   b"[ee] stopped", b"[crash] game: frame 5", b"[gpu] graphics API: Vulkan (default)"))]:
+            with self.subTest(request=request, text=text, code=code):
+                result, calls = invoke(request, text, code)
+                self.assertEqual((result, len(calls), log.read_bytes()), (code, 1, text))
+                self.assertFalse(pending.exists())
+        self.assertEqual(invoke("auto", early, -1073741819, early, 7), (7, ["dx12", "vulkan"]))
+        self.assertEqual(pending.read_text(), "vulkan")
+        self.assertEqual(preference.read_text(), "dx12")
+        self.assertEqual(invoke("auto", early, 0xC0000005), (0xC0000005, ["vulkan"]))
+        pending.unlink()
+        selected = b"[gpu] graphics API: Direct3D 12 (default)\n" + early
+        self.assertEqual(invoke("auto", selected, 0xC0000005), (0, ["dx12", "vulkan"]))
+        self.assertCountEqual([p.read_bytes() for p in self.slot.glob("session-dx12-*.txt")], [early, selected])
+        self.assertEqual(log.read_bytes(), ready)
+        with patch.object(app.os, "name", "nt"):
+            app.remember_api(self.slot, log, "auto")
+        self.assertEqual(preference.read_text(), "vulkan")
+        self.assertFalse(pending.exists())
+
     def test_region_specific_receipt_and_ambiguous_folder(self):
         game = self.slot / "game"
         (game / app.USA).rename(game / app.EUROPE)

@@ -156,6 +156,42 @@ def environment(slot, compiler, api):
     return env
 
 
+def nvidia_dx12_fault(text, exit_code):
+    """The driver can fail during enumeration, even when the game would use Intel."""
+    if (exit_code not in (0xC0000005, -1073741819) or
+            not re.search(rb"^\[crash\] at: nvwgf2umx\.dll\+0x[0-9a-f]+\s*$", text, re.I | re.M) or
+            b"[gs] WebGPU unavailable" in text):
+        return False
+    active = re.search(rb"^\[gpu\] graphics API: (Vulkan|Direct3D 12) ", text, re.M)
+    if active:
+        return active[1] == b"Direct3D 12"
+    return (b"[crash] game: not started yet" in text and
+            b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text)
+
+
+def run_guest(slot, command, log, requested, env, cwd, timeout=None):
+    """Allow one automatic Vulkan launch only before the game and card have started."""
+    def launch(settings):
+        with log.open("wb") as stream:
+            return subprocess.run(command, cwd=cwd, env=settings, stdout=stream,
+                                  stderr=subprocess.STDOUT, timeout=timeout)
+
+    result = launch(env)
+    if (not result.returncode or os.name != "nt" or requested != "auto" or
+            env.get("PS2_GPU_BACKEND") == "vulkan"):
+        return result
+    text = log.read_bytes()
+    if (not nvidia_dx12_fault(text, result.returncode) or
+            re.findall(rb"^\[crash\] game: ([^\r\n]*)", text, re.M) != [b"not started yet"] or
+            re.search(rb"^\[(?:mc|state|pace|ee)\]", text, re.M)):
+        return result
+    failed = log.with_name(f"{log.stem}-dx12-{uuid.uuid4().hex}.txt")
+    log.rename(failed)
+    print(f"NVIDIA driver failed before boot. Trying Vulkan once. First log: {failed}", flush=True)
+    (slot / "api-retry.txt").write_text("vulkan")
+    return launch(dict(env, PS2_GPU_BACKEND="vulkan"))
+
+
 def device_loss(slot, log, requested, exit_code=None):
     """Choose a retry for the next launch only, including failures during adapter selection."""
     if os.name != "nt" or requested == "software":
@@ -165,14 +201,7 @@ def device_loss(slot, log, requested, exit_code=None):
     if active and re.search(rb"Error in wgpu\w+: Validation Error\s+Caused by:\s+Parent device is lost\b", text):
         other = "dx12" if active[1] == b"Vulkan" else "vulkan"
         message = f"The graphics device was lost on {active[1].decode()}. "
-    elif (exit_code in (0xC0000005, -1073741819) and requested in ("auto", "dx12") and
-          re.search(rb"^\[crash\] at: nvwgf2umx\.dll\+0x[0-9a-f]+\s*$", text, re.I | re.M) and
-          b"[gs] WebGPU unavailable" not in text and
-          ((active and active[1] == b"Direct3D 12") or
-           (not active and b"[crash] game: not started yet" in text and
-            b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text))):
-        # The NVIDIA user-mode driver can also fault while enumerating
-        # adapters, before a GPU name has been printed, even on an Intel run.
+    elif requested in ("auto", "dx12") and nvidia_dx12_fault(text, exit_code):
         other = "vulkan"
         message = "The NVIDIA graphics driver crashed. "
     else:
@@ -222,9 +251,8 @@ def warm(slot, disc, compiler, api):
             settings = environment(slot, compiler, requested)
             settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
             log = slot / name
-            with log.open("wb") as stream:
-                result = subprocess.run([*command, "--frames", str(frames), *presses(inputs)], cwd=stage,
-                                        env=settings, stdout=stream, stderr=subprocess.STDOUT, timeout=1800)
+            result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
+                               log, requested, settings, stage, timeout=1800)
             if result.returncode:
                 message = device_loss(slot, log, requested, result.returncode)
                 if message:
@@ -335,8 +363,7 @@ def play(args, slot, compiler):
         command.extend(["--frames", str(args.frames), "--no-record"])
     log = data / "logs" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.log")
     print(f"Session log: {log}", flush=True)
-    with log.open("wb") as stream:
-        result = subprocess.run(command, env=env, cwd=slot / "game", stdout=stream, stderr=subprocess.STDOUT)
+    result = run_guest(slot, command, log, args.api, env, slot / "game")
     if result.returncode:
         message = device_loss(slot, log, args.api, result.returncode)
         if message:

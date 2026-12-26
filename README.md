@@ -78,9 +78,11 @@ that a fresh process can load the compiled programs before enabling play.
   `--api dx12` overrides automatic selection for one launch.
   If Windows reports a lost graphics device, try the other API. Auto tries
   it on the next launch after a confirmed WebGPU device loss and remembers
-  it after the game displays pictures and exits normally. Development builds
-  also suggest Vulkan after a detected NVIDIA driver crash during DX12
-  startup or play. Auto applies that suggestion on your next launch.
+  it after the game displays pictures and exits normally. In development
+  builds, if the NVIDIA DX12 driver crashes before the game starts and
+  before the memory card opens, Auto tries Vulkan once and keeps the
+  first log. If the game has already started, Auto waits until your next
+  launch. Choosing an API yourself disables this retry.
   Unsaved progress from the interrupted session cannot be recovered this way.
 - **Intel UHD 770 on Windows**: if the race runs slowly or the sound stretches,
   try `--api dx12 --scale 1 --presentation sdl --vsync on`. On the tested
