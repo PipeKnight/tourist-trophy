@@ -65,6 +65,42 @@ class Installation(unittest.TestCase):
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
 
+    def test_longer_setup_route_uses_bounded_measured_deadline(self):
+        (self.slot / "ready.json").unlink()
+        for program, elapsed, limit in ((app.USA, 120, 1800), (app.USA, 1204, 3600),
+                                        (app.EUROPE, 1020, 2760)):
+            if program != app.USA:
+                (self.slot / "game" / app.USA).rename(self.slot / "game" / program)
+            calls = []
+
+            def guest(slot, cmd, log, requested, env, cwd, timeout):
+                frames = int(cmd[cmd.index("--frames") + 1])
+                calls.append((frames, timeout))
+                if frames == 6900 and timeout < 2100 and elapsed == 1204:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                log.write_text(f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (patch.object(app, "run_guest", guest), patch.object(app, "time") as clock,
+                  patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (0, None)])):
+                clock.monotonic.side_effect = [0, elapsed]
+                app.warm(self.slot, "test.iso", "clang++", "software")
+            self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, 1800), (6900, limit), (1, 1800)])
+            self.assertFalse((self.slot / "ready.json").exists())
+
+    def test_setup_timeout_keeps_the_log_and_does_not_publish(self):
+        (self.slot / "ready.json").unlink()
+
+        def timeout(slot, cmd, log, *args, **kwargs):
+            log.write_bytes(b"partial")
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+        with patch.object(app, "run_guest", timeout):
+            with self.assertRaisesRegex(RuntimeError, r"1800 seconds during warm\.log.*--prepare"):
+                app.warm(self.slot, "test.iso", "clang++", "auto")
+        self.assertEqual((self.slot / "warm.log").read_bytes(), b"partial")
+        self.assertFalse((self.slot / "ready.json").exists())
+
     def test_repack_reuses_code_but_a_source_change_invalidates_it(self):
         archive = self.slot / "runtime.zip"
 

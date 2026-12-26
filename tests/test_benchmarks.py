@@ -87,6 +87,21 @@ class ReplayCard(unittest.TestCase):
 
 
 class MenuAudio(unittest.TestCase):
+    def test_old_queue_and_priming_are_separate_from_underruns(self):
+        log = ("the device got 12.86 s of sound in 14.22 s; the queue ran dry 0 times "
+               "(about 0.00 s of silence in between), 0 samples dropped\n"
+               "0.064 s of device callbacks priming after quick load\n"
+               "discarded 0.250 s of queued audio on reset\n"
+               "stretching: 12.42 s of game sound played as 12.42 s")
+        check_quick_saves.check_audio(log, "rewind", 617152)
+        for text, reason in ((log.replace("0.250", "0.263"), "Old audio queued"),
+                             (log.replace("0.064", "0.151"), "Audio priming"),
+                             (log.replace("dry 0", "dry 1"), "interruption"),
+                             (log.replace("0 samples dropped", "1 samples dropped"), "interruption"),
+                             (log.replace("12.42", "12.33"), "Incomplete device playback")):
+            with self.assertRaisesRegex(RuntimeError, reason):
+                check_quick_saves.check_audio(text, "rewind", 617152)
+
     def test_short_handoff_cannot_disappear_in_log_rounding(self):
         # A 3 ms wait is shorter than one device block. Duration alone cannot detect omission.
         text = ("the quick menu closes (Quick save) after 0.1 s\n"

@@ -73,10 +73,13 @@ def check_audio(log, action, frames):
     rewound = action in ("rewind", "threaded")
     if (not device or not playback or abs(float(device[1]) - frames / 48000) > 0.006 or
             int(device[2]) or float(device[3]) or int(device[4]) or "device stopped consuming" in log or
-            len(priming) > int(rewound) or len(discard) > int(rewound) or
-            (priming and float(priming[0]) > 0.15) or (discard and float(discard[0]) > 0.25)):
+            len(priming) > int(rewound) or len(discard) > int(rewound)):
         raise RuntimeError(f"Unexpected audio interruption during {action}")
+    if priming and float(priming[0]) > 0.15:
+        raise RuntimeError(f"Audio priming after {action}: {priming[0]} s exceeds 0.150 s")
     old = float(discard[0]) if discard else 0
+    if old > 0.25:
+        raise RuntimeError(f"Old audio queued at {action}: {old:.3f} s exceeds 0.250 s")
     available = frames / 48000 - old
     if not available - 0.25 <= float(playback[1]) <= available + 0.006 or float(playback[2]) < available - 0.25:
         raise RuntimeError(f"Incomplete device playback during {action}")

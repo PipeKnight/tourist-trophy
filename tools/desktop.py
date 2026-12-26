@@ -244,15 +244,19 @@ def warm(slot, disc, compiler, api):
         command = [slot / "build" / RUNNER, program, "--disc", disc, video_mode(program), "--game-dir", stage,
                    "--quick-dir", stage, "--no-record", "--misses", "misses.txt"]
 
-        def boot(name, frames, inputs=()):
+        def boot(name, frames, inputs=(), *, timeout=1800):
             # Use any successful fallback from the previous route. VU registration
             # occurs before frame one, so the final reload needs no GPU startup.
             requested = api if inputs else "software"
             settings = environment(slot, compiler, requested)
             settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
             log = slot / name
-            result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
-                               log, requested, settings, stage, timeout=1800)
+            try:
+                result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
+                                   log, requested, settings, stage, timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError(f"Setup timed out after {timeout} seconds during {name}. "
+                                   f"Close other heavy applications and run --prepare again. See {log}") from error
             if result.returncode:
                 message = device_loss(slot, log, requested, result.returncode)
                 if message:
@@ -263,15 +267,19 @@ def warm(slot, disc, compiler, api):
             remember_api(slot, log, requested)
             return log
 
-        if program == EUROPE:
-            log = boot("warm.log", 5100, (*PAL_TSUKUBA, *PAL_DRIVE))
-        else:
-            log = boot("warm.log", 4500, LAGUNA)
+        first, route = (5100, (*PAL_TSUKUBA, *PAL_DRIVE)) if program == EUROPE else (4500, LAGUNA)
+        started = time.monotonic()
+        log = boot("warm.log", first, route)
+        elapsed = time.monotonic() - started
         programs, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", True)
         # Each region's first track and Motegi use different vector programs.
         previous = set((slot / "vu").glob(f"????????-*{LIB}"))
-        print("Preparing Twin Ring Motegi", flush=True)
-        log = boot("motegi.log", 6900, cardless_motegi(program))
+        # Software GS under load took 1,204 s for 4,500 frames. At that
+        # rate the longer race would exceed the original 1,800 s deadline.
+        # Allow twice the measured time per frame, bounded to 30–60 minutes.
+        timeout = min(3600, max(1800, round(2 * elapsed * 6900 / first)))
+        print(f"Preparing Twin Ring Motegi (timeout: {timeout} s)", flush=True)
+        log = boot("motegi.log", 6900, cardless_motegi(program), timeout=timeout)
         extra, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", False, programs,
                                   expanding_from=previous)
         programs += extra

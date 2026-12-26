@@ -58,9 +58,14 @@ original checklist link. Results below identify the build tested.
   runtime and the updated launcher.
 - [x] **Windows USA `95a38f4`, RTX Vulkan:** retail preparation, throttle
   release, Laguna, movie and the complete Motegi save/reload passed.
-- [ ] **Remaining package tests:** Windows PAL and UHD 770,
-  both Linux CPU GS routes, alternating regional starts, rollback and
-  `419b494` cache reuse. Keep failed timings alongside successful repeats.
+- [x] **Linux package updates:** both regions passed preparation, four
+  alternating starts and rollback/forward on `95a38f4` and `419b494`.
+  The second set used the WSLg PulseAudio sink.
+- [x] **Windows `419b494`:** both discs reused the installed `95a38f4`
+  builds across four alternating starts and two update cycles.
+- [ ] **Remaining package tests:** Windows PAL and UHD 770, Linux
+  CPU GS race checkpoints and quick saves, Windows USA update retest
+  from `f04b0f3`. Keep failed timings alongside repeats.
 
 **Known limitations:** [PCSX2 replay exchange](#replay-interoperability)
 fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
@@ -1850,7 +1855,7 @@ USA Windows and Linux prepared 69 + 6 VU programs and reloaded all
 byte for byte while producing a different runner. The first Linux
 test sequence stopped after USA preparation. Rechecked its receipt,
 translation, narration gates and boot logs before resuming with PAL.
-Windows PAL prepared 68 + 8 programs, reloaded all 76 and retained all
+Windows and Linux PAL prepared 68 + 8 programs, reloaded all 76 and retained all
 290 generated files. The USA and PAL narration checks passed again.
 Windows Easy Setup ran USA → PAL → USA → PAL on Vulkan with 594/595
 pictures, the correct card, quick directory and VU cache, no audio
@@ -1863,6 +1868,36 @@ Rechecking 38 earlier Windows sessions accepted 37 and again rejected
 the December 26 17:34:56 session with the known audio interruption.
 Four earlier Linux sessions passed. Synthetic tests reject a second
 card argument, swapped paths, duplicate cache log and incomplete load.
+
+Windows RTX 4070 Vulkan, `f04b0f3` → `95a38f4`: PAL passed before,
+after, rollback and forward with 595 pictures per run and eight hashes
+intact. The first US attempt **failed** before the update: frame 269,
+one underrun, 1.19 s silence. All eight hashes survived and the other
+three US sessions passed separately. The independent compositor probe
+recorded 297 calls with a maximum of 10.424 ms between 19:25:43 and
+19:26:15. Four consecutive host samples near the gap showed zero game
+CPU while DWM remained active. A system-wide compositor stall cannot
+explain every interruption observed here.
+
+On Linux CPU GS, `f04b0f3` → `95a38f4`, four alternating launches and
+eight before/after/rollback/forward launches passed, 594/595 pictures
+per start, all eight hashes intact. These twelve used SDL dummy audio.
+On the installed Linux runners, startup load and live F8 each matched
+8/8 neutral images and the entire PCM tail (96,000 US or 115,200 PAL
+stereo frames). A separate PulseAudio quick-save test passed save and
+newest in both regions but **failed** US menu rewind. The game dropped
+263 ms of the old timeline at the reset, above the 250 ms test limit.
+All 617,152 guest stereo frames and the callback comparison matched.
+The device had no underruns or dropped samples.
+
+The same US menu save and load request reproduced the 263 ms discard
+on all three clock-paced PulseAudio runs, once on SDL dummy audio
+and once each with `PULSE_LATENCY_MSEC=40` and `80`. The final
+120-frame median queue before the request was 259 ms in all three
+default runs. With `PS2_PACE=audio` the two controls discarded 71 ms
+and stayed at a 69–70 ms median. The pictures, chip PCM and callback
+comparisons passed in all eight cases. Changing the pacing source
+also changed frame times. The 250 ms queue limit remains in force.
 
 **Windows USA `95a38f4`, RTX 4070 621.47 Vulkan, 1×, 1280×720.**
 The installed runner (`b635174c…`) matched the neutral control after
@@ -1930,6 +1965,36 @@ was created. The first test incorrectly expected an unquoted profile
 name in the log. With the quoted path check, the entire suite passed,
 including exact CPU GS and llvmpipe pictures. The fixture reader replaces
 only disc extraction and is absent from the packages.
+
+Retail `419b494` on both Windows and Linux reused the `95a38f4`
+installations through `--prepare` for both discs and ran USA → PAL →
+USA → PAL with the profile arguments. The Windows ZIP used RTX 4070
+Vulkan. The Linux tarball used CPU GS. All eight hashes, including four
+setup receipts, survived. Both platforms additionally passed both
+four-launch update cycles with `--reuse`; Linux preparation took
+0.4/0.5 s. All twelve Windows sessions used RTX 4070 Vulkan without
+audio loss. Median system CPU was 34.86%, minimum free memory
+2,143 MiB. The two compositor waits over 100 ms occurred between
+guest processes in this sequence. All twelve Linux sessions used
+the WSLg PulseAudio RDP sink (44,100 Hz), with
+594/595 pictures, zero underruns and zero drops. This short boot test
+does not check the complete audio stream or the end of a race.
+
+**Slow software preparation.** On Windows, `b607a75` completed 4,500
+US Laguna frames in about 1,204 s under load but hit the fixed 1,800 s
+timeout on Motegi after compiling five more programs. No receipt was
+published. The development launcher now allows twice the measured
+time per frame for the 6,900-frame route, bounded to 1,800–3,600 s.
+The first track and the independent reload retain the original limit.
+Simulating the measured Laguna duration and a 2,100 s Motegi run
+failed on `99b1466` and passed with the change. The PAL control
+uses 2,760 s after a 1,020 s first track. A separate injected timeout
+kept the partial log and reported the retry command.
+An independent recovery on the original `b607a75` package used RTX
+4070 Vulkan, retained the incomplete cache in a separate directory,
+prepared both tracks and reloaded all 75 programs without a card.
+All five protected hashes survived. This verifies recovery on another
+API; it does not exercise the extended software timeout.
 
 `0c5cc23` Windows, Linux and macOS jobs `158483693549` / `158483694458`
 / `158494393639`:
@@ -2122,6 +2187,14 @@ mean identical payloads. Captures already differ at 1980 (entry details);
 the first differing stereo sample is 2,374,801, around frame 2977.
 Both produced 5,094 pictures without writing the card. Only the native
 recording passed the motion check. The reason for rejection is open.
+
+Linux CPU GS `95a38f4` reproduced the same result on both rebuilt
+cards (5,100 frames, 85 captures each, 75 precompiled VU programs).
+The last read was page 3053 at frame 2943 and the first PCM difference
+was again stereo frame 2,374,801. At frame 4200 the port recording
+showed the moving bike and the PCSX2 recording showed the **Data is
+corrupted** dialog. Both cards retained their hashes. The issue also
+occurs without a Windows GPU or presentation thread.
 
 Optional high scales, additional field of view,
 lighting, temporal reconstruction and physical effects require separate
