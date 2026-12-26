@@ -13,18 +13,33 @@ from build import EXE, run
 from probe import check_compiler, verify
 
 
-def fixture():
+def fixture(height=448):
     # Store 0x5aa5, send five quadwords to the VIF1 FIFO, then wait for vblank.
     words = [0x3C080010, 0x34095AA5, 0xAD091000, 0x3C0B1000]
     for offset in range(0x100, 0x150, 16):
         words.extend((0x790A0000 | offset, 0x7D6A5000))  # LQ t2,offset(t0); SQ t2,0x5000(t3)
-    words.extend((0x1000FFFF, 0))
     # MPG, BAL vi1 to pair 4, return via JR vi1 to an E-bit NOP, MSCAL.
     # The first run must compile the return address as well as the caller.
     nop = (0x8000033C, 0x000002FF)
     vif = (0, 0, 0, 0x4A070000, 0x42010003, nop[1], *nop, nop[0], 0x400002FF,
            *nop, 0x1002002A, nop[1], 0x48000800, nop[1], *nop, 0x14000000, 0)
-    code = struct.pack("<16I", *words).ljust(0x100, b"\0") + struct.pack("<20I", *vif)
+    # Display circuit 1, interlaced frame mode. Keep the EE instructions
+    # identical for both standards; the ELF carries the display dimensions.
+    words.append(0x3C0C1200)  # LUI t4,0x1200
+    data = struct.pack("<20I", *vif)
+    for reg, value in ((0, 1), (0x20, 3), (0x70, 10 << 9), (0x80, (639 << 32) | ((height - 1) << 44))):
+        words.extend((0xDD0A0000 | (0x100 + len(data)), 0xFD8A0000 | reg))  # LD t2 / SD t2
+        data += struct.pack("<Q", value)
+    # GIF packed A+D: FRAME, ZBUF (no writes), SCISSOR, PRIM (sprite).
+    # Two adjacent, differently coloured sprites cover all 640 columns.
+    writes = [(10 << 16, 0x4C), (1 << 32, 0x4E), ((639 << 16) | (255 << 48), 0x40), (6, 0)]
+    for left, right, rgb in ((0, 224, 0xC08020), (224, 640, 0x1030E0)):
+        writes.extend(((0x80000000 | rgb, 1), (left << 4, 5), ((right << 4) | (256 << 20), 5)))
+    for value, reg in [((1 << 60) | 0x8000 | len(writes), 0xE), *writes]:
+        words.extend((0x790A0000 | (0x100 + len(data)), 0x7D6A6000))  # LQ / SQ to GIF FIFO
+        data += struct.pack("<QQ", value, reg)
+    words.extend((0, 0x1000FFFF, 0))
+    code = struct.pack(f"<{len(words)}I", *words).ljust(0x100, b"\0") + data
     entry = 0x100000
     header = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01", 2, 8, 1, entry,
                          52, 0, 0, 52, 32, 1, 0, 0, 0)
@@ -32,12 +47,48 @@ def fixture():
     return (header + segment).ljust(0x100, b"\0") + code
 
 
+# The fixture spins in a two-instruction loop at the public runtime's 60 Hz.
+def ntsc_cycles(fields):
+    return 4915202 * fields
+
+
+PAL_FIELD = 5898242
+
+
+def check_picture(runner, stage, program, env, mode, height, auto=False):
+    out = stage / f"picture-{mode[2:]}-{'auto' if auto else 'cpu'}"
+    out.mkdir()
+    settings = dict(env, PS2_SCALE="1", PS2_PREWARM_STANDARD="0")
+    if auto:
+        settings.pop("PS2_GS")
+    result = subprocess.run([runner, program.name, mode, "--frames", "2", "--no-record",
+                             "--frame-every", "2", "--frames-dir", out, "--misses", out / "misses.txt"],
+                            cwd=stage, env=settings, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    log = result.stdout.decode(errors="replace")
+    frame = out / "frame_00002.ppm"
+    row = bytes.fromhex("2080c0") * 224 + bytes.fromhex("e03010") * 416
+    expected = f"P6\n640 {height}\n255\n".encode() + row * height
+    cycles = ntsc_cycles(2) if mode == "--ntsc" else 2 * PAL_FIELD
+    if (result.returncode or (out / "misses.txt").exists() or "[gs] 2 primitives drawn," not in log or
+            f"[ee] stopped after 2 frames, {cycles} cycles: frame limit reached" not in log or
+            not frame.is_file() or frame.read_bytes() != expected):
+        raise RuntimeError(f"Incorrect translated GIF picture in {out}: {log[-3500:]}")
+    adapter = next((line for line in log.splitlines() if line.startswith("[gpu] ") and
+                    line.endswith((" on Metal", " on Vulkan", " on Direct3D 12"))), None)
+    if "[gs] WebGPU unavailable" in log:
+        adapter = None
+    elif auto and not adapter:
+        raise RuntimeError(f"Missing adapter or explicit CPU fallback: {log[-3500:]}")
+    print(f"{mode}: exact 640x{height} GIF sprites: {adapter or ('CPU fallback' if auto else 'CPU GS')}")
+
+
 def check_window_cache(runner, stage, program, env):
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         raise RuntimeError("Missing VU compiler")
     cache = stage / "window-vu"
-    window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1",
+    window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+                  PS2_SDL_RENDERER="1",
                   PS2_FRAME_LOG="frames.txt", PS2_VU_CXX=compiler, PS2_VU_LIVE=str(cache),
                   PS2_VU_LIVE_DRAIN="1", PS2_VU_LIVE_DELAY_MS="300")
     for cold in (True, False):
@@ -63,11 +114,12 @@ def check_window_cache(runner, stage, program, env):
 
 def check_quick_load(runner, stage, program, env):
     """Prove that a rewind repeats four refreshes and a failed load repeats none."""
-    for mode, cycles in (("--ntsc", 49152020), ("--pal", 58982420)):
+    for mode, cycles in (("--ntsc", ntsc_cycles(10)), ("--pal", 10 * PAL_FIELD)):
         quick = stage / mode[2:]
         quick.mkdir()
         for damaged in (False, True):
-            window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1",
+            window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+                          PS2_SDL_RENDERER="1",
                           PS2_TEST_KEYS="7:load" if damaged else "3:save,7:load")
             result = subprocess.run([runner, program.name, "--window", mode, "--frames", "10",
                                      "--no-record", "--game-dir", quick, "--quick-dir", quick],
@@ -90,53 +142,95 @@ def check_quick_load(runner, stage, program, env):
     print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
 
 
-def check_setup(source, slot, jobs):
+def check_entries(stage, disc, jobs, entries):
+    """Prepare via the image's launcher, then reuse the result via the archive's launcher."""
+    data = stage / "player [test]"
+    setup = data / "cache/setup"
+    # Replace only the reader in this throwaway test. Never include a
+    # retail disc, or this fixture reader, in a package.
+    reader = stage / "fixture reader"
+    (stage / "fixture.elf").write_bytes(fixture())
+    reader.write_text('#!/bin/sh\nset -eu\n'
+                      'cp "$(dirname "$0")/fixture.elf" "$2/SCUS_975.02"\n'
+                      'echo "Synthetic EE fixture; no IOP dependencies" > "$2/dependencies.sha256"\n')
+    reader.chmod(0o755)
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", APPIMAGE_EXTRACT_AND_RUN="1")
+    args = ["--disc", disc, "--disc-tool", reader, "--data-dir", data, "--jobs", str(jobs),
+            "--api", "software", "--presentation", "sdl", "--no-card"]
+    subprocess.run([entries[0], *args, "--prepare"], cwd=stage, env=env, check=True, timeout=1800)
+    receipt, = setup.glob("*/ready.json")
+    slot = receipt.parent
+    before = receipt.read_bytes()
+    if (data / "logs").exists() or not desktop.valid(slot):
+        raise RuntimeError("The prepare entry started play or did not publish a valid installation")
+    result = subprocess.check_output([entries[1], *args, "--direct", "--frames", "10"], cwd=stage,
+                                     env=env, timeout=120, text=True)
+    session, = (data / "logs").glob("*.log")
+    log = session.read_text(errors="replace")
+    check_compiler(log, slot / "vu", False, 2)
+    if ("Reusing verified EE build and warmed VU cache" not in result or
+            f"[ee] stopped after 10 frames, {ntsc_cycles(10)} cycles: frame limit reached" not in log or
+            "[window] presenting through SDL" not in log or receipt.read_bytes() != before or
+            list(setup.glob("*/ready.json")) != [receipt] or list(data.rglob("*.ps2"))):
+        raise RuntimeError(f"Unexpected synthetic direct launch: {result}\n{log[-3500:]}")
+    print("Package entry points: synthetic prepare and direct SDL reuse passed")
+    source, = setup.glob("src-*")
+    return source, slot
+
+
+def check_setup(work, stage, jobs, entries):
     """Run the packaged installer from its post-extraction boundary, without a game."""
-    compiler = Path(shutil.which(os.environ.get("CXX", "clang++"))).absolute()
-    game = slot / "game"
-    game.mkdir()
-    (game / desktop.PROGRAM).write_bytes(fixture())
-    (game / desktop.DEPENDENCIES).write_text("Synthetic EE fixture; no IOP dependencies\n")
-    disc = slot / "blank [test].iso"
+    disc = stage / "blank [test].iso"
     disc.write_bytes(bytes(17 * 2048))  # Sector 16 is blank; this program performs no disc reads.
-    desktop.compile_runner(source, backend.ROOT / "gt4", slot, compiler, jobs)
+    if entries:
+        source, slot = check_entries(stage, disc, jobs, entries)
+    else:
+        source, slot = work / "src", stage
+        backend.prepare(source, work.parent / "downloads")
+        compiler = Path(shutil.which(os.environ.get("CXX", "clang++"))).absolute()
+        (slot / "game").mkdir()
+        (slot / "game" / desktop.PROGRAM).write_bytes(fixture())
+        (slot / "game" / desktop.DEPENDENCIES).write_text("Synthetic EE fixture; no IOP dependencies\n")
+        desktop.compile_runner(source, backend.ROOT / "gt4", slot, compiler, jobs)
+        desktop.warm(slot, disc, compiler, "software")
+        desktop.publish(slot)
+    game = slot / "game"
     if (game / "entries.txt").read_bytes():
         raise RuntimeError("The synthetic program should be fully covered without extra seeds")
-    desktop.warm(slot, disc, compiler, "software")
     reload = (slot / "reload.log").read_text(errors="replace")
     check_compiler(reload, slot / "vu", False, 2)
-    if "4500 frames, 22118409000 cycles:" not in (slot / "warm.log").read_text(errors="replace"):
+    if f"4500 frames, {ntsc_cycles(4500)} cycles:" not in (slot / "warm.log").read_text(errors="replace"):
         raise RuntimeError("Unexpected synthetic setup progress")
-    if "6900 frames, 33914893800 cycles:" not in (slot / "motegi.log").read_text(errors="replace"):
+    if f"6900 frames, {ntsc_cycles(6900)} cycles:" not in (slot / "motegi.log").read_text(errors="replace"):
         raise RuntimeError("Unexpected progress in the second warm-up")
-    desktop.publish(slot)
     if not desktop.valid(slot) or list(slot.rglob("*.ps2")):
         raise RuntimeError("Missing receipt or unexpected card after setup")
     (game / "entries.txt").unlink()
     if desktop.valid(slot):
         raise RuntimeError("Missing seed file passed verification")
     print("Packaged setup: two-pass translation, VU reload, receipt and missing-file check passed")
+    return source, slot / "build"
 
 
-def check(work, jobs):
-    source = work / "src"
-    backend.prepare(source, work.parent / "downloads")
+def check(work, jobs, entries=None):
+    work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=work) as tmp:
         stage = Path(tmp)
         program = stage / "test.elf"
         program.write_bytes(fixture())
-        build = (stage if backend.BUNDLE.is_file() else work) / "build"
-        make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
         if backend.BUNDLE.is_file():
-            check_setup(source, stage, jobs)
+            source, build = check_setup(work, stage, jobs, entries)
         else:
+            source, build = work / "src", work / "build"
+            backend.prepare(source, work.parent / "downloads")
             configure = ["cmake", "-G", "Ninja", "-S", source, "-B", build,
                          "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
             run(*configure, "-DPS2_GENERATED=")
-            run(*make, "eerecomp")
+            run("cmake", "--build", build, "-j", str(jobs), "--target", "eerecomp")
             run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
             run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
-        run(*make, "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
+        run("cmake", "--build", build, "-j", str(jobs), "--target",
+            "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
@@ -151,15 +245,18 @@ def check(work, jobs):
             raise RuntimeError(f"EE store not observed: {log[-1500:]!r}")
         verify(stage, 2, captures=False)
         pal = stage / desktop.EUROPE
-        pal.write_bytes(fixture())
+        pal.write_bytes(fixture(512))
         with (stage / "boot.log").open("wb") as stream:
             subprocess.run([runner, pal.name, desktop.video_mode(pal.name), "--frames", "50",
                             "--no-record", "--misses", "misses.txt"], cwd=stage, env=env,
                            timeout=60, check=True, stdout=stream, stderr=subprocess.STDOUT)
         verify(stage, 50, captures=False)
         log = (stage / "boot.log").read_bytes()
-        if b"[peek] 00101000: 00005AA5" not in log or b"50 frames, 294912100 cycles:" not in log:
+        if b"[peek] 00101000: 00005AA5" not in log or f"50 frames, {50 * PAL_FIELD} cycles:".encode() not in log:
             raise RuntimeError("The PAL fixture did not run at 50 Hz")
+        for auto in (False, True):
+            check_picture(runner, stage, program, env, "--ntsc", 448, auto)
+            check_picture(runner, stage, pal, env, "--pal", 512, auto)
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
@@ -187,5 +284,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--entries", type=Path, nargs=2, metavar=("IMAGE", "UNPACKED"),
+                        help="exercise POSIX package launchers with a synthetic disc reader")
     args = parser.parse_args()
-    check(args.work.resolve(), args.jobs)
+    if args.entries and (os.name == "nt" or not backend.BUNDLE.is_file()):
+        parser.error("--entries requires a packaged Linux or macOS runtime")
+    check(args.work.resolve(), args.jobs, [p.resolve(strict=True) for p in args.entries] if args.entries else None)

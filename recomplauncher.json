@@ -15,6 +15,7 @@
     "label": "Compile the game from your DVD and warm the first race"
   },
   "start": {
+    "opens": "game",
     "program": ["TouristTrophy-Windows-x64.exe", "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"],
     "args": ["--direct", "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]
   },

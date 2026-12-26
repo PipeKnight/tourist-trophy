@@ -1,0 +1,30 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -83,3 +83,4 @@
+ #ifdef _WIN32
+ bool g_prime_startup_uploads = false;
++bool g_prime_loaded_state = false;
+ #endif
+@@ -4847,3 +4848,4 @@
+     g_prime_startup_uploads = false;
++    g_prime_loaded_state = false;
+ #endif
+     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+@@ -4855,3 +4857,4 @@
+                                   os::env("PS2_GPU_PRIME_UPLOAD") != "0";
++        g_prime_loaded_state = g_prime_startup_uploads && selected_dx12;
+ #endif
+         g_vendor_id = info.vendorID;
+@@ -6177,3 +6180,12 @@
+     if (g_live) hw::live_state_loaded();  // memory is the truth: the card's pictures are dropped, nothing is written back
++#ifdef _WIN32
++    // A restore at startup queues VRAM and palette writes without a draw.
++    // wait_idle() only waits for submitted work. Submit the writes here
++    // so the first guest frame does not pay for them after audio starts.
++    if (g_prime_loaded_state && g_scale == 1 && !g_submits && !clut.empty()) {
++        wgpuQueueSubmit(g_queue, 0, nullptr);
++        std::fprintf(stderr, "[gpu] Submitted initial Intel DX12 state uploads before play\n");
++    }
++#endif
+     wait_idle();
+ }

@@ -15,7 +15,7 @@ from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from translate import fingerprint
 
 
-VERSION = "0.1.1"
+VERSION = "0.1.2-dev"
 NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
@@ -217,7 +217,7 @@ def macos(stage, app, output):
     run("hdiutil", "create", "-quiet", "-ov", "-volname", NAME, "-srcfolder", stage / "distribution",
         "-format", "UDZO", image)
     mount = stage / "mount"
-    run("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+    run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
     try:
         smoke(mount / f"{NAME}.app/Contents/MacOS" / NAME, stage)
     finally:

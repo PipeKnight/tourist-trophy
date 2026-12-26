@@ -156,16 +156,27 @@ def environment(slot, compiler, api):
     return env
 
 
-def device_loss(slot, log, requested):
-    """A lost WebGPU device can abort inside the native library before normal shutdown."""
-    if os.name != "nt":
+def device_loss(slot, log, requested, exit_code=None):
+    """Choose a retry for the next launch only, including failures during adapter selection."""
+    if os.name != "nt" or requested == "software":
         return None
     text = log.read_bytes()
     active = re.search(rb"^\[gpu\] graphics API: (Vulkan|Direct3D 12) ", text, re.M)
-    if not active or not re.search(rb"Error in wgpu\w+: Validation Error\s+Caused by:\s+Parent device is lost\b", text):
+    if active and re.search(rb"Error in wgpu\w+: Validation Error\s+Caused by:\s+Parent device is lost\b", text):
+        other = "dx12" if active[1] == b"Vulkan" else "vulkan"
+        message = f"The graphics device was lost on {active[1].decode()}. "
+    elif (exit_code in (0xC0000005, -1073741819) and requested in ("auto", "dx12") and
+          re.search(rb"^\[crash\] at: nvwgf2umx\.dll\+0x[0-9a-f]+\s*$", text, re.I | re.M) and
+          b"[gs] WebGPU unavailable" not in text and
+          ((active and active[1] == b"Direct3D 12") or
+           (not active and b"[crash] game: not started yet" in text and
+            b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text))):
+        # The NVIDIA user-mode driver can also fault while enumerating
+        # adapters, before a GPU name has been printed, even on an Intel run.
+        other = "vulkan"
+        message = "The NVIDIA graphics driver crashed. "
+    else:
         return None
-    other = "dx12" if active[1] == b"Vulkan" else "vulkan"
-    message = f"The graphics device was lost on {active[1].decode()}. "
     if requested == "auto":
         # Do not restart a race or record an untested API as a working one.
         (slot / "api.txt").unlink(missing_ok=True)
@@ -215,7 +226,7 @@ def warm(slot, disc, compiler, api):
                 result = subprocess.run([*command, "--frames", str(frames), *presses(inputs)], cwd=stage,
                                         env=settings, stdout=stream, stderr=subprocess.STDOUT, timeout=1800)
             if result.returncode:
-                message = device_loss(slot, log, requested)
+                message = device_loss(slot, log, requested, result.returncode)
                 if message:
                     raise RuntimeError(f"{message} See {log}")
                 result.check_returncode()
@@ -327,7 +338,7 @@ def play(args, slot, compiler):
     with log.open("wb") as stream:
         result = subprocess.run(command, env=env, cwd=slot / "game", stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:
-        message = device_loss(slot, log, args.api)
+        message = device_loss(slot, log, args.api, result.returncode)
         if message:
             raise RuntimeError(f"{message} See {log}")
         result.check_returncode()

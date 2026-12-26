@@ -68,3 +68,5 @@ window-drain.patch
 sdl-copy-ring.patch
 spu2-reverb-state.patch
 quick-audio.patch
+gpu-timestamp-period.patch
+intel-state-upload.patch

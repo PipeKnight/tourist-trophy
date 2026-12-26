@@ -41,6 +41,18 @@ def sources(payload):
         return {name: hashlib.sha256(runtime.read(name)).digest() for name in names}
 
 
+def check_windows_icon(executable):
+    # C# stores each ICO image as an individual RT_ICON resource.
+    ico = (ROOT / "store-art/icon.ico").read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", ico)
+    if reserved or kind != 1 or not count:
+        raise RuntimeError("Invalid source ICO")
+    for i in range(count):
+        size, offset = struct.unpack_from("<II", ico, 6 + 16 * i + 8)
+        if not size or offset + size > len(ico) or ico[offset:offset+size] not in executable:
+            raise RuntimeError(f"Missing Windows icon image {i+1} of {count}")
+
+
 def verify(root):
     files = {}
     for platform, expected in EXPECTED.items():
@@ -57,12 +69,13 @@ def verify(root):
                 archive.read(EXE) != files[EXE].read_bytes() or archive.read(PROFILE.name) != PROFILE.read_bytes()):
             raise RuntimeError("Easy Setup differs from portable EXE or profile")
     # .NET embeds the support ZIP as an assembly resource.
+    check_windows_icon(files[EXE].read_bytes())
     with open_zip(files[EXE]) as archive:
         win = {p.filename: archive.read(p) for p in archive.infolist() if not p.is_dir()}
     with tarfile.open(files[TAR]) as archive:
         prefix = "TouristTrophy/support/"
         if (archive.getmember("TouristTrophy/.DirIcon").linkname != "tt.png" or
-                archive.extractfile("TouristTrophy/tt.png").read(8) != b"\x89PNG\r\n\x1a\n"):
+                archive.extractfile("TouristTrophy/tt.png").read() != (ROOT / "store-art/icon.png").read_bytes()):
             raise RuntimeError("Missing or invalid AppDir PNG icon")
         if archive.extractfile("TouristTrophy/" + PROFILE.name).read() != PROFILE.read_bytes():
             raise RuntimeError("Wrong or missing RecompLauncher profile in the Linux package")
@@ -109,6 +122,8 @@ def verify(root):
                 sources(archive.read(resources + "runtime.zip")) != inputs):
             raise RuntimeError("Mac support files differ from Windows/Linux")
     programs = json.loads(PROFILE.read_bytes())
+    if programs["start"].get("opens") != "game" or "--direct" not in programs["start"]["args"]:
+        raise RuntimeError("Missing direct launch declaration or argument")
     for task in ("prepare", "start"):
         if set(programs[task]["program"]) != {EXE, "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"}:
             raise RuntimeError(f"Missing or unexpected launcher target for {task}")

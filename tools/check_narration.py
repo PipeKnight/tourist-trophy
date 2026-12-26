@@ -1,4 +1,4 @@
-"""Verify the replay narration help gate in a private v1.00 desktop translation."""
+"""Check the replay narration gate and its action handlers in a private v1.00 translation."""
 import argparse
 from pathlib import Path
 import re
@@ -47,29 +47,66 @@ def check(game):
         jal, _, test = struct.unpack("<3I", data(pc, 12))
         if jal != code[0] or test != branch:
             raise ValueError(f"Different replay gate or branch at {pc:#x}")
-    found_return = False
-    found = set()
+    # The second and fourth callers skip more than the help text. Check the
+    # actual callbacks behind those branches: two return immediately and
+    # the third only reserves and releases stack space in the retail code.
+    actions = {call + 0x7B0: gate - 8, call + 0xA28: gate + 80,
+               call + 0xAA4: gate - 8, call + 0xAAC: gate + 24}
+    for pc, target in actions.items():
+        guard = call + (0x740 if pc == call + 0x7B0 else 0x9D0)
+        if (not guard + 16 <= pc < guard + 12 + 4 * (branches[guard] & 0xFFFF) or
+                data(pc, 4) != struct.pack("<I", 0x0C000000 | (target >> 2))):
+            raise ValueError(f"Different gated replay call at {pc:#x}")
+    for pc in (gate - 8, gate + 80):
+        if struct.unpack("<II", data(pc, 8)) != (0x03E00008, 0):
+            raise ValueError(f"Expected an empty replay callback at {pc:#x}")
+    if struct.unpack("<III", data(gate + 24, 12)) != (0x27BDFF90, 0x03E00008, 0x27BD0070):
+        raise ValueError("Replay callback does more than restore its stack pointer")
+
+    calls = {**dict.fromkeys(branches, gate), **actions}
+    dispatch, translated = {}, {}
     for path in (game / "generated").glob("unit_*.cpp"):
         text = path.read_text()
-        if f"L_{gate:08X}:" in text:
-            block = text.split(f"L_{gate:08X}:", 1)[1].split("\nL_", 1)[0]
-            if "c.r[2].d[0] = 0ull + 0ull;  c.pc = t; return;" in block:
-                found_return = True
-        for pc, branch in branches.items():
+        for pc in set(calls.values()):
+            label = f"L_{pc:08X}"
+            if label + ":" not in text:
+                continue
+            case = re.search(r"case (\d+u): goto " + label + ";", text)
+            block = text.split(label + ":", 1)[1].split("\nL_", 1)[0]
+            head = "c.budget -= 2;"
+            delay = ""
+            if pc == gate:
+                delay = "c.r[2].d[0] = 0ull + 0ull; "
+            elif pc == gate + 24:
+                head = "set32(c.r[29], c.r[29].w[0] - 112u); c.budget -= 3;"
+                delay = "set32(c.r[29], c.r[29].w[0] + 112u); "
+            expected = head + " { const std::uint32_t t = c.r[31].w[0]; " + delay + "c.pc = t; return; }"
+            if not case or " ".join(block.split()) != expected:
+                raise ValueError(f"Unexpected translated replay handler at {pc:#x}")
+            dispatch[pc] = (path.stem, case[1])
+        for pc, target in calls.items():
             label = f"L_{pc+8:08X}:"
             if label not in text:
                 continue
             before, after = text.split(label, 1)
-            target = pc + 12 + 4 * (branch & 0xFFFF)
-            condition = "==" if branch >> 16 == 0x5040 else "!="
-            if (f"c.pc = 0x{gate:08X}u;" in before.splitlines()[-1] and
-                    re.search(r"c\.r\[2\]\.d\[0\] " + condition + rf" 0ull.*goto L_{target:08X};",
-                              after.split("\nL_", 1)[0])):
-                found.add(pc)
-    if not found_return or found != branches.keys():
-        raise ValueError(f"Missing desktop translation evidence: return={found_return}, callers={found}")
+            line = before.splitlines()[-1]
+            direct = re.search(r"(unit_[0-9A-F]+)\(c, (\d+u), depth \+ 1u\)", line)
+            if not direct or f"c.pc = 0x{target:08X}u;" not in line:
+                raise ValueError(f"Unexpected translated call at {pc:#x}")
+            translated[pc] = direct.groups()
+            if pc in branches:
+                branch = branches[pc]
+                dest = pc + 12 + 4 * (branch & 0xFFFF)
+                condition = "==" if branch >> 16 == 0x5040 else "!="
+                if not re.search(r"c\.r\[2\]\.d\[0\] " + condition + rf" 0ull.*goto L_{dest:08X};",
+                                 after.split("\nL_", 1)[0]):
+                    raise ValueError(f"Unexpected translated replay branch at {pc:#x}")
+    for pc, target in calls.items():
+        if target not in dispatch or translated.get(pc) != dispatch[target]:
+            raise ValueError(f"Missing or misdirected translated call at {pc:#x}")
     print(f"{program}: guest and translation agree: {call:#x} calls {gate:#x}, "
-          f"returns zero and skips ReplayHelpNarration to {skip:#x}; all four callers matched")
+          f"returns zero and skips ReplayHelpNarration to {skip:#x}; "
+          "four gate calls and four calls to three empty handlers matched")
 
 
 if __name__ == "__main__":

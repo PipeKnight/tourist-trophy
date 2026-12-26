@@ -16,7 +16,7 @@ from probe import check_compiler
 from translate import EUROPE, USA, fingerprint, program_in
 
 
-# GS primitive/register summary, SPU2 PCM, raster and predecode dispatches
+# GS primitive/register summary, v11 SPU2 PCM, raster and predecode dispatches
 # from each single-threaded virtual controller capture at native scale.
 WORKLOADS = {
     "pressure": ("7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8",
@@ -27,12 +27,56 @@ WORKLOADS = {
                 "7e747cbd4abfc4f0c6470089d5fe613d62a421d5dee3a361041c3b3427f57261", 185390, 15153),
 }
 
+# v11 omitted the last reverb step. The v12 checkpoint must instead match
+# the entire tail of a continuous ride, including its first stereo frame.
+CONTINUOUS_PCM = {
+    "pressure": "dea2e86f305b9bd04d93ae69787dd59f3adbb9e30d02c44e2e6dc4ea3065e5b4",
+    "wheel": "c1ef151662d7781174c9fe2aa89efb2ffb47b67753eb77b01be3e864afa3c9b4",
+    "tsukuba": "eef307b347549b828847f23ce38f5769db2c874d5010a5c92713412103d668e2",
+}
+
+
+def checkpoint_version(state):
+    with state.open("rb") as stream:
+        header = stream.read(12)
+    version = int.from_bytes(header[8:], "little")
+    if len(header) != 12 or header[:8] != b"PS2STATE" or version not in (11, 12):
+        raise ValueError(f"Expected a v11 or v12 race checkpoint: {state}")
+    return version
+
 
 def check_geometry(log, out, recording="pressure"):
     gs = re.search(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M)
     if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != WORKLOADS[recording][0]:
         raise RuntimeError(f"Different primitive or GS register counts in {out}")
     return int(gs[1])
+
+
+def presentation_fault(stats, pictures):
+    """Compare actual window output to the expected guest pictures, excluding blank boot refreshes."""
+    api = stats["presenter"]
+    if api not in ("SDL", "WebGPU"):
+        return "missing or unknown guest presenter"
+    minimum = (4 * pictures + 4) // 5 if api == "SDL" else pictures
+    returns = stats.get("presents", 0)
+    if stats["displays"] != pictures or not minimum <= returns <= pictures:
+        return (f"{stats['displays']}/{pictures} displays, {returns} {api} returns "
+                f"(expected {minimum}–{pictures})")
+    return None
+
+
+def check_adapter(log, api, expected):
+    """Require the actual WebGPU selection, including on single-GPU desktops."""
+    names = {"dx12": "Direct3D 12", "vulkan": "Vulkan", "metal": "Metal"}
+    adapters = re.findall(r"^\[gpu\] (.*?) on (Vulkan|Direct3D 12|Metal)$", log, re.M)
+    if not adapters or adapters[-1][1] != names[api] or "[gs] WebGPU unavailable" in log:
+        raise RuntimeError(f"Expected {names[api]}, observed {adapters}")
+    name = adapters[-1][0]
+    software = ("llvmpipe", "lavapipe", "swiftshader", "microsoft basic render driver")
+    if not expected.strip() or expected.casefold() not in name.casefold() or any(
+            tag in name.casefold() for tag in software):
+        raise RuntimeError(f"Expected hardware matching {expected!r}, observed {name!r}")
+    return name
 
 
 def interruptions(stats):
@@ -61,8 +105,10 @@ def main():
     p.add_argument("--input", choices=WORKLOADS, default="pressure", help="USA triggers/wheel or PAL throttle/brake")
     p.add_argument("--require-continuity", action="store_true",
                    help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
-    p.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
-    p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan"), default=["dx12", "vulkan"])
+    devices = p.add_mutually_exclusive_group()
+    devices.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
+    devices.add_argument("--adapter", help="use the default GPU and require this substring in its name")
+    p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan", "metal"), default=["dx12", "vulkan"])
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
     p.add_argument("--hitch-ms", type=int, help="diagnostic only: trace slow frames and disable async submission")
@@ -74,6 +120,12 @@ def main():
     p.add_argument("--presenters", nargs="+", choices=("standard", "sdl"), default=["standard", "sdl"])
     p.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = p.parse_args()
+    if args.adapter is not None:
+        if not args.adapter.strip():
+            p.error("Expected a non-empty adapter name")
+        args.devices = ["default"]
+    if "metal" in args.apis and sys.platform != "darwin":
+        p.error("Metal requires macOS")
     pal = args.input == "tsukuba"
     program = EUROPE if pal else USA
     if program_in(args.game) != program:
@@ -87,7 +139,8 @@ def main():
         route = ["--replay", recording]
         first, last, cycles, height = 4050, 4590, 22560841697, 448
     frames = last - first
-    compiler = shutil.which("clang++")
+    version = checkpoint_version(args.state)
+    compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler or args.rounds < 1:
         p.error("Select a positive round count and add clang++ to PATH")
     if args.hitch_ms is not None and args.hitch_ms <= 0:
@@ -110,6 +163,8 @@ def main():
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
     # Replay latched values: the SDL script is sampled asynchronously in threaded play.
     _, reference_audio, raster, decode = WORKLOADS[args.input]
+    if version >= 12:
+        reference_audio = CONTINUOUS_PCM[args.input]
     columns = None
     built = {}
     interrupted_runs = []
@@ -124,9 +179,15 @@ def main():
             shutil.copytree(args.cache, cache, ignore=shutil.ignore_patterns("work-*"))
         else:
             cache = stage / f"vu-{device}-{api}"
+            if phase == "repeat" and cache not in built:
+                output_failures.append(f"{run}: no completed cold run to compare")
+                continue
         env = dict(os.environ, PS2_VU_CXX=compiler, PS2_SCALE="1", PS2_GPU_BACKEND=api,
-                   PS2_DECODE="1" if sampling == "predecode" else "0",
-                   PS2_PRESENT_MODE=mode, PS2_WINDOW_SIZE="1280x720", PS2_FRAME_TIMER="0" if args.timer_off else "1")
+                    PS2_DECODE="1" if sampling == "predecode" else "0",
+                    PS2_PRESENT_MODE=mode, PS2_WINDOW_SIZE="1280x720", PS2_FRAME_TIMER="0" if args.timer_off else "1")
+        if api == "metal":
+            # Metal is selected by the native macOS backend in Auto.
+            env.pop("PS2_GPU_BACKEND")
         for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
                     "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_PACE", "PS2_AUDIO_WAIT_VIDEO",
                     "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET"):
@@ -144,16 +205,22 @@ def main():
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                                  args.runner, args.disc, stage, "--desktop", *route, "--timed",
                                  "--frames", str(last), "--cache", cache, "--resume", args.state, *diagnostic],
-                                env=env, stdout=subprocess.PIPE, text=True)
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         elapsed = time.monotonic() - start
         if result.returncode:
-            raise RuntimeError(result.stdout)
+            # With zero or one present there is no interval to put in the CSV.
+            # Keep the failing route and diagnostic, and still run independent pairs.
+            failure = stage / f"{run}.log"
+            failure.write_text(result.stdout + result.stderr, encoding="utf-8")
+            output_failures.append(f"{run}: route failed ({result.returncode}), see {failure}")
+            print(output_failures[-1], flush=True)
+            continue
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
         log = (out / "boot.log").read_text(errors="replace")
-        adapter = re.search(r"^\[gpu\] (.*?) on (Vulkan|Direct3D 12)$", log, re.M)
+        adapter = check_adapter(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"))
         vsync = mode == "fifo"
         marker = f"vsync flag {int(vsync)}" if presenter == "sdl" else f"presenting with {mode.title()} "
-        if not adapter or adapter[2] != ("Vulkan" if api == "vulkan" else "Direct3D 12") or marker not in log:
+        if marker not in log:
             raise RuntimeError(f"Unexpected GPU or presentation mode in {out}")
         if presenter == "standard" and f"frame latency {args.latency or 'default'}\n" not in log:
             raise RuntimeError(f"Unexpected swap chain latency in {out}")
@@ -163,8 +230,7 @@ def main():
         counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
         if not counts or (int(counts[1]), int(counts[2])) != (raster, decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
-        if (("Intel" if device == "low" else "NVIDIA") not in adapter[1] or
-                "[video] requested 1280x720, SDL 1280x720, windowed" not in log or
+        if ("[video] requested 1280x720, SDL 1280x720, windowed" not in log or
                 f"[video] render 1x 640x{height}" not in log or f"[state] loaded frame {first}" not in log or
                 f"[ee] stopped after {last} frames, {cycles} cycles" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
@@ -181,21 +247,20 @@ def main():
             raise RuntimeError(f"High resolution timer active during fallback test: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
-        minimum = frames * 4 // 5 if presenter == "sdl" else frames
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
                 stats["pictures"] != frames or stats["intervals"] != frames - 1 or
                 (phase != "cold" and stats["interpreted"])):
             raise RuntimeError(f"Unmatched presentation or VU workload in {out}")
         # A saturated readback queue may drop most of the visible output
         # despite correct guest progress. Keep the row and its paired control.
-        if stats["displays"] != frames or not minimum <= stats.get("presents", 0) <= frames:
-            output_failures.append(f"{run} ({out.name}): {stats['displays']}/{frames} displays, "
-                                   f"{stats.get('presents', 0)} returns (expected {minimum}–{frames})")
+        problem = presentation_fault(stats, frames)
+        if problem:
+            output_failures.append(f"{run} ({out.name}): {problem}")
         faults = interruptions(stats)
         if faults:
             interrupted_runs.append(f"{run} ({out.name}): {', '.join(faults)}")
         report = stage / "results.csv"
-        record = dict(run=run, path=out.name, input=args.input, adapter=adapter[1], prewarm=not quick,
+        record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=not quick,
                       route_s=round(elapsed, 3), sampling=sampling, primitives=primitives,
                       raster=int(counts[1]), decode=int(counts[2]),
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off,

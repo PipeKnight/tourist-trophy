@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import wave
 
-from check_timing import interruptions
+from check_timing import interruptions, presentation_fault
+from probe import verify
 from routes import timing
 from translate import EUROPE, USA, video_mode
 
@@ -16,6 +17,8 @@ def movie(folder):
     pal = f" {EUROPE} --disc " in log
     program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
     frames = hz * 46
+    pictures = frames - skipped
+    verify(folder, frames, captures=False)
     expected = ("8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0" if pal else
                 "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de")
     if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
@@ -23,9 +26,13 @@ def movie(folder):
             not re.search(r"\[ipu\] commands: .* 2:\d{7,}", log)):
         raise RuntimeError("Expected uninterrupted opening movie decoding")
     stats = timing(folder)
-    if (stats["frames"], stats["intervals"], stats["pictures"], stats["displays"]) != (
-            frames, frames - 1, frames - skipped, frames - skipped):
+    if ((stats["frames"], stats["intervals"], stats["pictures"]) != (frames, frames - 1, pictures) or
+            f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log):
         raise RuntimeError(f"Expected the {frames}-frame timed boot with a formatted card")
+    problem = presentation_fault(stats, pictures)
+    if problem:
+        raise RuntimeError(f"Opening movie: {problem}")
     with (folder / "frames.txt").open() as stream:
         rows = list(csv.DictReader(stream, delimiter=" ", skipinitialspace=True))
     clock = {1: 0.0}
@@ -58,7 +65,7 @@ def movie(folder):
           f"device vs frame-clock drift range {span:.3f} ms")
     report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats}
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
-    if (max(errors) - min(errors) > 1000 / hz or not stats.get("presents") or interruptions(stats) or
+    if (max(errors) - min(errors) > 1000 / hz or interruptions(stats) or
             stats["chip_sha256"] != expected):
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 

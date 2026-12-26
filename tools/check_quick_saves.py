@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import wave
 
+from check_timing import check_adapter
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, verify
 from routes import matches_device
@@ -79,7 +80,13 @@ def main():
             parser.add_argument(f"{region}_{item}", type=Path)
     parser.add_argument("work", type=Path)
     parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "software"))
+    parser.add_argument("--intel-dx12", action="store_true",
+                        help="require Intel DX12 and check that only a startup load submits initial uploads")
     args = parser.parse_args()
+    if args.intel_dx12:
+        if args.api not in ("auto", "dx12"):
+            parser.error("--intel-dx12 needs DX12")
+        args.api = "dx12"
     root = Path(tempfile.mkdtemp(prefix="quick-pair-", dir=args.work.resolve()))
     print(root, flush=True)
     data = root / "player"
@@ -112,6 +119,8 @@ def main():
         out.mkdir()
         shutil.copyfile(slot / "game" / program, out / program)
         env = environment(temp, compiler, args.api)
+        if args.intel_dx12:
+            env["PS2_GPU_LOW_POWER"] = "1"
         env.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_LOG_COPY="1",
                    PS2_KEYS=str(keys), PS2_DUMP_AUDIO="chip.wav", PS2_NO_BEEP="1")
         if action != "load":
@@ -152,6 +161,11 @@ def main():
             subprocess.run(cmd, env=env, cwd=out, check=True, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
         verify(out, 600, captures=action != "threaded")
         log = (out / "boot.log").read_text(errors="replace")
+        if args.intel_dx12:
+            check_adapter(log, args.api, "Intel")
+            uploads = log.count("Submitted initial Intel DX12 state uploads before play")
+            if uploads != int(action == "load"):
+                raise RuntimeError(f"Unexpected startup submissions during {action}: {out}")
         check_compiler(log, temp / "vu", False, 76 if program == EUROPE else 75)
         state, = ((data / program if program == EUROPE else data) / "states").glob("quick_*.state")
         snapshot = state.with_suffix(".state.ps2")

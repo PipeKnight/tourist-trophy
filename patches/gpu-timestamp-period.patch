@@ -1,0 +1,38 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -121,3 +121,10 @@
+ std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
+ 
++// Browser WebGPU reports nanoseconds. Native backends can return raw
++// ticks (e.g. 19.2 MHz on Intel DX12). Convert only the elapsed ticks.
++double g_ns_per_tick = 1.0;
++std::uint64_t elapsed_ns(const std::uint64_t *pair) {
++    return pair[1] > pair[0] ? static_cast<std::uint64_t>((pair[1] - pair[0]) * g_ns_per_tick + 0.5) : 0;
++}
++
+ bool g_timestamps = false;
+@@ -3666,3 +3673,3 @@
+             std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
+-                         static_cast<unsigned long long>(t[i * 2 + 1] > t[i * 2] ? t[i * 2 + 1] - t[i * 2] : 0), g_commands[i].x, g_commands[i].y);
++                         static_cast<unsigned long long>(elapsed_ns(t + i * 2)), g_commands[i].x, g_commands[i].y);
+             if (info < g_command_info.size() && g_command_info[info].index == i)
+@@ -3673,3 +3680,3 @@
+             std::fprintf(g_profile_out, "%llu %u present %llu %u %u %u %u %u %u\n", static_cast<unsigned long long>(frame_count()), n,
+-                         static_cast<unsigned long long>(t[n * 2 + 1] > t[n * 2] ? t[n * 2 + 1] - t[n * 2] : 0), g_surface_width, g_surface_height, post::g_blit[0],
++                         static_cast<unsigned long long>(elapsed_ns(t + n * 2)), g_surface_width, g_surface_height, post::g_blit[0],
+                          post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
+@@ -3752,3 +3759,3 @@
+             if (t[1] > t[0]) {
+-                g_measured_ns += t[1] - t[0];
++                g_measured_ns += elapsed_ns(t);
+                 ++g_measured;
+@@ -5109,3 +5116,9 @@
+     g_queue = wgpuDeviceGetQueue(g_device);
++#ifndef __EMSCRIPTEN__
++    if (g_timestamps) {
++        g_ns_per_tick = wgpuQueueGetTimestampPeriod(g_queue);
++        std::fprintf(stderr, "[gpu] timestamp period %.6f ns\n", g_ns_per_tick);
++    }
++#endif
+ 
+     if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {

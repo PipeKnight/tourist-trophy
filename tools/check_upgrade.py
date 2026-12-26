@@ -7,7 +7,7 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import verify_session
+from check_install import player_hashes, verify_preparation, verify_session
 
 
 def main():
@@ -18,6 +18,7 @@ def main():
     parser.add_argument("profile", type=Path, help="disposable TT [QA] .../player profile")
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
     parser.add_argument("--reuse", action="store_true",
                         help="require a packaging-only update to reuse the existing installation")
     args = parser.parse_args()
@@ -25,18 +26,17 @@ def main():
     if data.name != "player" or not data.parent.name.startswith("TT [QA] "):
         parser.error("Use a disposable test installation")
     setup = data / "cache/setup"
-    initial = list(setup.glob("*/ready.json"))
-    if len(initial) != 1 or not valid(initial[0].parent):
-        parser.error("Expected one verified earlier installation")
-    files = [p for p in data.iterdir() if p.name not in ("cache", "logs") and not p.name.endswith(".lock")]
-    protected = {p: fingerprint(p) for item in files for p in
-                 ([item] if item.is_file() else item.rglob("*")) if p.is_file()}
-    program = program_in(initial[0].parent / "game")
+    initial = set(setup.glob("*/ready.json"))
+    selected = [p for p in initial if args.previous_slot is None or p.parent.name == args.previous_slot]
+    if len(selected) != 1 or not all(valid(p.parent) for p in initial):
+        parser.error("Expected verified installations and one previous build; use --previous-slot to select it")
+    old, = selected
+    protected = player_hashes(data)
+    program = program_in(old.parent / "game")
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
     if not {data / name for name in (card, "keys.ini", "mods/keep.txt")} <= protected.keys():
         parser.error("Expected the earlier save, key settings and mod fixture")
-    old = initial[0]
-    protected[old] = fingerprint(old)
+    protected.update({p: fingerprint(p) for p in initial})
     stage = Path(tempfile.mkdtemp(prefix="upgrade-", dir=data.parent))
     sessions = []
     print(stage, flush=True)
@@ -76,14 +76,16 @@ def main():
     if args.reuse:
         new = old
     else:
-        new, = set(setup.glob("*/ready.json")) - {old}
-    if not valid(new.parent) or not valid(old.parent):
+        new, = set(setup.glob("*/ready.json")) - initial
+        verify_preparation(new.parent)
+    expected = initial | {new}
+    if program_in(new.parent / "game") != program or not all(valid(p.parent) for p in expected):
         raise RuntimeError("The updated and rollback installations must both be usable")
     protected[new] = fingerprint(new)
     run(args.candidate, "after", new)
     run(args.previous, "rollback", old)
     run(args.candidate, "forward", new)
-    if set(setup.glob("*/ready.json")) != {old, new} or not all(valid(s.parent) for s in {old, new}):
+    if set(setup.glob("*/ready.json")) != expected or not all(valid(s.parent) for s in expected):
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
     # Always exercise rollback and forward even if e.g. an audio sink stalled.
     for log in sessions:

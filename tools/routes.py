@@ -426,6 +426,7 @@ def main():
     parser.add_argument("--card", type=Path, help="copy an existing card for the reload route")
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--save", type=int)
+    parser.add_argument("--rtc", type=int, help="fixed console clock epoch for a reproducible desktop boot")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--every", type=int, default=120)
     parser.add_argument("--press", action="append", default=[])
@@ -474,6 +475,8 @@ def main():
         parser.error(f"The virtual input script requires the {track} route")
     if args.replay and (not args.desktop or not args.resume or args.press or virtual or args.route != "laguna"):
         parser.error("Replay requires the desktop Laguna checkpoint without additional presses")
+    if args.rtc is not None and (not args.desktop or args.resume or args.rtc <= 0):
+        parser.error("--rtc requires a positive epoch and a fresh desktop boot")
     if args.timed and (args.reference or args.save):
         parser.error("Timing runs cannot capture frames or states")
     if args.trace_card and (not args.desktop or args.timed or not args.card):
@@ -512,6 +515,8 @@ def main():
         command.extend(["--load-state", args.resume.resolve(strict=True)])
     if args.save:
         command.extend(["--save-state", f"{args.save}:checkpoint.state"])
+    if args.rtc is not None:
+        command.extend(["--rtc", str(args.rtc)])
     if args.card:
         shutil.copyfile(args.card, out / "qa.ps2")
     if args.route == "create" or args.card:

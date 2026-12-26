@@ -80,7 +80,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             mount="$RUNNER_TEMP/tt-dmg"
-            hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" local/packages/*.dmg
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" local/packages/*.dmg
             trap 'hdiutil detach -quiet "$mount"' EXIT
             codesign --verify --strict "$mount/TouristTrophy.app"
             unzip -q local/packages/*-macOS-arm64.zip -d local/mac
@@ -88,17 +88,23 @@ jobs:
             diff -qr "$mount/TouristTrophy.app" local/mac/TouristTrophy.app
             codesign --verify --strict local/mac/TouristTrophy.app
             cp -R "$mount/TouristTrophy.app/Contents/Resources" local/support
+            entry=TouristTrophy.app/Contents/MacOS/TouristTrophy
+            entries=("$mount/$entry" "local/mac/$entry")
           else
             local/packages/*.AppImage --appimage-extract >/dev/null
+            cmp store-art/icon.png squashfs-root/tt.png
+            cmp store-art/icon.png squashfs-root/.DirIcon
+            cmp recomplauncher.json squashfs-root/recomplauncher.json
             tar -C local -xzf local/packages/*.tar.gz
             diff -qr squashfs-root/support local/TouristTrophy/support
-            mv squashfs-root/support local/support
+            cp -R squashfs-root/support local/support
+            entries=(local/packages/*.AppImage local/TouristTrophy/AppRun)
           fi
           test -s local/support/runtime.zip
           cp tools/check_runtime.py local/support/tools/
           mkdir local/support/tests
           cp tests/Test-AudioResume.cpp local/support/tests/
-          CXX=clang++ python local/support/tools/check_runtime.py local/desktop
+          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --entries "${entries[@]}"
       - name: Test the packaged Windows runtime with the portable toolchain
         if: runner.os == 'Windows'
         shell: pwsh

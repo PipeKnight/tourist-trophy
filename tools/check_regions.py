@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check_install import verify_preparation, verify_session
+from check_install import player_hashes, verify_preparation, verify_session
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 from probe import check_compiler
 
@@ -17,7 +17,9 @@ def main():
     parser.add_argument("profile", type=Path, help="TT [QA] .../player from check_install")
     parser.add_argument("usa", type=Path)
     parser.add_argument("europe", type=Path)
-    parser.add_argument("other_card", type=Path, help="reference card for the edition not installed yet")
+    parser.add_argument("other_card", type=Path, nargs="?", help="reference card for the edition not installed yet")
+    parser.add_argument("--prepared-first", choices=(USA, EUROPE),
+                        help="test only alternating launches on an already prepared two-disc profile")
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
@@ -26,22 +28,29 @@ def main():
         parser.error("Use a disposable check_install profile")
     setup = data / "cache/setup"
     initial = list(setup.glob("*/ready.json"))
-    if len(initial) != 1 or not valid(initial[0].parent):
-        parser.error("Expected one verified installation before adding the other region")
-    first = program_in(initial[0].parent / "game")
-    verify_preparation(initial[0].parent)
+    if bool(args.other_card) == bool(args.prepared_first):
+        parser.error("Supply either the other card or --prepared-first")
+    if len(initial) != (2 if args.prepared_first else 1) or not all(valid(p.parent) for p in initial):
+        parser.error("Unexpected number of installations or invalid receipt")
+    slots = {program_in(p.parent / "game"): p.parent for p in initial}
+    if len(slots) != len(initial):
+        parser.error("Expected one installation per edition")
+    first = args.prepared_first or next(iter(slots))
+    for slot in slots.values():
+        verify_preparation(slot)
     other = EUROPE if first == USA else USA
     discs = {USA: args.usa.resolve(strict=True), EUROPE: args.europe.resolve(strict=True)}
     cards = {USA: "TouristTrophy.ps2", EUROPE: "TouristTrophy-PAL.ps2"}
     expected = [data / name for name in (cards[first], "keys.ini", "mods/keep.txt")]
-    if not all(p.is_file() for p in expected) or (data / cards[other]).exists():
-        parser.error("Expected the first reference card, bindings and mod only")
-    with args.other_card.open("rb") as src, (data / cards[other]).open("xb") as dest:
-        shutil.copyfileobj(src, dest)
-    protected = {p: fingerprint(p) for p in data.rglob("*")
-                 if p.relative_to(data).parts[0] not in ("cache", "logs") and p.is_file()}
-    protected[initial[0]] = fingerprint(initial[0])
-    slots = {first: initial[0].parent}
+    if args.prepared_first:
+        expected.append(data / cards[other])
+    if not all(p.is_file() for p in expected):
+        parser.error("Expected reference cards for the prepared editions, bindings and mod")
+    if args.other_card:
+        with args.other_card.open("rb") as src, (data / cards[other]).open("xb") as dest:
+            shutil.copyfileobj(src, dest)
+    protected = player_hashes(data)
+    protected.update({p: fingerprint(p) for p in initial})
     stage = Path(tempfile.mkdtemp(prefix="regions-", dir=data.parent))
     print(stage, flush=True)
 
@@ -87,8 +96,9 @@ def main():
             raise RuntimeError(f"Invalid installation after {step}")
         print(f"{step}: {edition}, {len(protected)} protected hashes intact", flush=True)
 
-    run(other, "refuse", missing=True)
-    run(other, "prepare", prepare=True)
+    if not args.prepared_first:
+        run(other, "refuse", missing=True)
+        run(other, "prepare", prepare=True)
     for i, edition in enumerate((first, other, first, other)):
         run(edition, f"direct-{i}")
 

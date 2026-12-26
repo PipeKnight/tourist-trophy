@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import wave
 
+from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, device_loss, environment, program_in, remember_api, video_mode
 from routes import set_vsync, timing
 from probe import verify
@@ -40,8 +41,13 @@ def main():
     parser.add_argument("game", type=Path)
     parser.add_argument("state", type=Path, help="1x USA Laguna at 4050 or PAL Tsukuba at 4290")
     parser.add_argument("cache", type=Path, help="warm VU cache to copy")
+    parser.add_argument("--intel-dx12", action="store_true",
+                        help="verify the initial state upload and live F1 switch on integrated Intel DX12")
     parser.add_argument("--only", nargs="+", choices=("api", "menu", "faults", "scales", "vsync", "audio", "switch-audio"))
     args = parser.parse_args()
+    if args.intel_dx12 and (not args.only or set(args.only) - {"menu", "switch-audio"}):
+        parser.error("--intel-dx12 requires --only menu and/or switch-audio")
+    version = checkpoint_version(args.state)
     program = program_in(args.game)
     pal = program == EUROPE
     first, height, hz = (4290, 512, 50) if pal else (4050, 448, 60)
@@ -58,6 +64,9 @@ def main():
         stage = slot / name
         stage.mkdir()
         shutil.copyfile(args.game / program, stage / program)
+        if args.intel_dx12:
+            api = "dx12"
+            options["PS2_GPU_LOW_POWER"] = "1"
         env = environment(slot, compiler, api)
         set_vsync(env, vsync)
         env.update(PS2_SCALE=str(scale), PS2_WINDOW_SIZE="1280x720", PS2_PREWARM_STANDARD="0",
@@ -93,10 +102,17 @@ def main():
                 raise RuntimeError(f"{name}: missing {marker}, see {log}")
         if "[gs] WebGPU unavailable" in text:
             raise RuntimeError(f"Unexpected CPU fallback: {log}")
+        if args.intel_dx12:
+            check_adapter(text, api, "Intel")
+            if text.count("Submitted initial Intel DX12 state uploads before play") != 1:
+                raise RuntimeError(f"Expected one state upload at startup only: {log}")
         if timed:
             stats = timing(stage)
             pcm = ("25aff81230d6b400ce7f2c0ae9fce61f0cc97d8c6e2cd422694301c54eb8bbf1" if pal else
                    "387df0193a40621391e146ed644d8c4e8e9fc1f15ae8c3c204e90ee5fd3ac192")
+            if version >= 12:
+                pcm = ("af2af22ec6491b3ac13dc648863dbdb45dae1766fd9e24d74c9f206ff1c31f44" if pal else
+                       "3465e3cbe9e1e42548cfb299087fbcfd67c1b14166df935b13c68bee8b8f62bc")
             # F1 deliberately stops the guest while the player selects a scale.
             # The audio queue must survive that pause and the shader build.
             if (stats["underruns"] or stats["drops"] or stats["discarded_s"] or

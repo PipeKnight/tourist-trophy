@@ -172,6 +172,37 @@ class Installation(unittest.TestCase):
             self.assertEqual(preference.read_text(), "dx12")
             self.assertFalse(pending.exists())
 
+    def test_driver_fault_before_selection_and_during_play(self):
+        log = self.slot / "session.log"
+        preference = self.slot / "api.txt"
+        pending = self.slot / "api-retry.txt"
+        fault = "[crash] at: nvwgf2umx.dll+0x80EC56\n"
+        early = fault + "[crash] game: not started yet\n"
+        late = "[gpu] graphics API: Direct3D 12 (the default on Windows)\n" + fault
+        with patch.object(app.os, "name", "nt"):
+            preference.write_text("dx12")
+            for other in (early.replace("nvwgf2umx", "other"), "[env] PS2_GS=cpu\n" + early,
+                          "[env] PS2_GPU_BACKEND=vulkan\n" + early, fault,
+                          late.replace("Direct3D 12", "Vulkan"), late + "[gs] WebGPU unavailable\n"):
+                log.write_text(other)
+                self.assertIsNone(app.device_loss(self.slot, log, "auto", 0xC0000005))
+            for text in (early, late):
+                log.write_text(text)
+                self.assertIsNone(app.device_loss(self.slot, log, "auto", 1))
+                self.assertIsNone(app.device_loss(self.slot, log, "software", 0xC0000005))
+                self.assertIn("--api vulkan", app.device_loss(self.slot, log, "dx12", 0xC0000005))
+                self.assertEqual(preference.read_text(), "dx12")
+                self.assertFalse(pending.exists())
+                self.assertIn("Auto will try vulkan", app.device_loss(self.slot, log, "auto", -1073741819))
+                self.assertFalse(preference.exists())
+                self.assertEqual(pending.read_text(), "vulkan")
+                self.assertEqual(app.environment(self.slot, "clang++", "auto")["PS2_GPU_BACKEND"], "vulkan")
+                log.write_text("[gpu] graphics API: Vulkan (asked for by PS2_GPU_BACKEND)\n"
+                               "[pace] 594 new pictures in 600 refreshes\n")
+                app.remember_api(self.slot, log, "auto")
+                self.assertEqual(preference.read_text(), "vulkan")
+                preference.write_text("dx12")
+
     def test_region_specific_receipt_and_ambiguous_folder(self):
         game = self.slot / "game"
         (game / app.USA).rename(game / app.EUROPE)

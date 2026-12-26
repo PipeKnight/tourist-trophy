@@ -16,6 +16,14 @@ from probe import check_compiler
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
+def player_hashes(data):
+    # POSIX keeps the card lock inode and writes each new owner's PID to
+    # it. Exclude only those two runtime files, not unrelated *.lock files.
+    skip = {"cache", "logs", "TouristTrophy.ps2.lock", "TouristTrophy-PAL.ps2.lock"}
+    return {path: fingerprint(path) for item in data.iterdir() if item.name not in skip
+            for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
+
+
 def verify_preparation(slot):
     """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
     program = program_in(slot / "game")

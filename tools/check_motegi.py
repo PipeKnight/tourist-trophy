@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import wave
 
-from check_timing import interruptions
+from check_timing import interruptions, presentation_fault
 from probe import verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, timing, verify_replay
 from translate import EUROPE, program_in, video_mode
@@ -116,10 +116,8 @@ def check(folder, warm=False, playback=None, captures=False):
         return
     stats = timing(folder)
     if (stats["chip_sha256"] != pcm_hash or
-            (stats["intervals"], stats["pictures"], stats["displays"]) != (frames - 1, pictures, pictures) or
-            stats["presenter"] not in ("SDL", "WebGPU") or
-            not 0.8 * stats["pictures"] <= stats.get("presents", 0) <= stats["pictures"] or
-            (stats["presenter"] == "WebGPU" and stats["presents"] != stats["pictures"])):
+            (stats["intervals"], stats["pictures"]) != (frames - 1, pictures) or
+            presentation_fault(stats, pictures)):
         raise RuntimeError("Different audio, pictures or presentation from the reference ride")
     # First and last 120-frame captures with the race timer running.
     with (folder / "frames.txt").open() as stream:
