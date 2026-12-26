@@ -187,6 +187,10 @@ The repository and host-tools workflow contain no game data.
   from the [local patches](patches/order.txt). The development build keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
+  The Motegi save test also checks directory timestamps and implements the
+  memory card parity rules documented in Samir Nuri and exoteric33's
+  [mcformat.py](https://github.com/exoteric33/ps2-native-recomp/blob/157e1781de61c1b338986a8f6350024838c048f1/scripts/mcformat.py)
+  ([MIT licence](patches/LICENSE)).
 
 Unofficial fan project, unaffiliated with Sony Interactive Entertainment or
 Polyphony Digital. Supply your own disc image.

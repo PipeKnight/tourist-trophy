@@ -8,6 +8,33 @@ import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
 from check_install import player_hashes, verify_preparation, verify_session
+from probe import check_compiler
+
+
+def verify_launch(log, slot, program):
+    """A read-only boot can succeed with the wrong card or a partially loaded cache."""
+    text = log.read_text(encoding="utf-8", errors="replace")
+    commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
+    if len(commands) != 1:
+        raise RuntimeError(f"Expected one guest launch: {log}")
+    args = commands[0].split()
+    pal = program == EUROPE
+    for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
+                        ("--quick-dir", program if pal else "player")):
+        if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
+            raise RuntimeError(f"Expected {flag} {value}: {log}")
+    loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
+                        text, re.M)
+    if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
+        raise RuntimeError(f"Unexpected vector cache: {log}")
+    # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
+    count = 76 if pal else 75
+    if not pal and not (slot / "motegi.log").exists() and not (slot / "reload.log").exists():
+        warm = (slot / "warm.log").read_text(errors="replace")
+        if sum(map(int, re.findall(r"(\d+) new vector programs compiled in ", warm))) == 69:
+            count = 69
+    check_compiler(text, slot / "vu", False, count)
+    verify_session(log, program)
 
 
 def main():
@@ -72,11 +99,7 @@ def main():
                 raise RuntimeError("Unexpected player session during setup")
         else:
             log, = added
-            loaded = re.search(r"loaded \d+ compiled vector programs from \d+ files in (.+)",
-                               log.read_text(encoding="utf-8", errors="replace"))
-            if not loaded or Path(loaded[1]) != expected.parent / "vu":
-                raise RuntimeError(f"{name} did not load the expected vector cache")
-            sessions.append(log)
+            sessions.append((log, expected.parent))
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)
 
     run(args.previous, "before", old)
@@ -99,8 +122,8 @@ def main():
     if set(setup.glob("*/ready.json")) != expected or not all(valid(s.parent) for s in expected):
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
     # Always exercise rollback and forward even if e.g. an audio sink stalled.
-    for log in sessions:
-        verify_session(log, program)
+    for log, slot in sessions:
+        verify_launch(log, slot, program)
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")
 
 

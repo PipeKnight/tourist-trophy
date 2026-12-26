@@ -50,7 +50,7 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     pal = workload == "tsukuba"
     state = reference / "checkpoint.state"
     route = (["--route", "idle", *presses(PAL_DRIVE)] if pal else
-             ["--replay", laguna_recording(state, "pressure")])
+             ["--replay", laguna_recording(state, workload)])
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                              runner, disc, stage, "--desktop", *route, "--resume", state,
                              "--frames", str(last), "--every", str(step), "--cache", stage / "vu",
@@ -82,6 +82,7 @@ def main():
     parser.add_argument("work", type=Path, help="private output directory outside the installation")
     parser.add_argument("--adapter", required=True, help="expected substring of the selected GPU name")
     parser.add_argument("--low-power", action="store_true", help="request the low-power GPU for every run")
+    parser.add_argument("--wheel", action="store_true", help="use the USA Laguna virtual wheel and pedal recording")
     parser.add_argument("--api", required=True, choices=("metal", "vulkan", "dx12"))
     parser.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = parser.parse_args()
@@ -96,7 +97,9 @@ def main():
     program = program_in(slot / "game")
     pal = program == EUROPE
     track, first, last, step = ("tsukuba", 4290, 5090, 50) if pal else ("laguna", 4050, 4590, 30)
-    workload = "tsukuba" if pal else "pressure"
+    if pal and args.wheel:
+        parser.error("The wheel recording requires USA Laguna")
+    workload = "tsukuba" if pal else ("wheel" if args.wheel else "pressure")
     stage = Path(tempfile.mkdtemp(prefix="hardware-", dir=work))
     print(stage, flush=True)
     runner = slot / "build" / RUNNER
@@ -107,7 +110,7 @@ def main():
     if args.low_power:
         env["PS2_GPU_LOW_POWER"] = "1"
     env.update(PS2_SCALE="1", PS2_WINDOW_SIZE="1280x720", PS2_PRESENT_MODE="fifo", PS2_DECODE="1")
-    # The US recording comes from this virtual trigger script. PAL uses
+    # The US recordings come from the virtual SDL scripts. PAL uses
     # the same timed button presses as the no-card setup route.
     command = [sys.executable, "-B", Path(__file__).with_name("routes.py"), runner, args.disc, stage,
                "--desktop", "--route", track, "--save", str(first), "--frames", str(last),
@@ -115,7 +118,7 @@ def main():
     if not pal:
         # Laguna retains a console clock reading in the RAM slice checked at
         # frame 4110. Recreate the original checkpoint at guest second 67.
-        command.extend(["--triggers", "--rtc", "1797969482"])
+        command.extend(["--wheel" if args.wheel else "--triggers", "--rtc", "1797969482"])
     subprocess.run(command, env=env, check=True)
     out, = stage.glob(f"{track}-*")
     log = (out / "boot.log").read_text(errors="replace")

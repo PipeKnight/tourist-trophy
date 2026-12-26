@@ -53,9 +53,14 @@ original checklist link. Results below identify the build tested.
 - [x] **Local controller fix `95a38f4`:** [startup load and live F8](#input-after-state-restoration)
   matched released controls on Windows USA/PAL and Linux PAL. The previous
   runners reproduced the stuck throttle on the same saved bytes.
-- [ ] **Next packages:** repeat retail setup, controls, both race routes,
-  movies and Motegi with the corrected runtime. Keep failed timings
-  alongside any successful repeats.
+- [x] **Development packages `419b494`:** [all six packages](#packaged-quick-load-checks)
+  verified against the same Actions run. They contain the `95a38f4`
+  runtime and the updated launcher.
+- [x] **Windows USA `95a38f4`, RTX Vulkan:** retail preparation, throttle
+  release, Laguna, movie and the complete Motegi save/reload passed.
+- [ ] **Remaining package tests:** Windows PAL and UHD 770,
+  both Linux CPU GS routes, alternating regional starts, rollback and
+  `419b494` cache reuse. Keep failed timings alongside successful repeats.
 
 **Known limitations:** [PCSX2 replay exchange](#replay-interoperability)
 fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
@@ -329,6 +334,12 @@ one in `SCES_533.72/states`. Two new processes loaded `newest` after
 both saves existed. All five US and four European pictures through 600
 matched the continuous runs. The two states, both snapshot cards, both
 active cards and shared key file kept their hashes.
+
+For GPU qualification replace `--api software` with e.g. `--api vulkan
+--adapter 4070` or `--api metal --adapter Apple` on macOS. Set `CXX` to
+the setup compiler and add `--require-menu-hold` for the corrected
+runtime. The adapter check accepted all ten earlier RTX Vulkan logs
+and rejected 30 altered logs with fallback, another adapter or another API.
 
 Before the fix, only the first stereo sample after load differed in each
 edition. State format 12 includes the preceding reverb step for each SPU2
@@ -828,6 +839,9 @@ Immediate and record the missing mode. Review the saved pictures for
 motion, speed, braking and the timer. The tool uses a private copy of
 the VU cache, no player card, a fresh race and a direct-sampling reload
 before timing both presenters. Keep the output private.
+For USA, add `--wheel` to use the virtual wheel and independent pedal
+axes on the continuous ride and the matching steering recording on
+reload and in the timed matrix. The PAL route has no wheel recording.
 
 The USA run sets `--rtc 1797969482` on fresh boot. At guest second 67
 the time is part of the RAM slice checked at 4110. With a different
@@ -1399,7 +1413,26 @@ process and left a suggestion for the next start. An initial test
 directory collision stopped the harness before the last PAL case;
 the last case ran in a separate directory.
 
+Cold setup control: injected the saved pre-boot USA failure at the
+first process boundary in `desktop.warm`. With no prepared VU cache,
+the real `95a38f4` runner used RTX Vulkan for Laguna and Motegi and
+reloaded all 69 + 6 programs with CPU GS. The original log survived
+byte for byte. The preference was Vulkan, with no pending retry, card
+or premature receipt. This tests launcher recovery with a recorded
+failure; it does not reproduce a driver crash in the new package.
+
 #### Further December 26 timing controls
+
+At 18:48:37 the independent `DwmFlush()` probe stalled for 6,740.189 ms
+while the Windows USA `95a38f4` installer was compiling. That install's
+first runner started at 18:56:49. An older installation was running
+its headless software GS warm-up in parallel. Across 22 samples the
+minimum free memory was 5,263 MiB, median system CPU 32.13%, median
+DWM CPU zero (48.82% and 47.11% of one core in the adjacent 40 s
+windows). Dedicated RTX memory changed by 256 KiB. Page reads peaked
+at 16,444 pages/s during the pause and 60,248 pages/s afterwards.
+This confirms the stall can occur before this installer opens any
+window. These counters do not identify the blocking operation.
 
 All six further Tsukuba cases matched 76 loaded VU programs, GS totals,
 768,000 stereo frames and the callback mix. Immediate / Fifo FPS:
@@ -1806,11 +1839,97 @@ the rest of the test.
 **Development `95a38f4`, [run 51974749946](https://github.com/PipeKnight/tourist-trophy/actions/runs/51974749946).**
 Windows and Linux passed the 23 Python tests, 78/89/22 controller
 checks, 87/87 save checks, restored SIO2 input and sample-exact SPU2
-rewind (`64EFDF5544AA83C0`). The first macOS job expired without a
-runner. The four Windows/Linux files passed local digest and provenance
+rewind (`64EFDF5544AA83C0`). Both macOS attempts expired without a
+hosted runner. The four Windows/Linux files passed local digest and provenance
 checks. All 242 runtime inputs agreed; only `runtime/src/system.cpp`
 changed from `b607a75`. Both packaged disc helpers passed both regional
 mutation suites.
+
+USA Windows and Linux prepared 69 + 6 VU programs and reloaded all
+75 without a card. Both retained the 289 generated files from `f04b0f3`
+byte for byte while producing a different runner. The first Linux
+test sequence stopped after USA preparation. Rechecked its receipt,
+translation, narration gates and boot logs before resuming with PAL.
+Windows PAL prepared 68 + 8 programs, reloaded all 76 and retained all
+290 generated files. The USA and PAL narration checks passed again.
+Windows Easy Setup ran USA → PAL → USA → PAL on Vulkan with 594/595
+pictures, the correct card, quick directory and VU cache, no audio
+loss and eight unchanged hashes.
+
+The upgrade test now checks the actual regional card, quick-save
+directory, VU directory, number of libraries and number of loaded
+programs at each step. The USA-only v0.1.0 warm-up has 69 programs.
+Rechecking 38 earlier Windows sessions accepted 37 and again rejected
+the December 26 17:34:56 session with the known audio interruption.
+Four earlier Linux sessions passed. Synthetic tests reject a second
+card argument, swapped paths, duplicate cache log and incomplete load.
+
+**Windows USA `95a38f4`, RTX 4070 621.47 Vulkan, 1×, 1280×720.**
+The installed runner (`b635174c…`) matched the neutral control after
+both startup load and F8: 8/8 pictures and 96,000 stereo frames each.
+Laguna reached 4590 with four virtual trigger transitions. The reload
+matched all 36 checkpoints, 18 direct-sampling images and 432,000
+stereo frames. All four timed passes and the movie had zero underruns,
+drops and frames over 50 ms. Median host CPU was 35.03%, minimum
+available memory 3,983 MiB. The movie matched 36 PCM anchors, drift
+range 16.400 ms.
+
+| Route / presenter | FPS | 1% low | Worst frame ms | Returns | Worst return gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Laguna Standard Immediate | 59.87 | 58.97 | 17.22 | 540 | 40.642 |
+| Laguna Standard Fifo | 59.97 | 45.39 | 32.03 | 540 | 35.956 |
+| Laguna SDL Immediate | 59.93 | 52.18 | 29.00 | 538 | 33.299 |
+| Laguna SDL Fifo | 59.92 | 55.08 | 20.18 | 539 | 23.833 |
+| Wheel Standard Immediate | 59.98 | 58.35 | 18.47 | 540 | 21.314 |
+| Wheel Standard Fifo | 59.99 | 58.17 | 18.05 | 540 | 27.614 |
+| Wheel SDL Immediate | 59.92 | 57.15 | 19.98 | 538 | 32.265 |
+| Wheel SDL Fifo | 59.97 | 57.31 | 18.22 | 537 | 33.211 |
+| Movie Standard Fifo | 60.00 | 56.88 | 33.24 | 2,754 | 47.893 |
+| Motegi Standard Fifo | 60.00 | 56.20 | 29.96 | 18,834 | 40.658 |
+
+The separate virtual wheel run verified 11 guest input transitions,
+36 checkpoints, 18 direct-sampling images and 432,000 stereo frames.
+All four timed passes had zero audio loss and zero frames over 50 ms.
+Median system CPU was 36.50%, minimum available memory 2,743 MiB.
+
+Motegi ran 18,840 refreshes with no audio loss, interpreted VU calls
+or stalls over 50 ms. The timed race segment took 162.00 s for 162.00
+guest seconds, 1% low 58.29 FPS, worst frame 23.95 ms, worst return gap
+26.999 ms. Across the run and replay, median host CPU was 50.17%
+and minimum available memory 2,502 MiB. A separate boot matched
+the 2:42.930 ride, all replay PCM
+and 435 read-only card reads. The backup matched the input. The saved
+card had 3,104 pages with valid ECC and 13,280 erased pages, zero
+correctable or uncorrectable errors. The test now checks the dates and
+ECC before excluding those fields from the card digest. It rejected
+1,368 single-bit changes across the nine variable directory pages.
+
+**Development `419b494`, [run 51978692803](https://github.com/PipeKnight/tourist-trophy/actions/runs/51978692803).**
+All six local SHA-256 checks and provenance attestations passed.
+All three platforms matched 242 runtime inputs, the profile and
+platform icons. Runtime inputs matched `95a38f4` exactly. Among the
+six Python tools only `desktop.py` changed. The 23 different bytes of
+Windows `tt-disc.exe` were confined to PE and debug timestamps and the
+CodeView GUID. Windows and Linux each passed both nine-case disc
+checks. The Linux AppImage and tarball had identical support files,
+matching PNG and `.DirIcon`.
+
+All three jobs passed 24 Python tests, 78/89/22 controller checks,
+87/87 saves, threaded quick load and partial rollback, SIO2 throttle
+release, centered steering and new brake input. SPU2 rewind was
+sample-exact with mixer fingerprint `64EFDF5544AA83C0`. Linux and
+macOS passed synthetic packaged prepare and direct SDL reuse. Apple
+Paravirtual Metal matched NTSC and PAL sprites. Real-disc Apple Silicon
+gameplay remains open.
+
+The extended local Linux package test prepared two synthetic programs
+via AppImage and rejected a PAL direct launch before PAL setup. AppRun
+then launched USA → PAL → USA with the correct video clocks, paths and
+two cached VU programs per region. Both receipts survived and no card
+was created. The first test incorrectly expected an unquoted profile
+name in the log. With the quoted path check, the entire suite passed,
+including exact CPU GS and llvmpipe pictures. The fixture reader replaces
+only disc extraction and is absent from the packages.
 
 `0c5cc23` Windows, Linux and macOS jobs `158483693549` / `158483694458`
 / `158494393639`:
@@ -1854,7 +1973,7 @@ Linux files and the macOS ZIP. The Hub accepted this release.
 
 SDK → Check My Release read v0.1.1 and returned “Looks good.”
 
-Separately, on `b607a75` and `95a38f4` the parser extracted from each
+Separately, on `b607a75`, `95a38f4` and `419b494` the parser extracted from each
 Windows EXE processed all 4,320 combinations of the ZIP's seven settings
 and two regions. The test inspected the runner command and environment,
 including card and quick directories, FFB off and static EE. It stubbed

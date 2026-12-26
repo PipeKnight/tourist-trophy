@@ -9,11 +9,40 @@ from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
 from tools.check_runtime import launcher_arguments
-from tools import check_quick_saves
+from tools import check_motegi, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
 
 
 class PackageEntries(unittest.TestCase):
+    def test_upgrade_checks_regional_paths_and_complete_cache(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            slot = Path(tmp)
+            cache = slot / "vu"
+            cache.mkdir()
+            (cache / ("12345678-batch" + desktop.LIB)).write_bytes(b"fixture")
+            log = slot / "session.log"
+            (slot / "warm.log").write_text("69 new vector programs compiled in 3s\n")
+            for program, count, card, quick in (
+                    (desktop.USA, 69, "TouristTrophy.ps2", "player"),
+                    (desktop.USA, 75, "TouristTrophy.ps2", "player"),
+                    (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
+                if count > 69:
+                    (slot / "motegi.log").touch()
+                command = f"[run] started with: ps2run {program} --memcard {card} --quick-dir {quick}\n"
+                loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
+                log.write_text(command + loaded, encoding="utf-8")
+                with patch.object(check_upgrade, "verify_session") as verify:
+                    check_upgrade.verify_launch(log, slot, program)
+                    verify.assert_called_once_with(log, program)
+                    for bad in (command.replace(card, "other.ps2") + loaded,
+                                command.replace(quick, "wrong") + loaded,
+                                command.rstrip() + " --memcard other.ps2\n" + loaded,
+                                command + loaded * 2, command + loaded.replace(str(cache), "elsewhere"),
+                                command + loaded.replace(f"loaded {count}", "loaded 68")):
+                        log.write_text(bad, encoding="utf-8")
+                        with self.assertRaises(RuntimeError):
+                            check_upgrade.verify_launch(log, slot, program)
+
     def test_archive_launch_arguments(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
@@ -36,6 +65,25 @@ class PackageEntries(unittest.TestCase):
                     installed.write_text(json.dumps(profile))
                     with self.assertRaises(RuntimeError):
                         launcher_arguments(entry, disc, data)
+
+
+class ReplayCard(unittest.TestCase):
+    def test_masked_dates_and_ecc_must_be_valid_before_comparison(self):
+        page = bytearray(528)
+        page[0] = 1
+        page[512:515] = bytes.fromhex("70007f")
+        for offset in (8, 24):
+            struct.pack_into("<x5BH", page, offset, 13, 16, 19, 26, 12, 2026)
+        check_motegi.check_directory_page(page, 0)
+        for offset in (9, 25, 512, 513, 514):
+            damaged = page.copy()
+            damaged[offset] ^= 1
+            with self.assertRaisesRegex(RuntimeError, "ECC"):
+                check_motegi.check_directory_page(damaged, 0)
+        # Matching changes to the two month fields preserve this page's parity.
+        page[13] = page[29] = 13
+        with self.assertRaisesRegex(RuntimeError, "timestamp"):
+            check_motegi.check_directory_page(page, 0)
 
 
 class MenuAudio(unittest.TestCase):
