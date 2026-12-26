@@ -122,9 +122,12 @@ def verify(root):
                 sources(archive.read(resources + "runtime.zip")) != inputs):
             raise RuntimeError("Mac support files differ from Windows/Linux")
     programs = json.loads(PROFILE.read_bytes())
-    if programs["start"].get("opens") != "game" or "--direct" not in programs["start"]["args"]:
-        raise RuntimeError("Missing direct launch declaration or argument")
-    for task in ("prepare", "start"):
+    if programs["start"].get("opens") != "game":
+        raise RuntimeError("Missing direct launch declaration")
+    for task, flag in (("prepare", "--prepare"), ("start", "--direct")):
+        if programs[task]["args"] != [flag, "--disc", "{input:game}", "--data-dir", "{data}",
+                                      "--setup-dir", "{data}/cache/setup"]:
+            raise RuntimeError(f"Unexpected launcher arguments for {task}")
         if set(programs[task]["program"]) != {EXE, "TouristTrophy-Linux-x64.AppImage", "TouristTrophy.app"}:
             raise RuntimeError(f"Missing or unexpected launcher target for {task}")
     print(f"Both ZIP profiles match; {len(inputs)} matching Windows/Linux/macOS runtime files")

@@ -11,7 +11,7 @@ import tempfile
 import wave
 
 from check_install import verify_preparation
-from check_timing import CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, checkpoint_version
+from check_timing import CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, checkpoint_version, laguna_recording
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid
 from probe import check_compiler
 from routes import PAL_DRIVE, presses
@@ -48,9 +48,9 @@ def check_audio(out, count, workload, *, continuous=False):
 def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload):
     """Compare direct sampling after reload with uninterrupted predecoded gameplay."""
     pal = workload == "tsukuba"
-    route = (["--route", "idle", *presses(PAL_DRIVE)] if pal else
-             ["--replay", Path(__file__).resolve().parents[1] / "tests/laguna-pressure.inputs"])
     state = reference / "checkpoint.state"
+    route = (["--route", "idle", *presses(PAL_DRIVE)] if pal else
+             ["--replay", laguna_recording(state, "pressure")])
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                              runner, disc, stage, "--desktop", *route, "--resume", state,
                              "--frames", str(last), "--every", str(step), "--cache", stage / "vu",
@@ -80,7 +80,8 @@ def main():
     parser.add_argument("slot", type=Path, help="freshly prepared v1.00 directory containing ready.json")
     parser.add_argument("disc", type=Path)
     parser.add_argument("work", type=Path, help="private output directory outside the installation")
-    parser.add_argument("--adapter", required=True, help="expected substring of the default GPU name")
+    parser.add_argument("--adapter", required=True, help="expected substring of the selected GPU name")
+    parser.add_argument("--low-power", action="store_true", help="request the low-power GPU for every run")
     parser.add_argument("--api", required=True, choices=("metal", "vulkan", "dx12"))
     parser.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = parser.parse_args()
@@ -103,6 +104,8 @@ def main():
     shutil.copyfile(slot / "game" / program, stage / program)
     shutil.copytree(slot / "vu", stage / "vu")
     env = environment(stage, compiler, "auto" if args.api == "metal" else args.api)
+    if args.low_power:
+        env["PS2_GPU_LOW_POWER"] = "1"
     env.update(PS2_SCALE="1", PS2_WINDOW_SIZE="1280x720", PS2_PRESENT_MODE="fifo", PS2_DECODE="1")
     # The US recording comes from this virtual trigger script. PAL uses
     # the same timed button presses as the no-card setup route.
@@ -124,6 +127,7 @@ def main():
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("check_timing.py"),
                              runner, args.disc, stage, out / "checkpoint.state", slot / "vu",
                              "--input", workload, "--adapter", args.adapter, "--apis", args.api,
+                             *(["--low-power"] if args.low_power else []),
                              "--single-scale", "--rounds", "1", "--modes", *args.modes,
                              "--require-continuity"], env=env)
     if not valid(slot) or fingerprint(slot / "ready.json") != receipt:

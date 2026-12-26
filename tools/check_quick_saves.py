@@ -30,20 +30,25 @@ def check_taps(folder, log):
     if not played or abs(len(mixed) / 192000 - float(played[1])) > 0.006:
         raise RuntimeError(f"Missing mixed samples: {folder}")
     pause = sum(float(x) for x in re.findall(r"the quick menu closes .*? after ([\d.]+) s", log))
+    handoff = re.findall(r"^\[audio\] menu to quick key: (\d+\.\d+) ms$", log, re.M)
+    if len(handoff) > 1 or (handoff and ("the quick menu closes (Quick " not in log or
+                                       "game stood still for " not in log)):
+        raise RuntimeError(f"Unexpected menu pause: {folder}")
+    pause += sum(float(x) / 1000 for x in handoff)
     pause += sum(float(x) / 1000 for x in re.findall(r"game stood still for (\d+) ms", log))
     pause += sum(float(x) for x in re.findall(r"([\d.]+) s of device callbacks priming", log))
     skip = len(heard) - len(mixed) - round(tail * 48000 / 1024) * block
     if skip < 0 or skip % block or abs(skip / 192000 - pause) > 0.12:
         raise RuntimeError(f"Unaccounted device pause: {folder}")
-    # Menu closure and key service share a vblank. If the callback straddles
-    # them there can be one active block between the two holds.
+    # Older builds can play a block between the menu and the key service.
+    # A continuous menu hold must have only one fade.
     i = j = holds = 0
     while i < len(mixed) and skip:
         if mixed[i:i+block] == heard[j:j+block]:
             i += block
             j += block
             continue
-        if not i or holds == 2 or not matches_device(mixed[i-4:i], heard[j-4:j+block], block / 192000):
+        if not i or holds == (1 if handoff else 2) or not matches_device(mixed[i-4:i], heard[j-4:j+block], block / 192000):
             raise RuntimeError(f"Bad device fade at {j // 4}: {folder}")
         holds += 1
         j += block

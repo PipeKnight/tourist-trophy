@@ -1,10 +1,12 @@
 """Build and run the patched desktop host without a disc, including a tiny EE program."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 import backend
@@ -142,6 +144,51 @@ def check_quick_load(runner, stage, program, env):
     print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
 
 
+def check_menu_audio(runner, stage, program, env):
+    """Keep the device held from the virtual Guide menu through the state request."""
+    for action, downs in (("save", 1), ("load", 2)):
+        quick = stage / f"menu-{action}"
+        quick.mkdir()
+        script = quick / "pad.txt"
+        script.write_text("1 plug 0\n" + "".join(
+            f"{12 + 18*i} button 0 {key} 6\n"
+            for i, key in enumerate(["guide"] + ["dpdown"] * downs + ["a"])))
+        window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+                      PS2_SDL_RENDERER="1", PS2_PAD_SCRIPT=str(script), PS2_NO_BEEP="1")
+        # A capture on the menu frame forces the single-threaded window path.
+        result = subprocess.run([runner, program.name, "--window", "--ntsc", "--frames", "24",
+                                 "--frame-every", "12", "--frames-dir", quick,
+                                 "--no-record", "--game-dir", quick, "--quick-dir", quick],
+                                cwd=stage, env=window, timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log = result.stdout.decode(errors="replace")
+        if (result.returncode or f"the quick menu closes (Quick {action})" not in log or
+                log.count("[audio] menu to quick key: ") != 1 or
+                log.count("the game stood still for ") != 1 or
+                f"[ee] stopped after 24 frames, {ntsc_cycles(24)} cycles:" not in log or
+                len(list((quick / "states").glob("quick_*.state"))) != int(action == "save")):
+            raise RuntimeError(f"Menu {action} regression: {log[-4000:]}")
+    print("SDL: menu audio held through save and missing-state load")
+
+
+def launcher_arguments(entry, disc, data):
+    """Resolve the installed archive's profile as the launcher would after extraction."""
+    bundle = entry.parents[2] if sys.platform == "darwin" else entry.parent
+    directory = bundle.parent if sys.platform == "darwin" else bundle
+    profile = json.loads((directory / "recomplauncher.json").read_bytes())
+    target = bundle.name if sys.platform == "darwin" else "TouristTrophy-Linux-x64.AppImage"
+    if profile["start"].get("opens") != "game":
+        raise RuntimeError("The installed profile does not declare direct play")
+    commands = []
+    for action, flag in (("prepare", "--prepare"), ("start", "--direct")):
+        spec = profile[action]
+        args = [s.replace("{input:game}", str(disc)).replace("{data}", str(data)) for s in spec["args"]]
+        if target not in spec["program"] or args != [
+                flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]:
+            raise RuntimeError(f"Unexpected {action} command for {target}: {args}")
+        commands.append(args)
+    return commands
+
+
 def check_entries(stage, disc, jobs, entries):
     """Prepare via the image's launcher, then reuse the result via the archive's launcher."""
     data = stage / "player [test]"
@@ -155,15 +202,16 @@ def check_entries(stage, disc, jobs, entries):
                       'echo "Synthetic EE fixture; no IOP dependencies" > "$2/dependencies.sha256"\n')
     reader.chmod(0o755)
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", APPIMAGE_EXTRACT_AND_RUN="1")
-    args = ["--disc", disc, "--disc-tool", reader, "--data-dir", data, "--jobs", str(jobs),
+    prepare, start = launcher_arguments(entries[1], disc, data)
+    args = ["--disc-tool", reader, "--jobs", str(jobs),
             "--api", "software", "--presentation", "sdl", "--no-card"]
-    subprocess.run([entries[0], *args, "--prepare"], cwd=stage, env=env, check=True, timeout=1800)
+    subprocess.run([entries[0], *prepare, *args], cwd=stage, env=env, check=True, timeout=1800)
     receipt, = setup.glob("*/ready.json")
     slot = receipt.parent
     before = receipt.read_bytes()
     if (data / "logs").exists() or not desktop.valid(slot):
         raise RuntimeError("The prepare entry started play or did not publish a valid installation")
-    result = subprocess.check_output([entries[1], *args, "--direct", "--frames", "10"], cwd=stage,
+    result = subprocess.check_output([entries[1], *start, *args, "--frames", "10"], cwd=stage,
                                      env=env, timeout=120, text=True)
     session, = (data / "logs").glob("*.log")
     log = session.read_text(errors="replace")
@@ -259,6 +307,7 @@ def check(work, jobs, entries=None):
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env)
+        check_menu_audio(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
         run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",

@@ -45,6 +45,23 @@ def checkpoint_version(state):
     return version
 
 
+def laguna_recording(state, controls):
+    """Choose the recording by the original boot, even when replaying on another GPU."""
+    # Two 512 KiB EE slices in the Intel DX12 boot differ from the RTX
+    # reference. Replay samples them at 4083 and 4094, before the first
+    # trigger input. Keep all 36 chained checks in both cases.
+    digest = hashlib.sha256()
+    with state.open("rb") as stream:
+        for index in (51, 62):
+            stream.seek(12 + index * 524288)
+            data = stream.read(524288)
+            if len(data) != 524288:
+                raise ValueError(f"Truncated Laguna checkpoint: {state}")
+            digest.update(data)
+    variant = "-intel" if digest.hexdigest() == "0d34af7f6753321d4ba77b7bfd134184e6d41b5c60cefcd77bed35cb9afa805b" else ""
+    return Path(__file__).resolve().parents[1] / f"tests/laguna-{controls}{variant}.inputs"
+
+
 def check_geometry(log, out, recording="pressure"):
     gs = re.search(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M)
     if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != WORKLOADS[recording][0]:
@@ -107,7 +124,8 @@ def main():
                    help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
     devices = p.add_mutually_exclusive_group()
     devices.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
-    devices.add_argument("--adapter", help="use the default GPU and require this substring in its name")
+    devices.add_argument("--adapter", help="require this substring in the selected GPU name")
+    p.add_argument("--low-power", action="store_true", help="request the low-power GPU with --adapter")
     p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan", "metal"), default=["dx12", "vulkan"])
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
@@ -123,7 +141,9 @@ def main():
     if args.adapter is not None:
         if not args.adapter.strip():
             p.error("Expected a non-empty adapter name")
-        args.devices = ["default"]
+        args.devices = ["low" if args.low_power else "default"]
+    elif args.low_power:
+        p.error("--low-power requires --adapter")
     if "metal" in args.apis and sys.platform != "darwin":
         p.error("Metal requires macOS")
     pal = args.input == "tsukuba"
@@ -135,7 +155,7 @@ def main():
         route = ["--route", "idle", *presses(PAL_DRIVE)]
         first, last, cycles, height = 4290, 5090, 30022110767, 512
     else:
-        recording = Path(__file__).resolve().parents[1] / f"tests/laguna-{args.input}.inputs"
+        recording = laguna_recording(args.state, args.input)
         route = ["--replay", recording]
         first, last, cycles, height = 4050, 4590, 22560841697, 448
     frames = last - first

@@ -1,0 +1,83 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -171,3 +171,6 @@
+ quickmenu::Menu g_menu;
+ std::atomic<bool> g_menu_hold{false};
++// A menu save/load still has to reach the emulation thread's safe point.
++std::atomic<bool> g_menu_state_request{false};
++double g_menu_audio_until_service = -1.0;  // emulation thread only
+ std::string g_key_note;  // the keys page's message line: what the last change did
+@@ -621,2 +624,2 @@
+-void close_menu_if_open(const char *why);
++void menu_state_request(const char *why, ps2::QuickKey key);
+ 
+@@ -627,5 +630,3 @@
+     if (chosen == kCardSave || chosen == kCardLoad) {
+-        close_menu_if_open("a button of the key card");  // the card was opened from the menu, which still holds the game
+-        g_note_wanted = true;
+-        ps2::quick_request(chosen == kCardSave ? ps2::QuickKey::save : ps2::QuickKey::load);
++        menu_state_request("a button of the key card", chosen == kCardSave ? ps2::QuickKey::save : ps2::QuickKey::load);
+     }
+@@ -1062,3 +1063,4 @@
+     g_menu.set_key_rows(keymap::kChangeableCount);
++    g_menu_state_request.store(false, std::memory_order_relaxed);
+     g_menu_hold.store(true, std::memory_order_release);
+     g_menu_opened_ticks = SDL_GetTicks();
+@@ -1107,2 +1109,8 @@
+-void close_menu_if_open(const char *why) { close_menu(why); }
++void menu_state_request(const char *why, ps2::QuickKey key) {
++    g_note_wanted = true;
++    // Publish the request before waking an emulation thread waiting in the menu.
++    ps2::quick_request(key);
++    g_menu_state_request.store(true, std::memory_order_relaxed);
++    close_menu(why);
++}
+ 
+@@ -1186,10 +1194,6 @@
+     case Command::save:
+-        close_menu("Quick save");
+-        g_note_wanted = true;  // the answer ("Saved") is shown over the picture
+-        ps2::quick_request(ps2::QuickKey::save);
++        menu_state_request("Quick save", ps2::QuickKey::save);
+         return;
+     case Command::load:
+-        close_menu("Quick load");
+-        g_note_wanted = true;
+-        ps2::quick_request(ps2::QuickKey::load);
++        menu_state_request("Quick load", ps2::QuickKey::load);
+         return;
+@@ -1658,2 +1662,17 @@
++void end_menu_audio() {
++    if (!g_pipe) return;
++    // Frame capture and card I/O can block between the menu and quick::service().
++    // Preserve the queue until that service takes ownership of the hold.
++    if (g_audio && g_menu_state_request.exchange(false, std::memory_order_relaxed))
++        g_menu_audio_until_service = audio_seconds();
++    else
++        g_pipe->hold_menu_audio(false);
++}
++
+ void pace() {
++    // The watchdog may have cancelled the request. Never hold into another frame.
++    if (g_menu_audio_until_service >= 0.0) {
++        g_menu_audio_until_service = -1.0;
++        g_pipe->hold_menu_audio(false);
++    }
+     // The first blocking readback can land after five frames. Keep the first
+@@ -1923,2 +1942,2 @@
+-        if (g_pipe) g_pipe->hold_menu_audio(false);
++        end_menu_audio();
+         if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
+@@ -1935,2 +1954,2 @@
+-    if (g_pipe) g_pipe->hold_menu_audio(false);
++    end_menu_audio();
+     if (g_pipe) g_pipe->note_wait(audio_seconds() - since);  // the wait is no slowness of the game: no stretched sound after it
+@@ -2289,3 +2308,8 @@
+             if (event == ps2::QuickAudio::hold) {
++                if (g_menu_audio_until_service >= 0.0) {
++                    std::fprintf(stderr, "[audio] menu to quick key: %.3f ms\n",
++                                 (audio_seconds() - g_menu_audio_until_service) * 1000.0);
++                    g_menu_audio_until_service = -1.0;
++                }
+                 g_pipe->hold_menu_audio(true);
+                 return;

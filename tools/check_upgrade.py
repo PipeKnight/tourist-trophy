@@ -19,8 +19,10 @@ def main():
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
-    parser.add_argument("--reuse", action="store_true",
-                        help="require a packaging-only update to reuse the existing installation")
+    reuse = parser.add_mutually_exclusive_group()
+    reuse.add_argument("--reuse", action="store_true",
+                       help="require a packaging-only update to reuse the existing installation")
+    reuse.add_argument("--candidate-slot", help="repeat rollback and forward with a separately prepared candidate")
     args = parser.parse_args()
     data = args.profile.resolve(strict=True)
     if data.name != "player" or not data.parent.name.startswith("TT [QA] "):
@@ -31,6 +33,11 @@ def main():
     if len(selected) != 1 or not all(valid(p.parent) for p in initial):
         parser.error("Expected verified installations and one previous build; use --previous-slot to select it")
     old, = selected
+    prepared = [p for p in initial if p.parent.name == args.candidate_slot]
+    if args.candidate_slot is not None and (len(prepared) != 1 or old in prepared):
+        parser.error("Expected a separate, verified candidate installation")
+    if prepared and program_in(prepared[0].parent / "game") != program_in(old.parent / "game"):
+        parser.error("Candidate and previous installation must use the same region")
     protected = player_hashes(data)
     program = program_in(old.parent / "game")
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
@@ -56,7 +63,8 @@ def main():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
         result.check_returncode()
-        if args.reuse and b"Reusing verified EE build and warmed VU cache" not in (stage / f"{name}.log").read_bytes():
+        if (args.reuse or prepared or expected is not None) and (
+                b"Reusing verified EE build and warmed VU cache" not in (stage / f"{name}.log").read_bytes()):
             raise RuntimeError(f"{name} did not reuse the prepared cache")
         added = set((data / "logs").glob("*.log")) - before
         if expected is None:
@@ -75,6 +83,9 @@ def main():
     run(args.candidate, "prepare")
     if args.reuse:
         new = old
+    elif prepared:
+        new, = prepared
+        verify_preparation(new.parent)
     else:
         new, = set(setup.glob("*/ready.json")) - initial
         verify_preparation(new.parent)

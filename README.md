@@ -76,9 +76,11 @@ that a fresh process can load the compiled programs before enabling play.
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
-  If Windows reports a lost graphics device, try the other API. In development
-  builds, Auto tries it on the next launch after a confirmed WebGPU device
-  loss and remembers it after the game displays pictures and exits normally.
+  If Windows reports a lost graphics device, try the other API. Auto tries
+  it on the next launch after a confirmed WebGPU device loss and remembers
+  it after the game displays pictures and exits normally. Development builds
+  also suggest Vulkan after a detected NVIDIA driver crash during DX12
+  startup or play. Auto applies that suggestion on your next launch.
   Unsaved progress from the interrupted session cannot be recovered this way.
 - **Intel UHD 770 on Windows**: if the race runs slowly or the sound stretches,
   try `--api dx12 --scale 1 --presentation sdl --vsync on`. On the tested
