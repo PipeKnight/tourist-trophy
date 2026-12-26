@@ -226,34 +226,67 @@ def check_entries(stage, disc, jobs, entries):
     # Replace only the reader in this throwaway test. Never include a
     # retail disc, or this fixture reader, in a package.
     reader = stage / "fixture reader"
-    (stage / "fixture.elf").write_bytes(fixture())
+    pal_disc = stage / "Europe [test].iso"
+    shutil.copyfile(disc, pal_disc)
+    (stage / desktop.USA).write_bytes(fixture())
+    (stage / desktop.EUROPE).write_bytes(fixture(512))
     reader.write_text('#!/bin/sh\nset -eu\n'
-                      'cp "$(dirname "$0")/fixture.elf" "$2/SCUS_975.02"\n'
+                      'case "$(basename "$1")" in\n'
+                      f'  "{disc.name}") program={desktop.USA} ;;\n'
+                      f'  "{pal_disc.name}") program={desktop.EUROPE} ;;\n'
+                      '  *) exit 2 ;;\n'
+                      'esac\n'
+                      'cp "$(dirname "$0")/$program" "$2/$program"\n'
                       'echo "Synthetic EE fixture; no IOP dependencies" > "$2/dependencies.sha256"\n')
     reader.chmod(0o755)
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", APPIMAGE_EXTRACT_AND_RUN="1")
-    prepare, start = launcher_arguments(entries[1], disc, data)
     args = ["--disc-tool", reader, "--jobs", str(jobs),
             "--api", "software", "--presentation", "sdl", "--no-card"]
-    subprocess.run([entries[0], *prepare, *args], cwd=stage, env=env, check=True, timeout=1800)
-    receipt, = setup.glob("*/ready.json")
-    slot = receipt.parent
-    before = receipt.read_bytes()
-    if (data / "logs").exists() or not desktop.valid(slot):
-        raise RuntimeError("The prepare entry started play or did not publish a valid installation")
-    result = subprocess.check_output([entries[1], *start, *args, "--frames", "10"], cwd=stage,
-                                     env=env, timeout=120, text=True)
-    session, = (data / "logs").glob("*.log")
-    log = session.read_text(errors="replace")
-    check_compiler(log, slot / "vu", False, 2)
-    if ("Reusing verified EE build and warmed VU cache" not in result or
-            f"[ee] stopped after 10 frames, {ntsc_cycles(10)} cycles: frame limit reached" not in log or
-            "[window] presenting through SDL" not in log or receipt.read_bytes() != before or
-            list(setup.glob("*/ready.json")) != [receipt] or list(data.rglob("*.ps2"))):
-        raise RuntimeError(f"Unexpected synthetic direct launch: {result}\n{log[-3500:]}")
-    print("Package entry points: synthetic prepare and direct SDL reuse passed")
+    receipts = {}
+    launches = {}
+    for image, program in ((disc, desktop.USA), (pal_disc, desktop.EUROPE)):
+        prepare, start = launcher_arguments(entries[1], image, data)
+        if program == desktop.EUROPE:
+            missing = subprocess.run([entries[1], *start, *args, "--frames", "10"], cwd=stage, env=env,
+                                     timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if (not missing.returncode or "Setup missing or incomplete" not in missing.stdout or
+                    {p: p.read_bytes() for p in setup.glob("*/ready.json")} != receipts):
+                raise RuntimeError(f"Direct launch accepted an unprepared region: {missing.stdout}")
+        subprocess.run([entries[0], *prepare, *args], cwd=stage, env=env, check=True, timeout=1800)
+        receipt, = set(setup.glob("*/ready.json")) - receipts.keys()
+        slot = receipt.parent
+        if (data / "logs").exists() or not desktop.valid(slot) or desktop.program_in(slot / "game") != program:
+            raise RuntimeError(f"Unexpected preparation for {program}")
+        if program == desktop.EUROPE:
+            for name, fields in (("warm.log", 5100), ("motegi.log", 6900), ("reload.log", 1)):
+                text = (slot / name).read_text(errors="replace")
+                if f"{fields} frames, {fields * PAL_FIELD} cycles:" not in text or " --pal " not in text:
+                    raise RuntimeError(f"Unexpected PAL setup progress: {name}")
+            check_compiler((slot / "reload.log").read_text(errors="replace"), slot / "vu", False, 2)
+        receipts[receipt] = receipt.read_bytes()
+        launches[program] = (slot, start)
+
+    for program in (desktop.USA, desktop.EUROPE, desktop.USA):
+        slot, start = launches[program]
+        before = set((data / "logs").glob("*.log"))
+        result = subprocess.check_output([entries[1], *start, *args, "--frames", "10"], cwd=stage,
+                                         env=env, timeout=120, text=True)
+        session, = set((data / "logs").glob("*.log")) - before
+        log = session.read_text(errors="replace")
+        check_compiler(log, slot / "vu", False, 2)
+        cycles = 10 * PAL_FIELD if program == desktop.EUROPE else ntsc_cycles(10)
+        # The runner quotes basenames containing spaces on the [run] line.
+        quick = program if program == desktop.EUROPE else f'"{data.name}"'
+        if ("Reusing verified EE build and warmed VU cache" not in result or
+                f" {program} --disc " not in log or f" --quick-dir {quick} " not in log or
+                f" files in {slot / 'vu'}\n" not in log or
+                f"[ee] stopped after 10 frames, {cycles} cycles: frame limit reached" not in log or
+                "[window] presenting through SDL" not in log or list(data.rglob("*.ps2")) or
+                {p: p.read_bytes() for p in setup.glob("*/ready.json")} != receipts):
+            raise RuntimeError(f"Unexpected synthetic direct launch: {result}\n{log[-3500:]}")
+    print("Package entry points: synthetic USA/PAL prepare, missing-region rejection and USA/PAL/USA SDL reuse passed")
     source, = setup.glob("src-*")
-    return source, slot
+    return source, launches[desktop.USA][0]
 
 
 def check_setup(work, stage, jobs, entries):

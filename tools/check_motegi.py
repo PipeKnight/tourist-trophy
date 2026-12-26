@@ -1,16 +1,42 @@
 """Check a USA or European --route save-replay run against the two-lap Motegi finish."""
 import argparse
 import csv
+import datetime
 import hashlib
 import math
 from pathlib import Path
 import re
+import struct
 import wave
 
 from check_timing import interruptions, presentation_fault
 from probe import verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, timing, verify_replay
 from translate import EUROPE, program_in, video_mode
+
+
+def check_directory_page(saved, page):
+    """Validate the variable fields before excluding them from the card digest."""
+    p = page * 528
+    for offset in (8, 24):
+        second, minute, hour, day, month, year = struct.unpack_from("<x5BH", saved, p + offset)
+        try:
+            datetime.datetime(year, month, day, hour, minute, second)
+        except ValueError as error:
+            raise RuntimeError(f"Invalid directory timestamp on page {page}") from error
+    # PS2 card format documented in ps2-native-recomp's scripts/mcformat.py.
+    # Each set bit toggles one of each complementary pair of parity bits.
+    column, low, high = 0x77, 0x7f, 0x7f
+    for row, byte in enumerate(saved[p:p+128]):
+        if byte.bit_count() & 1:
+            low ^= row ^ 0x7f
+            high ^= row
+        while byte:
+            bit = byte.bit_length() - 1
+            column ^= (bit << 4) | (bit ^ 7)
+            byte ^= 1 << bit
+    if saved[p+512:p+515] != bytes((column, low, high)):
+        raise RuntimeError(f"Incorrect directory ECC on page {page}")
 
 
 def check_card(folder, log):
@@ -24,6 +50,7 @@ def check_card(folder, log):
     # The fixture always allocates the same clusters. Only creation/modification
     # dates on these directory pages and the corresponding ECC triplet can vary.
     for page in (82, 85, 3036, 3038, 3039, 3056, 3057, 16370, 16373):
+        check_directory_page(saved, page)
         p = page * 528
         saved[p+8:p+16] = saved[p+24:p+32] = bytes(8)
         saved[p+512:p+515] = bytes(3)

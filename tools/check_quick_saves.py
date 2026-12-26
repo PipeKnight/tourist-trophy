@@ -1,9 +1,11 @@
 """Test both v1.00 editions' quick saves via the menu and a fresh --load-state newest."""
 import argparse
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import wave
 
@@ -86,16 +88,22 @@ def main():
         for item in ("slot", "disc", "card"):
             parser.add_argument(f"{region}_{item}", type=Path)
     parser.add_argument("work", type=Path)
-    parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "software"))
+    parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "metal", "software"))
+    parser.add_argument("--adapter", help="require the selected hardware adapter on every launch")
     parser.add_argument("--intel-dx12", action="store_true",
                         help="require Intel DX12 and check that only a startup load submits initial uploads")
     parser.add_argument("--require-menu-hold", action="store_true",
                         help="require the continuous pause marker in builds with menu-hold.patch")
     args = parser.parse_args()
     if args.intel_dx12:
-        if args.api not in ("auto", "dx12"):
-            parser.error("--intel-dx12 needs DX12")
+        if args.api not in ("auto", "dx12") or args.adapter is not None:
+            parser.error("--intel-dx12 selects its own adapter and needs DX12")
         args.api = "dx12"
+        args.adapter = "Intel"
+    if args.adapter is not None and (not args.adapter.strip() or args.api in ("auto", "software")):
+        parser.error("--adapter needs a non-empty name and a native graphics API")
+    if args.api == "metal" and (sys.platform != "darwin" or not args.adapter):
+        parser.error("Use --api metal with --adapter on macOS")
     root = Path(tempfile.mkdtemp(prefix="quick-pair-", dir=args.work.resolve()))
     print(root, flush=True)
     data = root / "player"
@@ -103,7 +111,7 @@ def main():
     keys = data / "keys.ini"
     keys.write_text("cross = P, Space\n")
     protected = {keys: fingerprint(keys)}
-    compiler = shutil.which("clang++")
+    compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         parser.error("Add the runner's Clang++ to PATH")
     editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, 2949134438),
@@ -127,7 +135,7 @@ def main():
         out = temp / action
         out.mkdir()
         shutil.copyfile(slot / "game" / program, out / program)
-        env = environment(temp, compiler, args.api)
+        env = environment(temp, compiler, "auto" if args.api == "metal" else args.api)
         if args.intel_dx12:
             env["PS2_GPU_LOW_POWER"] = "1"
         env.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_LOG_COPY="1",
@@ -170,8 +178,9 @@ def main():
             subprocess.run(cmd, env=env, cwd=out, check=True, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
         verify(out, 600, captures=action != "threaded")
         log = (out / "boot.log").read_text(errors="replace")
+        if args.adapter:
+            check_adapter(log, args.api, args.adapter)
         if args.intel_dx12:
-            check_adapter(log, args.api, "Intel")
             uploads = log.count("Submitted initial Intel DX12 state uploads before play")
             if uploads != int(action == "load"):
                 raise RuntimeError(f"Unexpected startup submissions during {action}: {out}")
