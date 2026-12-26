@@ -28,6 +28,16 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
     steps:
       - uses: actions/checkout@v7
+      - name: Check out ps2nr game SDK
+        uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: e5728d994ca47bf59c842d82a982723facb08b56
+          persist-credentials: false
+          path: .ps2nr
+      - name: Locate ps2nr SDK
+        shell: bash
+        run: echo "PIPEKNIGHT_PS2_SOURCE=${{ github.workspace }}/.ps2nr" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -130,7 +140,7 @@ jobs:
           $env:CXX = 'clang++'
           python local/support/tools/check_runtime.py local/desktop
       - name: Attest public main builds
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: local/packages/*
@@ -148,6 +158,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      - name: Check out ps2nr game SDK
+        uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: e5728d994ca47bf59c842d82a982723facb08b56
+          persist-credentials: false
+          path: .ps2nr
+      - name: Locate ps2nr SDK
+        shell: bash
+        run: echo "PIPEKNIGHT_PS2_SOURCE=${{ github.workspace }}/.ps2nr" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           pattern: TouristTrophy-*

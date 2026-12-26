@@ -49,9 +49,10 @@ def fixture(height=448):
     return (header + segment).ljust(0x100, b"\0") + code
 
 
-# The fixture spins in a two-instruction loop at the public runtime's 60 Hz.
+# The fixture spins in a two-instruction loop. At 60000/1001 Hz each fifth
+# field takes one extra loop iteration before the next interrupt.
 def ntsc_cycles(fields):
-    return 4915202 * fields
+    return 4920116 * fields + 2 * (fields // 5)
 
 
 PAL_FIELD = 5898242
@@ -90,7 +91,7 @@ def check_window_cache(runner, stage, program, env):
         raise RuntimeError("Missing VU compiler")
     cache = stage / "window-vu"
     window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
-                  PS2_SDL_RENDERER="1",
+                  PS2_SDL_RENDERER="1", PS2_IOP_LIVE="0",
                   PS2_FRAME_LOG="frames.txt", PS2_VU_CXX=compiler, PS2_VU_LIVE=str(cache),
                   PS2_VU_LIVE_DRAIN="1", PS2_VU_LIVE_DELAY_MS="300")
     for cold in (True, False):
@@ -121,7 +122,7 @@ def check_quick_load(runner, stage, program, env):
         quick.mkdir()
         for damaged in (False, True):
             window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
-                          PS2_SDL_RENDERER="1",
+                          PS2_SDL_RENDERER="1", PS2_IOP_LIVE="0",
                           PS2_TEST_KEYS="7:load" if damaged else "3:save,7:load")
             result = subprocess.run([runner, program.name, "--window", mode, "--frames", "10",
                                      "--no-record", "--game-dir", quick, "--quick-dir", quick],
@@ -137,7 +138,7 @@ def check_quick_load(runner, stage, program, env):
             if not damaged:
                 state, = (quick / "states").glob("quick_*.state")
                 with state.open("r+b") as stream:
-                    if stream.read(12) != b"PS2STATE" + struct.pack("<I", 12):
+                    if stream.read(12) != b"PS2STATE" + struct.pack("<I", 13):
                         raise RuntimeError("Unexpected quick save version")
                     stream.seek(stream.read().rindex(b"iop\0\0\0\0\0") + 12)
                     stream.write(b"X")
@@ -306,7 +307,7 @@ def check(work, jobs, entries=None):
             run(*configure, "-DPS2_GENERATED=")
             run("cmake", "--build", build, "-j", str(jobs), "--target", "eerecomp")
             run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
-            run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
+            run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DPS2_REQUIRE_SDL2=ON")
         run("cmake", "--build", build, "-j", str(jobs), "--target",
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
@@ -349,9 +350,10 @@ def check(work, jobs, entries=None):
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)
         print(mix, end="")
-        if "1873728 samples (1852726 not quiet), fingerprint 64EFDF5544AA83C0" not in mix:
+        # The ps2nr mixer has a different reverb filter and routing.
+        if "1873728 samples (1205072 not quiet), fingerprint 7AE6DD1207A1D2E0" not in mix:
             raise RuntimeError("Unexpected sound-chip output or guest memory")
-        if "SPU2 rewind: sample-exact" not in mix:
+        if "SPU2 rewind: sample-exact in memory" not in mix or "SPU2 disk reload: repeatable" not in mix:
             raise RuntimeError("Missing SPU2 save and rewind check")
         for profile in ("classic", "racing-triggers", "wheel"):
             subprocess.run([build / ("ps2padtest" + EXE)], cwd=stage, check=True, timeout=90,

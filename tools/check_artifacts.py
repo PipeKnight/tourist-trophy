@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import zipfile
 
+import ps2nr_sdk
 from launcher_zip import open_zip
 from package import PROFILE, ROOT, VERSION, source_bytes
 from translate import fingerprint
@@ -27,13 +28,22 @@ EXPECTED = {"Windows-X64": {EXE, EASY}, "Linux-X64": {TAR, "TouristTrophy-Linux-
 def sources(payload):
     with zipfile.ZipFile(io.BytesIO(payload)) as runtime:
         names = runtime.namelist()
-        if len(set(names)) != len(names) or not {"CMakeLists.txt", "LICENSE", "runtime/src/ipu/NOTICE",
+        if len(set(names)) != len(names) or not {"CMakeLists.txt", "LICENSE", "runtime/src/ipu/ipu.cpp",
+                                                "PIPEKNIGHT", "host/rcheevos-LICENSE.txt",
                                                 "host/main.cpp", "host/window.cpp"} <= set(names):
             raise RuntimeError("Incomplete or duplicate runtime inputs")
+        # This SDK exports its own MIT IPU implementation. Check the game
+        # marker and both license texts against the verified SDK archive.
+        source = ps2nr_sdk.obtain(ROOT / "local/downloads" / (ps2nr_sdk.NAME + ".zip"))
+        with zipfile.ZipFile(source) as sdk:
+            for name in ("PIPEKNIGHT", "LICENSE", "host/rcheevos-LICENSE.txt"):
+                expected = sdk.read(f"{ps2nr_sdk.NAME}/{name}").replace(b"\r\n", b"\n")
+                if runtime.read(name) != expected:
+                    raise RuntimeError(f"Unexpected SDK input: {name}")
         for name in names:
             path = Path(name)
             if (path.anchor or ".." in path.parts or "\\" in name or
-                    (name not in ("CMakeLists.txt", "LICENSE") and
+                    (name not in ("CMakeLists.txt", "LICENSE", "PIPEKNIGHT", "host/rcheevos-LICENSE.txt") and
                      (path.parts[0] not in ("host", "runtime", "recomp", "tests", "cmake") or
                       (path.suffix not in (".hpp", ".cpp", ".inc", ".wgsl", ".cmake") and
                        path.name not in ("LICENSE", "NOTICE"))))):

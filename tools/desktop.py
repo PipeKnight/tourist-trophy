@@ -100,7 +100,7 @@ def compile_runner(src, gt4, slot, compiler, jobs):
     game = slot / "game"
     configure = ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                  f"-DCMAKE_CXX_COMPILER={compiler}", "-DCMAKE_CXX_FLAGS=-ffp-contract=off",
-                 "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON"]
+                 "-DPS2_REQUIRE_SDL2=ON"]
     make = ["cmake", "--build", build, "-j", str(jobs), "--target"]
     if (build / "CMakeCache.txt").exists() and not (build / "build.ninja").exists():
         # A failed compiler probe leaves an empty compiler ID cached.

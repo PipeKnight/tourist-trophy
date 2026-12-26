@@ -2,6 +2,16 @@ An independent early port of Tourist Trophy for PS2. The **v0.1.1 download** sup
 
 Windows now checks the installed build tools before use. If direct launch detects damage, run setup again to restore the affected tools from verified archives. This version also supports the European disc alongside the US disc. Each region has its own memory card and quick states. Keep an in-game card save before updating. The previous version cannot read new quick states.
 
+## ps2nr SDK build
+
+Keep a local checkout of `PipeKnight/ps2nr` beside this repository or set
+`PIPEKNIGHT_PS2_SOURCE` to its path. Git and Python 3.10+ are required to export the SDK.
+Run `python tools/ps2nr_sdk.py local/backend.zip` to create and check the archive for this game.
+The helper pins `e5728d994ca47bf59c842d82a982723facb08b56` and verifies SHA-256. The SDK includes the game profile;
+skip the historical patch series. Original PS2 runtime by exoteric33 and contributors,
+adapted for this game by PipeKnight. Earlier release and gameplay notes refer to their
+respective builds.
+
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
@@ -123,8 +133,9 @@ Building the Linux distribution requires `rsvg-convert` (`librsvg2-bin` on Ubunt
 ### Headless reference
 
 Use Python 3.10+, Git, Rust 1.92+ with Cargo, CMake 3.24+, Ninja and a Clang
-C++20 toolchain with `std::format`. On Windows use the Visual Studio x64 developer
-prompt with `clang-cl` on PATH. On Linux, set `CXX=clang++-18` if Clang is versioned.
+C++20 toolchain with `std::format`. On Windows use LLVM-MinGW `clang++` for
+the runner and the Rust MSVC toolchain for the disc utility. On Linux, set
+`CXX=clang++-18` if Clang is versioned.
 Use a separate checkout or `--work` directory for each host.
 For WSL, sync the checkout and required local inputs to the Linux filesystem
 under `$HOME` first. Keep generated code, Cargo and CMake outputs there too.
@@ -140,13 +151,14 @@ builds the host tools and runtime library without a disc.
 
 ## Run a boot check
 
-From the project directory on Windows:
+From the project directory in PowerShell:
 
-```sh
-python tools/probe.py local/win/ps2run.exe "../Disc-Images/tourist-trophy/TouristTrophy.ISO" local/game --reference tests/boot-ntsc.sha256
+```powershell
+$rev = py -B -c "from tools.ps2nr_sdk import REV; print(REV)"
+py tools/probe.py "local/$rev/win/ps2run.exe" "../Disc-Images/tourist-trophy/TouristTrophy.ISO" local/game --reference tests/boot-ntsc.sha256
 ```
 
-Use `local/linux/ps2run` or `local/darwin/ps2run` for the other hosts.
+Use `local/<revision>/linux/ps2run` or `local/<revision>/darwin/ps2run` for the other hosts.
 This check stops at 600 vertical blanks, without a memory card. It writes
 the log, PPM frames and their SHA-256 list to a new `local/game/probe-*` folder.
 The reference checks every sampled image against the Linux software renderer.
@@ -169,10 +181,10 @@ The repository and host-tools workflow contain no game data.
   by AlexWooz, based on the work of moesuito and contributors: disc preparation,
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).
 - [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp/tree/1b4808793a12c45125262fd2d5f50a9ec9f7c020)
-  by Samir Nuri: offline EE translator, runtime, software renderer and native host.
-- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
-  desktop backend. [Local patches](patches/order.txt) include shared PS2 racing
-  improvements and Tourist Trophy fixes. The development build keeps audio
+  by Samir Nuri: original offline EE translator, runtime, software renderer and native host.
+- [PipeKnight/ps2nr](https://github.com/PipeKnight/ps2nr):
+  desktop backend and boot probe. The game profile incorporates adaptations
+  from the [local patches](patches/order.txt). The development build keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
 

@@ -40,8 +40,8 @@ def checkpoint_version(state):
     with state.open("rb") as stream:
         header = stream.read(12)
     version = int.from_bytes(header[8:], "little")
-    if len(header) != 12 or header[:8] != b"PS2STATE" or version not in (11, 12):
-        raise ValueError(f"Expected a v11 or v12 race checkpoint: {state}")
+    if len(header) != 12 or header[:8] != b"PS2STATE" or version not in (11, 12, 13):
+        raise ValueError(f"Expected a v11, v12 or v13 race checkpoint: {state}")
     return version
 
 

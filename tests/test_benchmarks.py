@@ -99,12 +99,12 @@ class Laguna(unittest.TestCase):
     def test_bad_checkpoint_is_not_a_recording_variant(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "checkpoint.state"
-            for version in (11, 12):
+            for version in (11, 12, 13):
                 path.write_bytes(b"PS2STATE" + version.to_bytes(4, "little"))
                 self.assertEqual(checkpoint_version(path), version)
                 with self.assertRaises(ValueError):
                     laguna_recording(path, "pressure")
-            for header in (b"", b"PS2STATE", b"BADSTATE\x0c\0\0\0", b"PS2STATE\x0d\0\0\0"):
+            for header in (b"", b"PS2STATE", b"BADSTATE\x0c\0\0\0", b"PS2STATE\x0e\0\0\0"):
                 path.write_bytes(header)
                 with self.assertRaises(ValueError):
                     checkpoint_version(path)

@@ -9,7 +9,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 GT4 = "fa4ce44e6083b317110bb82a3e63d9c3d023953c"
-PS2 = "1b4808793a12c45125262fd2d5f50a9ec9f7c020"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -57,19 +56,20 @@ def main():
     args = parser.parse_args()
     work = args.work.resolve()
     if work.is_relative_to(ROOT) and not work.is_relative_to(ROOT / "local"):
-        parser.error("Use local/ or a directory outside the checkout for private build data")
+        parser.error("Use local/ or a directory outside the checkout for ps2nr build data")
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     work.mkdir(parents=True, exist_ok=True)
     gt4 = (args.gt4.resolve() if args.gt4 else
            dependency(work / "gt4", "AlexWooz/gt4-staticrecomp", GT4))
-    donor = dependency(work / "ps2-web-recomp", "snuri00/ps2-web-recomp", PS2)
+    import ps2nr_sdk
+    donor = ps2nr_sdk.prepare(work / "private")
     disc_tool = build_disc_tool(gt4, work)
     game = work / "game"
     if args.disc:
         run(disc_tool, args.disc.resolve(strict=True), game)
-    build = work / ("win" if os.name == "nt" else sys.platform)
-    compiler = os.environ.get("CXX", "clang-cl" if os.name == "nt" else "clang++")
+    build = work / ps2nr_sdk.REV / ("win" if os.name == "nt" else sys.platform)
+    compiler = os.environ.get("CXX", "clang++")
     configure = ["cmake", "-S", donor, "-B", build, "-G", "Ninja",
                  "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_CXX_COMPILER={compiler}",
                  "-DCMAKE_DISABLE_FIND_PACKAGE_SDL2=ON"]
@@ -79,7 +79,7 @@ def main():
     if args.tools_only:
         return
     generated = game / "generated"
-    run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, build / ("eerecomp" + EXE), game)
+    run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, build / ("eerecomp" + EXE), game, "--desktop")
     run(*configure, f"-DPS2_GENERATED={generated}")
     run(*compile_target, "ps2run")
     print("Local boot probe:", build / ("ps2run" + EXE))

@@ -30,8 +30,8 @@ def portable_installer(source):
     # The launcher's private support folder is removed after each invocation.
     # Keep manual downloads in the persistent player cache instead.
     script = script.replace("$repo = Split-Path -Parent $PSScriptRoot", "$repo = Split-Path -Parent $Dir")
-    script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n" + \
-        script[script.index(")\n# Space to have free"):]
+    script = script[:script.index("    @{ Name = 'mingit'")].rstrip().removesuffix(",") + "\n)\n" + \
+        script[script.index("# Space to have free"):]
     script = script[:script.index("    if ($tool.Name -eq 'mingit')")] + \
         script[script.index("    Set-Content -LiteralPath (Marker $tool)"):]
     script = script[:script.index("function Write-EnvFiles")] + script[script.index("function Show-Version"):]
@@ -86,12 +86,12 @@ def source_bytes(path):
 
 
 def runtime_bundle(dest, work):
-    # Apply the patch stack once at package time. Ship only build inputs.
+    # Export the pinned game profile once at package time. Ship only build inputs.
     # Fixed ZIP metadata keeps the player's cache key stable across repacks.
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         src = Path(tmp) / "native"
         backend.prepare(src, work / "downloads", source_only=True)
-        paths = [src / "CMakeLists.txt", src / "LICENSE"]
+        paths = [src / "CMakeLists.txt", src / "LICENSE", src / "PIPEKNIGHT", src / "host/rcheevos-LICENSE.txt"]
         for folder in ("cmake", "runtime", "recomp", "host", "tests"):
             paths.extend(p for p in (src / folder).rglob("*") if p.is_file() and
                          (p.suffix in (".cmake", ".cpp", ".hpp", ".wgsl", ".inc") or
