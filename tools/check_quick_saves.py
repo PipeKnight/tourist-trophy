@@ -20,7 +20,7 @@ def pcm(folder, name="chip"):
         return audio.readframes(audio.getnframes())
 
 
-def check_taps(folder, log):
+def check_taps(folder, log, *, require_handoff=False):
     """Compare every active callback. Only a logged hold can insert a fade and zeroes."""
     mixed, heard = pcm(folder, "mixed"), pcm(folder, "heard")
     block = 1024 * 4  # SDL requests 1024 stereo frames per callback
@@ -31,8 +31,10 @@ def check_taps(folder, log):
         raise RuntimeError(f"Missing mixed samples: {folder}")
     pause = sum(float(x) for x in re.findall(r"the quick menu closes .*? after ([\d.]+) s", log))
     handoff = re.findall(r"^\[audio\] menu to quick key: (\d+\.\d+) ms$", log, re.M)
-    if len(handoff) > 1 or (handoff and ("the quick menu closes (Quick " not in log or
-                                       "game stood still for " not in log)):
+    if (len(handoff) != log.count("[audio] menu to quick key:") or
+            (require_handoff and not handoff) or len(handoff) > 1 or
+            (handoff and (not re.search(r"the quick menu closes \(Quick (save|load)\)", log) or
+                          "game stood still for " not in log))):
         raise RuntimeError(f"Unexpected menu pause: {folder}")
     pause += sum(float(x) / 1000 for x in handoff)
     pause += sum(float(x) / 1000 for x in re.findall(r"game stood still for (\d+) ms", log))
@@ -87,6 +89,8 @@ def main():
     parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "software"))
     parser.add_argument("--intel-dx12", action="store_true",
                         help="require Intel DX12 and check that only a startup load submits initial uploads")
+    parser.add_argument("--require-menu-hold", action="store_true",
+                        help="require the continuous pause marker in builds with menu-hold.patch")
     args = parser.parse_args()
     if args.intel_dx12:
         if args.api not in ("auto", "dx12"):
@@ -217,7 +221,7 @@ def main():
         if action != "load":
             with wave.open(str(out / "chip.wav")) as audio:
                 check_audio(log, action, audio.getnframes())
-            check_taps(out, log)
+            check_taps(out, log, require_handoff=args.require_menu_hold and action in ("save", "rewind"))
         for path, digest in protected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"Changed protected file: {path}")

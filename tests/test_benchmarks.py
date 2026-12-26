@@ -39,6 +39,16 @@ class PackageEntries(unittest.TestCase):
 
 
 class MenuAudio(unittest.TestCase):
+    def test_short_handoff_cannot_disappear_in_log_rounding(self):
+        # A 3 ms wait is shorter than one device block. Duration alone cannot detect omission.
+        text = ("the quick menu closes (Quick save) after 0.1 s\n"
+                "[keys] the game stood still for 3 ms\n"
+                "s of game sound played as 0.064 s")
+        for marker in ("", "[audio] menu to quick key: -3 ms\n"):
+            with patch.object(check_quick_saves, "pcm", return_value=bytes(3 * 4096)):
+                with self.assertRaisesRegex(RuntimeError, "Unexpected menu pause"):
+                    check_quick_saves.check_taps(None, marker + text, require_handoff=True)
+
     def test_only_one_continuous_pause_between_menu_and_load(self):
         frame = struct.pack("<hh", 12000, -12000)
         active = frame * 1024

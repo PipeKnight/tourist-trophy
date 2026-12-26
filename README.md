@@ -170,7 +170,9 @@ The repository and host-tools workflow contain no game data.
   by Samir Nuri: offline EE translator, runtime, software renderer and native host.
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
   desktop backend. [Local patches](patches/order.txt) include shared PS2 racing
-  improvements and Tourist Trophy fixes.
+  improvements and Tourist Trophy fixes. The development build keeps audio
+  paused through quick menu saves and loads, and refreshes both controllers
+  after loading so a released button or stick cannot stay held from a save.
 
 Unofficial fan project, unaffiliated with Sony Interactive Entertainment or
 Polyphony Digital. Supply your own disc image.

@@ -20,8 +20,9 @@ original checklist link. Results below identify the build tested.
   launches on `b9599c6`.
 - [x] **Updates:** Windows (both editions) and Linux (USA) passed upgrade,
   rollback and forward to `0c5cc23`. The installed Windows builds passed
-  all ten [regional quick-save cases](#regional-quick-saves). Linux PAL
-  passed upgrade, rollback and forward between `0c5cc23` and v0.1.1.
+  all ten [regional quick-save cases](#regional-quick-saves). Windows USA
+  and Linux PAL passed upgrade, rollback and forward between `0c5cc23`
+  and v0.1.1.
 - [x] **Full race, sound and replay:** both editions passed the strict
   [Motegi check](#two-lap-motegi-timing) on RTX 4070 DX12 Fifo at 1×.
   The latest US run reached 59.99 FPS with a 74.527 ms worst return gap.
@@ -40,13 +41,17 @@ original checklist link. Results below identify the build tested.
   [attested build](https://github.com/PipeKnight/tourist-trophy/actions/runs/51566694805).
   Developer Hub lists Windows, Linux and macOS.
 - [ ] **Graphics recovery:** three December 26 DX12 launches crashed in the
-  NVIDIA driver, including a PAL quick load. US Auto recovery passed two
-  Vulkan launches. Check PAL recovery and full race stability separately.
+  NVIDIA driver. A fourth crash occurred during the `b607a75` tests.
+  US race and PAL quick-state Auto recovery each passed two Vulkan
+  launches. The DX12 fault and full race stability remain open.
 - [ ] **[RecompLauncher](#recomplauncher):** v0.1.1 is live with **3/4**
   on the new scale. Verify Straight to Game after the next update.
   The Hub no longer displays the six-feature score required for 5/6.
-- [ ] **Next packages:** check the updated icons and direct launch profile
-  on every platform and verify both disc regions against the packaged build.
+- [x] **Development packages `b607a75`:** all six attestations, icons,
+  profiles and synthetic CI tests passed. See [package checks](#packaged-quick-load-checks).
+- [ ] **Next packages:** validate released controls after loading a state,
+  then repeat retail setup, both race routes, movies and Motegi with the
+  corrected runtime. Keep failed timings alongside any successful repeats.
 
 **Known limitations:** [PCSX2 replay exchange](#replay-interoperability)
 fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
@@ -389,6 +394,60 @@ load and partial rollback, exact GIF output on CPU and llvmpipe at
 both rates, 78/89/22 controller checks, 87/87 save checks, and
 sample-exact SPU2 rewind. The Python suite passed 22/22 on Windows
 and Linux.
+
+The Windows `b607a75` test relinked the two local runners with the
+production window object. All 242 packaged source inputs matched
+that tree after line-ending normalization. Only `host/window.cpp`
+changed from the `f04b0f3` runtime. Both Guide saves passed with
+3.423 / 3.904 ms between menu and key service. The US `newest` load
+matched all five captures. The PAL process selected Intel UHD 770
+DX12 and logged nine compiled shaders before the same NVIDIA
+`0xc0000005` at `nvwgf2umx.dll+0x80EC56`, before loading the state.
+
+Using this fourth real fault log, manual DX12 left the preference
+alone. Auto selected Vulkan on UHD 770 and retained it after success.
+Two new processes loaded the same PAL save from frame 360 through 600
+with all four pictures identical to the DX12 save run, 76 VU programs,
+3,538,960,588 cycles, 230,400 exact stereo frames and seven unchanged
+files. Linux v0.1.1 CPU GS independently loaded that same Windows state,
+matching all four pictures, the cycles and the full audio tail. These
+headless tests establish state compatibility and recovery. They exclude
+speaker timing.
+
+The DX12 repeat used copies of the original two saves and both card
+snapshots. The PAL startup load passed. Both menu rewinds, threaded F8
+loads and damaged-state rollbacks also passed. All ten cases now have a
+passing result, with one additional failed PAL attempt. The eight window
+tests matched every active audio block, with zero underruns and drops.
+Menu-to-service waits during rewind were 446.158 / 438.207 ms (US / PAL).
+Both resumed after 64 ms of device priming. The two intentionally
+damaged states and all seven original files retained their hashes.
+Use `--require-menu-hold` to require the pause marker even on a fast save.
+
+### Input after state restoration
+
+On Linux x64, PAL v0.1.1 CPU GS, save a Tsukuba ride at 4410 while
+holding Cross from 4340. Reload to 4530 with neutral controls, first
+with `--record`, then with `--no-record`. Compare both to a third
+process holding Cross from 4411. Use the same RTC and capture every
+15 frames. With recording off, an idle pad matched the full throttle
+control in 8/8 pictures and all 115,200 stereo frames. It differed
+from the released control in 8/8 pictures and in sound. The recorder
+normally sends both current pads on the first frame, masking the bug.
+
+`resume-input.patch` requests a fresh sample of both host ports after
+the last state section loads. The replay still controls its own input.
+No new fields are written to the state. `tools/check_runtime.py` inspects
+the SIO2 state after releasing Cross and left steering, after F8 and
+after a new brake and right steering input. The original build failed
+on the released input on both Windows and Linux. The Linux candidate
+passed all three cases and the existing audio, graphics and save tests.
+
+On the same PAL state (`5d621350f47f3e2bc867e302f710a4f297a77fdd6f4696ac0621838065e2ef80`),
+the relinked Linux runner matched the released control in 8/8 pictures
+and all 115,200 stereo frames with recording off. Holding Cross matched
+the original full-throttle run instead. All runs reached 26,719,096,367
+cycles without a dispatch miss and reused 76 VU programs.
 
 ## Windows 11 x64, i7-12700, 32 GB
 
@@ -1560,6 +1619,14 @@ Windows installation that alone changed the setup key, despite identical
 disc dependencies, compiler version, translation scripts and generated
 US units. Allow a new setup on update and keep the older build for rollback.
 
+The Windows US upgrade repeat used both existing installations and
+preserved all seven protected hashes through the update, rollback and
+return. Four Vulkan launches produced 594 pictures each. The device
+queued 9.86 s and consumed 9.80–9.81 s per launch without underruns or
+drops. Startup was slow with only 727 MiB of available RAM at the low
+point. The earlier failed rollback during a desktop stall remains
+recorded separately.
+
 On Linux x64 the PAL v0.1.1 AppImage prepared both tracks on the software
 renderer (5,100 and 6,900 refreshes) and reloaded 68 + 8 VU programs.
 `0c5cc23` AppRun and the v0.1.1 AppImage both selected the same build.
@@ -1586,8 +1653,33 @@ Linux fell back to the CPU. The Linux synthetic AppImage prepare and
 archive start passed. Repeating locally with arguments expanded from
 the installed profile passed all 21 Python tests, both rates on CPU GS
 and llvmpipe Vulkan, and 85/85 available root save checks. Both macOS
-26 attempts expired without a runner. A separate macOS 15 workflow
-uses the same source commit; verify its artifacts as a separate set.
+26 attempts expired without a runner. In [run 51969777217](https://github.com/PipeKnight/tourist-trophy/actions/runs/51969777217)
+the macOS 15 job also expired without a runner. No Mac artifact was
+produced for `f04b0f3`.
+
+The Linux AppImage prepared both retail discs in one profile, including
+Motegi and independent reloads of 75 and 76 programs. The extracted
+AppRun then alternated USA → PAL → USA → PAL. Each process checked
+the selected card, quick directory, VU cache and six protected files.
+The four device runs lasted 9.99 / 12.06 / 9.98 / 12.09 s with 594 or
+595 pictures and no underruns or drops on WSL CPU GS.
+
+**Development `b607a75`, [run 51971270717](https://github.com/PipeKnight/tourist-trophy/actions/runs/51971270717).**
+Windows x64, Linux x64 and macOS 26 arm64 all ran. Local verification
+matched the six SHA-256 digests and attestations to this single run,
+both ZIP profiles, Windows ICO, AppDir PNG and macOS ICNS. All 242
+runtime inputs matched each other and the local test source. Both Windows
+and Linux disc helpers passed all nine checks for each disc.
+
+All three jobs passed 22 Python tests, 78/89/22 controller checks, 87/87
+save checks, threaded rollback, menu save and missing-state load, and
+sample-exact SPU2 rewind (`64EFDF5544AA83C0`). Both GIF sizes matched
+on CPU GS. Automatic rendering used Microsoft Basic Render Driver on
+DX12, CPU fallback on Linux and Apple Paravirtual on Metal. Synthetic
+preparation and direct launch passed with AppImage/AppRun and the signed
+DMG/ZIP apps. These checks do not include a retail disc on macOS.
+Separately, a Windows local automatic graphics test under load timed
+out after 300 s on the two-frame NTSC fixture following both CPU passes.
 
 `0c5cc23` Windows, Linux and macOS jobs `158483693549` / `158483694458`
 / `158494393639`:

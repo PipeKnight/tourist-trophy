@@ -71,3 +71,4 @@ quick-audio.patch
 gpu-timestamp-period.patch
 intel-state-upload.patch
 menu-hold.patch
+resume-input.patch

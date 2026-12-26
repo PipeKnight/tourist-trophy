@@ -144,6 +144,36 @@ def check_quick_load(runner, stage, program, env):
     print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
 
 
+def check_resume_input(runner, stage, program, env):
+    """Without a recorder, an unchanged host pad must still replace saved input."""
+    def sample(name, frame, *args, rewind=False):
+        state = stage / f"{name}.state"
+        settings = dict(env, PS2_TEST_KEYS="3:save,7:load") if rewind else env
+        result = subprocess.run([runner, program.name, "--ntsc", "--no-record", "--frames", str(frame + 1),
+                                 "--quick-dir", stage, "--save-state", f"{frame}:{state.name}", *args],
+                                cwd=stage, env=settings,
+                                timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        marker = b"[state] quick load " if rewind else b"[state] loaded frame 3"
+        if result.returncode or (frame > 3 and marker not in result.stdout) or (
+                rewind and (b"(frame 3)" not in result.stdout or b"in 14 refreshes" not in result.stdout)):
+            raise RuntimeError(f"Pad restore {name}: {result.stdout[-1500:]!r}")
+        data = state.read_bytes()
+        # v12 SIO2: tag, 26 32-bit registers, then the input and output byte queues.
+        pos = data.rindex(b"sio2\0\0\0\0") + 8 + 26 * 4
+        for _ in range(2):
+            pos += 4 + struct.unpack_from("<I", data, pos)[0]
+        return struct.unpack_from("<BxH4B", data, pos)
+
+    load = ("--load-state", "held.state")
+    neutral = (1, 0, 128, 128, 128, 128)
+    if (sample("held", 3, "--press", "1:cross+lleft:9") != (1, 0x4000, 128, 128, 0, 128) or
+            sample("released", 5, *load) != neutral or
+            sample("rewound", 9, "--press", "1:cross+lleft:3", rewind=True) != neutral or
+            sample("changed", 5, *load, "--press", "4:square+lright:5") != (1, 0x8000, 128, 128, 255, 128)):
+        raise RuntimeError("SIO2 did not follow live buttons and steering after load")
+    print("SIO2: released throttle, centered steering and new brake input after load")
+
+
 def check_menu_audio(runner, stage, program, env):
     """Keep the device held from the virtual Guide menu through the state request."""
     for action, downs in (("save", 1), ("load", 2)):
@@ -307,6 +337,7 @@ def check(work, jobs, entries=None):
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env)
+        check_resume_input(runner, stage, program, env)
         check_menu_audio(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
         run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",

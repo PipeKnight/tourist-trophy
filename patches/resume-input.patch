@@ -1,0 +1,13 @@
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -640,4 +640,10 @@
+     iop::state(s);
+     sif::state(s);
+     s.tag("end");
++    if (s.loading()) {
++        // SIO2 restored saved buttons and sticks. Even unchanged host input
++        // must reach both ports on the next latch. Replays supply their own.
++        std::lock_guard<std::mutex> lock(g_pad_lock);
++        g_pad_dirty = (1u << std::size(g_pad_in)) - 1u;
++    }
+ }
