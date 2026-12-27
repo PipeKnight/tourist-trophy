@@ -1,19 +1,19 @@
-name: Check completed audio fields across virtual playback tests
+name: Compare paced audio supply across three desktop hosts
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckHop.py, tests/CheckField.py, .github/workflows/check-restart.yml]
+    paths: [tests/SupplyMatrix.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
   compare:
     strategy:
-      fail-fast: false
+      fail-fast: true
       max-parallel: 1
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,10 +43,15 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="PalTiming DoublePause RefillBoundary repeated Transition Feedback LongClock AudioLimits clocks Fixed7 Steer7 SlowPause uneven jitter edges partial"
+          tests="DoublePause RefillBoundary repeated Transition Feedback LongClock AudioLimits clocks Fixed7 Steer7 SlowPause uneven"
+          # Linux already checked these seven suites on the same generated
+          # source in runs 52154837150 and 52155254625.
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            tests="state PalTiming arriving partial complete edges jitter $tests"
+          fi
           for test in $tests; do
             echo "::group::$test"
-            python -uB tests/CheckField.py local/runtime/host "$test" || failed=1
+            python -uB tests/SupplyMatrix.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
