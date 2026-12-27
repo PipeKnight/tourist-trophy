@@ -15,7 +15,8 @@ def trial(header, source, startup):
     # block beyond the search reserve, as on the continuous copy path.
     cpp = replace(cpp, "            const bool start_copy =", """
             if (!stretcher_.stretching() && healthy && frames == 1024 &&
-                age >= 0 && age < .022 && actual >= frames + Stretcher::lookahead())
+                age >= 0 && age < .022 && actual >= config_.target_ms * 48 &&
+                actual >= frames + Stretcher::lookahead())
                 tempo = 1.0;
             const bool start_copy =""")
     # Once production has recovered, avoid smoothing a speed increase
