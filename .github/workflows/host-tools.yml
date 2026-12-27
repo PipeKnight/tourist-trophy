@@ -21,6 +21,8 @@ jobs:
   native:
     strategy:
       fail-fast: false
+      # At most two hosts compiling with three workers each.
+      max-parallel: 2
       matrix:
         os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
     runs-on: ${{ matrix.os }}
@@ -56,12 +58,12 @@ jobs:
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          python tools/build.py --tools-only
+          python tools/build.py --tools-only --jobs 3
       - name: Build Linux x64 and macOS arm64 tools
         if: runner.os != 'Windows'
         run: |
           if [ "$RUNNER_OS" = macOS ]; then test "$(uname -m)" = arm64; fi
-          CXX=clang++ python tools/build.py --tools-only
+          CXX=clang++ python tools/build.py --tools-only --jobs 3
       - name: Package clean host tools and test entry points
         shell: bash
         run: |
