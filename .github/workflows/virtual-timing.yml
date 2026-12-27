@@ -1,0 +1,25 @@
+name: Windows setup lock and PAL audio in virtual time
+on:
+  push:
+    branches: [qa/virtual-timing]
+permissions:
+  contents: read
+jobs:
+  byte-lock:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 8
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -uB tests/WindowsLock.py
+  pal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/PalTiming.py local/runtime/host

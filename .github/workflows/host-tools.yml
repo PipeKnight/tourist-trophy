@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   native:
+    if: github.ref != 'refs/heads/qa/virtual-timing'
     strategy:
       fail-fast: false
       # At most two hosts compiling with three workers each.
