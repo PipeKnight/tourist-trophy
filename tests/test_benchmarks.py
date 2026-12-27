@@ -112,7 +112,9 @@ class PackageEntries(unittest.TestCase):
                     check_setup_logs(boot, other, reload)
             with self.assertRaisesRegex(RuntimeError, "CPU reload"):
                 check_setup_logs(boot, boot, boot)
-            (cache / ("12345678-batch" + desktop.LIB)).write_bytes(b"fixture")
+            library = cache / ("12345678-batch" + desktop.LIB)
+            library.write_bytes(b"fixture")
+            (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
             log = slot / "session.log"
             warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
                     "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"

@@ -105,6 +105,15 @@ def check_launch_cache(log, slot, program, count):
     if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
         raise RuntimeError(f"Unexpected vector cache: {log}")
     check_compiler(text, slot / "vu", False, count)
+    # These short QA boots must only use the published warm-up libraries.
+    # A same-count substitution can disappear during the next repair.
+    try:
+        receipt = json.loads((slot / "ready.json").read_bytes())
+        actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
+    except (OSError, ValueError) as err:
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+    if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
+        raise RuntimeError(f"Vector cache differs from receipt: {log}")
     return text
 
 

@@ -2,15 +2,16 @@ name: Upgrade log timing
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/test_upgrade.py, tools/check_upgrade.py, .github/workflows/upgrade-check.yml]
+    paths: [tests/test_upgrade.py, tools/check_upgrade.py, tools/check_install.py, .github/workflows/upgrade-check.yml]
 permissions:
   contents: read
 jobs:
   check:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 3
     steps:
@@ -18,15 +19,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - shell: bash
         run: |
           python -B -c "from pathlib import Path; import tempfile; t=Path(tempfile.gettempdir()); print('Temp alias:', t!=t.resolve())"
-          git show HEAD:tools/check_upgrade.py > "$RUNNER_TEMP/candidate.py"
-          git show 6cbf91bd756eb8de6d4e83645fbccb729dc8ad5d:tools/check_upgrade.py > tools/check_upgrade.py
-          if python -B -m unittest discover -s tests -p test_upgrade.py > old.log 2>&1; then
+          git show 8a20ab5e99cdabb9f62b429ff6016e83d545549d:tools/check_install.py > tools/check_install.py
+          if python -B -m unittest discover -s tests -p test_upgrade.py -k unchanged_library_count > old.log 2>&1; then
             echo 'Unexpectedly passed the baseline'
             exit 1
           fi
+          test "$(grep -c 'RuntimeError not raised' old.log)" = 3
           grep 'RuntimeError not raised' old.log
-          cp "$RUNNER_TEMP/candidate.py" tools/check_upgrade.py
+          git restore --source=HEAD -- tools/check_install.py
           python -B -m unittest discover -s tests -v
