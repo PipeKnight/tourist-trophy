@@ -9,9 +9,16 @@ from PalTiming import replace, trial as original
 
 def trial(header, source, startup):
     h, cpp = original(header, source, startup=startup)
-    # Test the two-PAL-field bound independently of the mixer's 32 ms
-    # slowdown threshold. No changes to the earlier candidate or package.
-    return h, replace(cpp, "if (age >= .032)", "if (age >= .040)")
+    cpp = replace(cpp, "if (age >= .032)", "if (age >= .040)")
+    # Once production has recovered, avoid smoothing a speed increase
+    # that the listener never heard. Keep the full reserve during stalls
+    # and until both the real and nominal queues have recovered.
+    cpp = replace(cpp, "            if (tempo > before && stretcher_.stretching()) {", """
+            const bool caught_up = pending && healthy && supplied && age >= 0 && age < .022 &&
+                actual >= config_.target_ms * 48 && actual >= frames + Stretcher::lookahead() &&
+                tempo == 1.0 && before >= .90;
+            if (!caught_up && tempo > before && stretcher_.stretching()) {""")
+    return h, cpp
 
 
 def simulate(host, candidate):

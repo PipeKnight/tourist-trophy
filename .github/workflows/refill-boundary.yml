@@ -2,7 +2,7 @@ name: PAL reserve at the first refill
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/RefillBoundary.*', .github/workflows/refill-boundary.yml]
+    paths: ['tests/RefillBoundary.*', tests/Feedback.py, .github/workflows/refill-boundary.yml]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
       - run: python3 -uB tests/RefillBoundary.py local/runtime/host
+      - name: Retain the original first and third refill tests
+        if: success() || failure()
+        run: |
+          cd tests
+          python3 -uB - <<'PY'
+          from pathlib import Path
+          import Feedback, PalTiming
+          PalTiming.trial = Feedback.trial
+          for priming in (64,32):
+              PalTiming.main(Path("../local/runtime/host").resolve(),priming)
+          PY

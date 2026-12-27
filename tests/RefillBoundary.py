@@ -40,7 +40,7 @@ if __name__ == "__main__":
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
     stock = simulate(host,None)
-    for label,version in (("32 ms",original),("40 ms",trial)):
+    for label,version in (("recovered physical queue",trial),):
         new = simulate(host,version)
         assert new.keys() == stock.keys()
         failures = [(k,stock[k],v) for k,v in new.items() if v[0] > stock[k][0] or v[1] > stock[k][1]
