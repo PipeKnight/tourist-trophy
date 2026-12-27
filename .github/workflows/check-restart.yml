@@ -1,17 +1,17 @@
-name: Recheck recovery across PAL audio workloads
+name: Verify the paired mixer with playback settings on each desktop
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckRestart.py, .github/workflows/check-restart.yml]
+    paths: [tests/CheckSeven.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
   compare:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        os: [macos-15, windows-2022]
+        os: [ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -43,13 +43,16 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          for test in SlowPause AudioLimits Transition DoublePause PalTiming RefillBoundary Feedback LongClock RecoveryClock Steer Fixed; do
+          tests="Transition RefillBoundary PalTiming Feedback LongClock DoublePause AudioLimits"
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            tests="$tests clocks Steer7 Fixed7 SlowPause uneven"
+          fi
+          for test in $tests; do
             echo "::group::$test"
             case "$test" in
-              SlowPause) python -uB tests/SlowPause.py local/runtime/host || failed=1 ;;
-              Steer) python -uB tests/LoadChange.py local/runtime/host --steer || failed=1 ;;
-              Fixed) python -uB tests/LoadChange.py local/runtime/host || failed=1 ;;
-              *) python -uB tests/CheckRestart.py local/runtime/host "$test" || failed=1 ;;
+              clocks|uneven) python -uB tests/CheckReserve.py local/runtime/host "$test" || failed=1 ;;
+              Steer7|Fixed7|SlowPause) python -uB tests/CheckPairs.py local/runtime/host "$test" || failed=1 ;;
+              *) python -uB tests/CheckSeven.py local/runtime/host "$test" || failed=1 ;;
             esac
             echo "::endgroup::"
           done
