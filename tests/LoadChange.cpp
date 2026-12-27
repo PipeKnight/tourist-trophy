@@ -46,6 +46,10 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
             const double waiting = x.pipe.queued_ms();
             const auto prior = x.pipe.audible();
             x.render(next);
+            if (hz == 50 && speed == 46 && phase == 1 && depth == 3712 && pause == 225 &&
+                !anti && (i == 5 || i == 6 || i == 12 || i == 22 || i == 23 || i == 46 || i == 92))
+                std::printf("backlog %d %d %d %.6f %.6f %.6f %.6f\n", paired,i,next-origin,
+                            waiting,x.pipe.production(),x.pipe.request,x.pipe.tempo());
             if (next >= origin+2*rate) {
                 const double tempo = x.pipe.tempo();
                 const double step = (x.pipe.audible()-prior)/double(block);

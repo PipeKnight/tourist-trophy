@@ -94,19 +94,43 @@ def diagnose(samples, data, remaining):
     print("PAL 46: limited, min request, min queue, max limited age, mean step, max step difference, tick",*stats[11:])
 
 
-def simulate(host, policy, limit, steer, focus=False):
-    pair = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp", "cpp")]
-    if policy != "stock":
-        pair = trial(*pair, startup=True)
-    source = recovery(pair[1], "history" if policy == "remaining" else policy)
-    if policy == "remaining":
+def adjust(source, policy):
+    source = recovery(source, "history" if policy in ("remaining","recent") else policy)
+    if policy == "recent":
+        source = replace(source, "    rate_.store(std::clamp(observed,", """
+    // When the half-second estimate still spans a long interruption,
+    // check six consecutive fields for a stable, slower-than-real cadence.
+    // Do not infer this from a catch-up burst, a menu hold or a single push.
+    if (observed < kHealthy && longest >= .100 && marks_count_ > 6) {
+        const double period = (alive - back(6).alive) / 6;
+        const auto frames = pushed_ - back(1).pushed;
+        bool steady = period > 0. && period < .050 && frames > 0;
+        for (int i = 0; i < 6; ++i) {
+            const auto dt = back(i).alive - back(i+1).alive;
+            steady &= std::abs(dt - period) < .05 * period &&
+                      back(i).pushed - back(i+1).pushed == frames;
+        }
+        if (steady) {
+            const double recent = frames / (period * kRate);
+            if (recent < kHealthy) observed = std::max(observed, recent);
+        }
+    }
+    rate_.store(std::clamp(observed,""")
+    if policy in ("remaining","recent"):
         source = replace(source, "    if (gap > 0.0) s = std::min(s, std::max(0.0, waiting_ms - kFloorMs) / 1000.0 / std::min(gap, 0.040));", """
     // At a steady slow cadence only part of the interval remains until
     // the next push. Keep at least one hop beyond the search reserve.
     const double reserve = rate < kHealthy && gap < .040 && last >= 0. && now >= last && !overdue_push
         ? std::max(Stretcher::kHop / double(kRate), gap - (now - last)) : std::min(gap,.040);
     if (gap > 0.0) s = std::min(s, std::max(0.0, waiting_ms - kFloorMs) / 1000.0 / reserve);""")
-    pair = probes(pair[0], source, policy)
+    return source
+
+
+def simulate(host, policy, limit, steer, focus=False):
+    pair = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp", "cpp")]
+    if policy != "stock":
+        pair = trial(*pair, startup=True)
+    pair = probes(pair[0], adjust(pair[1],policy), policy)
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         (work / "stretch.hpp").write_text(pair[0])
@@ -120,6 +144,9 @@ def simulate(host, policy, limit, steer, focus=False):
     samples = []
     for line in result.splitlines():
         fields = line.split()
+        if fields[0] == "backlog":
+            print(policy,line)
+            continue
         if fields[0] == "sample":
             samples.append(tuple(map(float,fields[1:])))
             continue
@@ -135,7 +162,11 @@ def simulate(host, policy, limit, steer, focus=False):
           "slow endings",sum(v[8] != 1 for v in data.values()),
           "peak after 5s",max(v[10] for v in data.values()),
           "end peak",max(v[9] for v in data.values()))
-    diagnose(samples, data, policy == "remaining")
+    diagnose(samples, data, policy in ("remaining","recent"))
+    for paired in (0,1):
+        k = (50,46,1,3712,225,paired,0)
+        if k in data:
+            print("225 ms", policy, "paired", paired, data[k][:11])
     return data
 
 
@@ -172,14 +203,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     assert sys.argv[2:] in ([], ["--steer"])
     steer = bool(sys.argv[2:])
-    stock, base, history, reserve = [simulate(host, name, limit, steer) for name,limit in
-                                    (("stock",5),("trial",6),("history",6),("reserve",6))]
-    compare("trial 6 vs stock 5",stock,base)
-    compare("history vs trial 6",base,history)
-    compare("reserve vs history",history,reserve)
-    compare("history 6 vs stock 5",stock,history)
-    compare("reserve 6 vs stock 5",stock,reserve)
-    candidate = simulate(host,"remaining",6,steer)
-    compare("remaining vs history",history,candidate)
-    failures = compare("remaining 6 vs stock 5",stock,candidate)
+    stock, remaining, candidate = [simulate(host, name, limit, steer) for name,limit in
+                                   (("stock",5),("remaining",6),("recent",6))]
+    compare("remaining 6 vs stock 5",stock,remaining)
+    compare("recent vs remaining",remaining,candidate)
+    failures = compare("recent 6 vs stock 5",stock,candidate)
     assert not failures, "Keep the experimental policy out of packages"

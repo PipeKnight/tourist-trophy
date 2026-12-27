@@ -14,4 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/LoadChange.py local/runtime/host --focus
+      - run: python3 -uB tests/LoadChange.py local/runtime/host --steer
