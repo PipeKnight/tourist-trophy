@@ -1,8 +1,8 @@
-name: Predict the residual first-refill losses
+name: Verify the audio supply threshold and clear provisional playback on reset
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckDry.py, .github/workflows/check-dry.yml]
+    paths: [tests/SupplyState.py, tests/SupplyState.cpp, .github/workflows/check-dry.yml]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/CheckDry.py local/runtime/host
+      - run: python3 -uB tests/SupplyState.py local/runtime/host
