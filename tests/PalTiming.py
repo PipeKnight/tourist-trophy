@@ -18,6 +18,7 @@ def trial(header, source, startup=False):
     # the usual time, even if the producer seems to have recovered sooner.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
     std::uint64_t before_pause = 0;
+    std::uint64_t last_input = 0;
     double plain_waiting() const { return double(head()) - cont_; }
     bool stretching() const""")
     source = replace(source, "    if (best == cont_) {", """    if (preview) best = cont_;
@@ -40,7 +41,8 @@ def trial(header, source, startup=False):
             // initial short gap and require a catch-up burst afterwards.
             const bool sufficient = !pending || !stretcher_.before_pause ||
                 (head == stretcher_.before_pause && age < .050) ||
-                head - stretcher_.before_pause >= frames;
+                (head - stretcher_.before_pause >= frames && head > stretcher_.last_input);
+            stretcher_.last_input = head;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
@@ -126,7 +128,7 @@ def main(host, warm):
         worse = [(k, stock[k], v) for k, v in table.items() if v[0] > stock[k][0] or v[1] > stock[k][1]]
         slower = [(k, stock[k], v) for k, v in table.items() if v[2] < .999 and v[2] < stock[k][2]]
         print(name, "worse dry or silence:", len(worse), worse[:3])
-        print(name, "slower recovery:", len(slower), slower[:3])
+        print(name, "slower recovery:", len(slower), slower[:8])
         for duration in (12,60,100,150,224):
             part = [k for k in stock if k[4] == duration]
             assert len(part) == 432, (duration, len(part))
