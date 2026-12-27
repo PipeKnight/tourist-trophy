@@ -1,0 +1,17 @@
+name: Audio interruption during slow production
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/SlowPause.*', tests/LoadChange.py, tests/RecoveryClock.py, tests/PalTiming.py, tests/PalTiming.cpp, .github/workflows/slow-pause.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/SlowPause.py local/runtime/host
