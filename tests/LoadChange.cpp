@@ -56,22 +56,29 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
     }
     const auto slow = check();
     require(count > 80, "short slow interval");
-    // Resume regular production, with half the frame spent in pace().
-    for (int i = 0; i < 5*hz; ++i) {
-        const int t = end+i*size;
+    // Keep the original fixed-input test. In the separate clock run
+    // let the actual queue steer each following deadline by up to 1%.
+    constexpr int recovery_seconds = STEER ? 15 : 5;
+    std::int64_t deadline = std::int64_t(end)*1000;
+    double after_five = 0.;
+    for (int i = 0; i < recovery_seconds*hz; ++i) {
+        const int t = int(deadline/1000);
         add(size,t);
         x.pipe.frame(x.clock(t));
-        x.pipe.note_wait(size*.5/rate);
+        const double steer = STEER ? std::clamp((x.pipe.queued_ms()-90.)/90.*.02,-.01,.01) : 0.;
+        deadline += std::int64_t(1000.*size*(1.+steer));
+        x.pipe.note_wait((deadline/1000-t-size*.5)/rate);
+        until(int(deadline/1000));
+        if (i+1 == 5*hz) after_five = x.pipe.queued_ms();
     }
-    until(end+5*rate);
     const auto s = check();
     x.taps();
     require(s.played+s.silence == unsigned(x.output), "device count");
-    std::printf("%d %d %d %d %d %d %d %llu %llu %llu %llu %.6f %.6f %.6f %.6f %.6f %.6f\n",
+    std::printf("%d %d %d %d %d %d %d %llu %llu %llu %llu %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
                 hz,speed,phase,depth,pause,paired,anti,
                 (unsigned long long)slow.dry,(unsigned long long)slow.silence,
                 (unsigned long long)s.dry,(unsigned long long)s.silence,
-                sum/count,std::sqrt(rms/count),worst,high,x.pipe.tempo(),x.pipe.queued_ms());
+                sum/count,std::sqrt(rms/count),worst,high,x.pipe.tempo(),x.pipe.queued_ms(),after_five);
 }
 }
 
