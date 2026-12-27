@@ -21,7 +21,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17964087931/zip" > downloads.zip
           echo '5d895d34911a7c94949bc23673a14ff136540710d2491f9a1173c448f582dee5  downloads.zip' | sha256sum -c -
-          unzip -q downloads.zip -d packages
+          python -m zipfile -e downloads.zip packages
           cd packages
           sha256sum -c SHA256SUMS
       - run: python -uB tests/Bootstrap.py packages
