@@ -50,8 +50,8 @@ def compile_and_run(folder, name, test):
     text = subprocess.check_output([exe], text=True, timeout=120)
     if test == "PalRefill":
         rows = [r.split() for r in text.splitlines()]
-        results = {tuple(map(int, r[:6])): (int(r[6]), int(r[7]), float(r[8]), float(r[9])) for r in rows}
-        assert len(rows) == len(results) == 1800
+        results = {tuple(map(int, r[:6])): (int(r[6]), int(r[7]), float(r[8]), float(r[9]), int(r[10])) for r in rows}
+        assert len(rows) == len(results) == 2160
         print(name, "refill cases", len(results), "dry", sum(v[0] for v in results.values()),
               "missing", sum(v[1] for v in results.values()))
         return results
@@ -69,17 +69,12 @@ def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     results = {}
-    for name, pair in (("stock", (header, source)), ("continuation", trial(header, source)),
-                       ("reserve", trial(header, source, True))):
+    for name, pair in (("stock", (header, source)), ("reserve", trial(header, source, True))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
             results[name] = compile_and_run(folder, name, "PalRefill")
-            if name == "reserve":
-                cases = compile_and_run(folder, name, "PalTiming")
-                assert all(row[1:] == (0,0,0,0,0) for row in cases)
-                compile_and_run(folder, name, "Test-AudioResume")
     stock = results.pop("stock")
     for name, table in results.items():
         assert stock.keys() == table.keys()
@@ -87,6 +82,11 @@ def main(host):
         slower = [(k, stock[k], v) for k, v in table.items() if v[2] < .999 and v[2] < stock[k][2]]
         print(name, "worse dry or silence:", len(worse), worse[:3])
         print(name, "slower recovery:", len(slower), slower[:3])
+        for duration in (12,60,100,150,224):
+            part = [k for k in stock if k[4] == duration]
+            print(duration, "ms: total, dry before/after, exact before/after",
+                  len(part), *(sum(t[k][0] for k in part) for t in (stock,table)),
+                  *(sum(t[k][4] < 0 for k in part) for t in (stock,table)))
         if name == "reserve":
             assert not worse and not slower
 

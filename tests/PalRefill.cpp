@@ -1,45 +1,46 @@
-// Resume with a partial refresh, then stall again. Compare to the same
-// pattern on the unchanged mixer, including the first second after refill.
+// A producer catches up for two refreshes. Delay part of the third and
+// compare the position of the next underrun on the same virtual clock.
 #define REFILL_TEST
 #include "PalTiming.cpp"
 
-static void check(bool anti, int gap, int depth, int partial, int resume, int spacing) {
-    Test x(anti, depth, gap, 48);
+static void check(bool anti, int gap, int phase, int partial, int resume, int spacing) {
+    Test x(anti, 4736, gap, phase);
     x.pipe.frame(x.clock(0));
-    x.pipe.note_wait(.048);
-    const int first = 49*48, second = first + resume*48;
-    int step = 0, next = first;
-    for (int t = 48; t <= second + rate; t += (t < second ? spacing : block)) {
+    x.pipe.note_wait(2311. / rate);
+    for (int t = phase; t < 2348; t += block) x.render(t);
+    x.push(field, 2348);
+    x.pipe.frame(x.clock(2348));
+    x.push(field, 2764);
+    x.pipe.frame(x.clock(2764));
+    // All three initial requests precede the first refill. The fourth
+    // may see only part of the third catch-up field.
+    const int first = phase + 3*block, second = first + resume*48;
+    x.push(partial, first-1);
+    if (partial == field) x.pipe.frame(x.clock(first-1));
+    int next = second;
+    for (int t = first; t <= second + rate; t += (t < second ? spacing : block)) {
         while (next <= t) {
-            if (!step) {
-                x.push(partial, first);
-                if (partial == field) x.pipe.frame(x.clock(first));
-                next = second;
-            } else {
-                const int amount = step == 1 && partial < field ? field-partial : field;
-                x.push(amount, next);
-                x.pipe.frame(x.clock(next));
-                x.pipe.note_wait(.010);
-                next += field;
-            }
-            ++step;
+            x.push(next == second && partial < field ? field-partial : field, next);
+            x.pipe.frame(x.clock(next));
+            x.pipe.note_wait(.010);
+            next += field;
         }
         x.render(t);
     }
     x.taps();
     const auto s = x.pipe.stats();
     require(s.slowest >= .2 - 1e-8 && s.dropped == 0, "stretch cap or queue overflow");
-    std::printf("%d %d %d %d %d %d %llu %llu %.3f %.3f\n",
-                anti, gap, depth, partial, resume, spacing, (unsigned long long)s.dry,
-                (unsigned long long)s.silence, x.pipe.tempo(), x.pipe.queued_ms());
+    std::printf("%d %d %d %d %d %d %llu %llu %.6f %.3f %d\n",
+                anti, gap, phase, partial, resume, spacing, (unsigned long long)s.dry,
+                (unsigned long long)s.silence, x.pipe.tempo(), x.pipe.queued_ms(), x.mismatch);
 }
 
 int main() {
     for (bool anti : {false,true})
         for (int gap : {10,21,23})
-            for (int depth : {3712,4096,4736,5120})
-                for (int partial : {32,128,480,928,960})
-                    for (int resume : {20,60,100,150,224})
+            for (int phase : {96,192,288})
+                for (int partial : {32,256,384,416,480,576,928,960})
+                    for (int resume : {12,60,100,150,224})
                         for (int spacing : {864,960,1024})
-                            check(anti, gap, depth, partial, resume, spacing);
+                            check(anti, gap, phase, partial, resume, spacing);
 }
