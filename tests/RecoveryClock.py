@@ -1,4 +1,4 @@
-"""Compare drift after a split PAL stall at five existing stretch limits."""
+"""Measure recovery after varying the excluded fraction of a long PAL pause."""
 from collections import Counter
 from pathlib import Path
 import subprocess
@@ -31,7 +31,7 @@ def simulate(host, name):
         fields = row.split()
         key = tuple(map(int, fields[:7]))
         depth, resets, dry, silence, last_slow, end = map(int, fields[7:13])
-        assert len(fields) == 49 and key not in table and resets == 1+key[4]
+        assert len(fields) == 49 and key not in table and resets == 2
         assert depth > 0 and bool(dry) == bool(silence) and last_slow >= 1546
         anchors = []
         errors = []
@@ -54,13 +54,14 @@ def simulate(host, name):
         if name == "trial":
             assert all(round(heard*48) == n*960 for n, _, _, heard in anchors if n <= 1500), key
         table[key] = (dry, silence, span, bool(crossing), len(anchors), end, depth, last_slow)
-    assert len(table) == 1280
+    assert len(table) == 1152
     print(name, "unmatched anchors by field and ambiguity in each tap", dict(missing))
     print(name, "outside field 1550", len(incomplete), incomplete[:5])
-    print(name, "1280 trajectories; both 8192-frame tails matched in each")
+    assert not incomplete
+    print(name, len(table), "trajectories; both 8192-frame tails matched in each")
     for pause in (150000, 224632):
-        for excluded in (0, 1):
-            for limit in (500, 525, 550, 600, 800):
+        for excluded in (0, 1, 2):
+            for limit in (500, 600, 800):
                 group = [v for k, v in table.items() if k[4:] == (excluded, limit, pause)]
                 assert len(group) == 64
                 print(name, pause, excluded, limit, "dry/silent", sum(v[0] for v in group),
@@ -79,10 +80,16 @@ if __name__ == "__main__":
     for name, table in (("stock", old), ("trial", new)):
         base = {k: v for k, v in table.items() if k[5] == 500}
         assert any(v[0] for v in base.values())
-        for limit in (525, 550, 600, 800):
+        for limit in (600, 800):
             pairs = [(v, table[(*k[:5], limit, k[6])]) for k, v in base.items()]
             print(name, limit, "vs 5x: more silence, new drift failure, dry resolved, both clean",
                   sum(b[1] > a[1] for a, b in pairs), sum(b[3] and not a[3] for a, b in pairs),
                   sum(a[0] > 0 and not b[0] for a, b in pairs),
                   sum(not b[0] and not b[3] for a, b in pairs))
+        for limit in (500, 600, 800):
+            triples = [[table[(*k[:4], part, *k[5:])] for part in (0,1,2)]
+                       for k in table if k[4:] == (0,limit,224632)]
+            assert len(triples) == 64 and all(len({v[6] for v in group}) == 1 for group in triples)
+            print(name, limit, "different dry, silence, drift, latest normal-speed recovery",
+                  *(sum(len({v[i] for v in group}) > 1 for group in triples) for i in (0,1,2,7)))
     print("Paired comparisons complete. Injected stalls remain timing failures.")
