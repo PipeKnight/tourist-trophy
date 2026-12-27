@@ -2,6 +2,7 @@ name: PAL audio in virtual time
 on:
   push:
     branches: [qa/virtual-timing]
+    paths: ['tests/Pal*', 'tests/AudioLimits.*', 'tests/DoublePause.*', 'patches/**', tools/backend.py]
 permissions:
   contents: read
 jobs:
