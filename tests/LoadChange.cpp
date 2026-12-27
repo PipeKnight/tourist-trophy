@@ -30,6 +30,8 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
     const int end = origin+4*rate;
     double sum = 0, rms = 0, worst = 0, high = 0;
     int count = 0;
+    double min_request = 1, min_queue = 1e6, max_age = 0, motion = 0, max_delta = 0;
+    int limited = 0, slowest = -1;
     auto check = [&] {
         const auto s = x.pipe.stats();
         require(!s.dropped && s.slowest >= 1./TEST_LIMIT-1e-8, "queue or stretch limit");
@@ -41,9 +43,28 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
         x.pipe.frame(x.clock(start));
         if (speed == hz) x.pipe.note_wait(interval*.5/rate);
         while (next < start+interval && next < end) {
+            const double waiting = x.pipe.queued_ms();
+            const auto prior = x.pipe.audible();
             x.render(next);
             if (next >= origin+2*rate) {
                 const double tempo = x.pipe.tempo();
+                const double step = (x.pipe.audible()-prior)/double(block);
+                motion += step;
+                max_delta = std::max(max_delta,std::abs(step-tempo));
+                if (x.pipe.limited) {
+                    ++limited;
+                    max_age = std::max(max_age,(next-start)/48.);
+                }
+                min_queue = std::min(min_queue,waiting);
+                if (x.pipe.request < min_request) {
+                    min_request = x.pipe.request;
+                    slowest = next;
+                }
+                if (hz == 50 && speed == 46 && phase == 192 && depth == 4352 &&
+                    pause == 150 && !paired && !anti)
+                    std::printf("sample %d %d %.9f %.9f %.9f %.9f %.9f %.9f %.9f %d\n",
+                                next,next-start,waiting,x.pipe.level(),x.pipe.production(),
+                                x.pipe.gap(),x.pipe.request,tempo,step,x.pipe.limited);
                 const double error = tempo-double(speed)/hz;
                 sum += tempo;
                 rms += error*error;
@@ -74,11 +95,13 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
     const auto s = check();
     x.taps();
     require(s.played+s.silence == unsigned(x.output), "device count");
-    std::printf("%d %d %d %d %d %d %d %llu %llu %llu %llu %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+    std::printf("%d %d %d %d %d %d %d %llu %llu %llu %llu %.6f %.6f %.6f %.6f %.6f %.6f %.6f "
+                "%d %.9f %.9f %.9f %.9f %.9f %d\n",
                 hz,speed,phase,depth,pause,paired,anti,
                 (unsigned long long)slow.dry,(unsigned long long)slow.silence,
                 (unsigned long long)s.dry,(unsigned long long)s.silence,
-                sum/count,std::sqrt(rms/count),worst,high,x.pipe.tempo(),x.pipe.queued_ms(),after_five);
+                sum/count,std::sqrt(rms/count),worst,high,x.pipe.tempo(),x.pipe.queued_ms(),after_five,
+                limited,min_request,min_queue,max_age,motion/count,max_delta,slowest);
 }
 }
 
