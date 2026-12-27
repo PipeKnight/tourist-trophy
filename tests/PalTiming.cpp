@@ -127,6 +127,37 @@ int outage(bool anti, int depth, int phase, std::vector<int> calls) {
             s.played > paused.played, "failed to restart");
     return s.dry;
 }
+
+void rewind_during_slowdown(bool anti, int gap, int phase) {
+    Test x(anti, 4736, gap, phase);
+    x.pipe.frame(x.clock(0));
+    for (int t = phase; t < 2348; t += block) x.render(t);
+    const auto paused = x.pipe.stats();
+    require(paused.stretched && !paused.dry, "missing stretch before rewind");
+    x.pipe.hold_menu_audio(true);
+    std::array<std::int16_t, block*2> output;
+    for (int n = 0; n < 3; ++n) {
+        x.pipe.render(output.data(), block, x.clock(3*block+n*block));
+        require(std::all_of(output.begin()+(n ? 0 : 192), output.end(), [](short v){ return !v; }),
+                "hold leaked past fade");
+    }
+    x.pipe.rewind(x.clock(6*block));
+    x.pipe.hold_menu_audio(false);
+    const auto reset = x.pipe.stats();
+    require(x.pipe.queued_ms() == 0 && reset.played == paused.played &&
+            std::abs(reset.discarded + paused.consumed - paused.pushed) < 1e-6,
+            "wrong rewind position");
+    output.fill(-1234);
+    for (int n = 0; n < 4; ++n) {
+        const auto time = x.clock((7+n)*block);
+        x.pipe.push(output.data(), block, time);
+        x.pipe.frame(time);
+    }
+    x.pipe.render(output.data(), block, x.clock(11*block));
+    require(std::all_of(output.begin()+192, output.end(), [](short v){return v == -1234;}) &&
+            x.pipe.stats().consumed == paused.consumed + block && !x.pipe.stats().dry,
+            "wrong audio after rewind");
+}
 }
 
 #ifndef REFILL_TEST
@@ -137,6 +168,7 @@ int main() {
             for (int phase : {96,144,192,240,288}) {
                 clean += movie(anti, false, gap, phase);
                 delayed += movie(anti, true, gap, phase);
+                rewind_during_slowdown(anti, gap, phase);
             }
         for (int depth : {2688,2720,2752})
             for (int phase : {12,31,33}) {

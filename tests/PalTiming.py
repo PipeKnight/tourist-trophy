@@ -12,7 +12,7 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def trial(header, source):
+def trial(header, source, short_tail=False):
     # Keep the stock tempo, input cursor, smoothing and reserve decisions.
     # Only the selected audio changes. Let pull(1) release the reserve at
     # the usual time, even if the producer seems to have recovered sooner.
@@ -36,6 +36,12 @@ def trial(header, source):
                      """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
+    if short_tail:
+        # The next step reads only one hop from the outgoing source.
+        # Keep the original bounds for the nominal search, and always
+        # keep a full search window when first entering the experiment.
+        source = replace(source, "actual >= frames + Stretcher::lookahead()",
+                         "actual >= frames + (pending ? Stretcher::kHop : Stretcher::lookahead())")
     return header, source
 
 
@@ -66,14 +72,16 @@ def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     results = {}
-    for name, pair in (("stock", (header, source)), ("natural", trial(header, source))):
+    for name, pair in (("stock", (header, source)), ("short_tail", trial(header, source, True))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
             results[name] = compile_and_run(folder, name, "PalRefill")
-            if name == "natural":
-                cases = compile_and_run(folder, name, "PalTiming")
+            timings = compile_and_run(folder, name, "PalTiming")
+            print(name, "30 rewinds after the third request passed")
+            if name == "short_tail":
+                cases = timings
                 compile_and_run(folder, name, "Test-AudioResume")
     stock = results.pop("stock")
     for name, table in results.items():
@@ -87,6 +95,9 @@ def main(host):
             print(duration, "ms: total, dry before/after, exact before/after",
                   len(part), *(sum(t[k][0] for k in part) for t in (stock,table)),
                   *(sum(t[k][4] < 0 for k in part) for t in (stock,table)))
+            if duration == 12:
+                misses = [(k, table[k]) for k in part if table[k][4] >= 0]
+                print("Short retry mismatches", len(misses), misses[:5])
         assert not worse and not slower
         assert all(row[1:] == (0,0,0,0,0) for row in cases)
 
