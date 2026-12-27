@@ -17,6 +17,15 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
+    if mode in ("window","block","full"):
+        source = reserve(source,"guard")
+        if mode != "window":
+            source = replace(source, "actual >= config_.target_ms * 48 && actual >= frames + Stretcher::lookahead();",
+                             "actual >= frames + Stretcher::lookahead();")
+        if mode != "block":
+            source = replace(source,"actual >= (kFloorMs + gap * 1000.) * 48;",
+                             "actual >= frames + Stretcher::lookahead();")
+        return source
     if mode in ("early","confirmed","partial","burst","deadline","plain","guard"):
         return reserve(source,mode)
     floor = {"normal": "5.", "emergency": "config_.max_ratio",
@@ -149,7 +158,7 @@ def check(host):
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
         controls = {}
-        for mode in ("stock","unity","guard"):
+        for mode in ("stock","unity","window","block","full"):
             h = files[0] if mode=="stock" else header if mode == "unity" else extra(header)
             (work/"stretch.hpp").write_text(("" if mode=="stock" else "#define QA_PAIRED_PLAYBACK\n")+h)
             cpp = files[1] if mode=="stock" else variant(base,mode)
@@ -176,6 +185,9 @@ def check(host):
                         slower = [k for k,v in samples.items() if v[1] < min(.999,ref[k][1])]
                         print(mode,"vs",label,"refill regressions",len(worse),"changed",len(changed),
                               "slower",len(slower),"new mismatches by delay",Counter(k[-1] for k in changed))
+                        print("Slower by gap and delay",Counter((k[1],k[5]) for k in slower),
+                              "exact both",sum(ref[k][0]<0 and samples[k][0]<0 for k in slower),
+                              "new exact",sum(ref[k][0]>=0 and samples[k][0]<0 for k in slower))
                         for k in changed[:2]+slower[:2]:
                             print("Difference",k,ref[k],samples[k])
                     controls[mode,warm,nearby] = samples,table
