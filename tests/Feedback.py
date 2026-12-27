@@ -4,19 +4,25 @@ import subprocess
 import sys
 import tempfile
 
-from PalTiming import trial
+from PalTiming import replace, trial
 
 
 def simulate(host, candidate):
     h, cpp = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp","cpp")]
     if candidate:
         h, cpp = trial(h, cpp, startup=True)
+        h = replace(h, "    PipeStats stats() const;", """    PipeStats stats() const;
+    bool copying() const { return stretcher_.preview; }
+    double physical() const { return copying() ? stretcher_.plain_waiting() : queued_ms()*48; }
+    double gap() const { return frame_gap_.load()*1000; }
+    double speed() const { return rate_.load(); }""")
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         (work/"stretch.hpp").write_text(h)
         (work/"stretch.cpp").write_text(cpp)
         exe = work/"feedback"
         subprocess.run(["clang++", "-std=c++20", "-O3", "-DNDEBUG", "-ffp-contract=off",
+                        *(["-DTRACE_COPY"] if candidate else []),
                         "-I", work, work/"stretch.cpp", Path(__file__).with_suffix(".cpp"),
                         "-o", exe], check=True)
         text = subprocess.check_output([exe], text=True, timeout=120)

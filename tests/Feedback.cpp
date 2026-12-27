@@ -18,7 +18,18 @@ Timeline simulate(bool late, bool anti, int gap, int phase, int active) {
     int next = phase;
     auto until = [&](Tick t) {
         while (next*unit <= t) {
+#ifdef TRACE_COPY
+            const auto before = x.pipe.physical();
+            const bool copying = x.pipe.copying();
+#endif
             x.render(next);
+#ifdef TRACE_COPY
+            if (!anti && gap == 21 && phase == 96 && (active == 480 || active == 240) &&
+                (next < 9000 || copying != x.pipe.copying() || x.mismatch == x.output-block+1))
+                std::fprintf(stderr,"late=%d active=%d t=%d head=%d actual=%.0f nominal=%.1f gap=%.2f rate=%.3f copy=%d->%d tempo=%.6f mismatch=%d\n",
+                    late,active,next,x.input-x.tap_start,before,x.pipe.queued_ms()*48,x.pipe.gap(),
+                    x.pipe.speed(),copying,x.pipe.copying(),x.pipe.tempo(),x.mismatch);
+#endif
             next += block;
         }
     };
