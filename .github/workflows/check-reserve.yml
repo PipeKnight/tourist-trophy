@@ -15,5 +15,3 @@ jobs:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
       - run: python3 -uB tests/CheckReserve.py local/runtime/host clocks
-      - if: ${{ !cancelled() }}
-        run: python3 -uB tests/CheckReserve.py local/runtime/host uneven

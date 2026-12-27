@@ -29,7 +29,8 @@ def clocks(host):
         shutil.copyfile(tests/"PalTiming.cpp",work/"PalTiming.cpp")
         # Preserve the original test and all 1,152 independent trajectories.
         for suffix, old, new in (("cpp","{500,600,800}","{675,700,725}"),
-                                 ("py","for limit in (500, 600, 800):","for limit in (675, 700, 725):")):
+                                 ("py","\n            for limit in (500, 600, 800):",
+                                  "\n            for limit in (675, 700, 725):")):
             path = tests/("RecoveryClock."+suffix)
             (work/path.name).write_text(replace(path.read_text(),old,new))
         simulate = runpy.run_path(str(work/"RecoveryClock.py"))["simulate"]
