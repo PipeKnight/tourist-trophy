@@ -1,7 +1,8 @@
 // Same push clock as the short jitter comparison. Sample the old end point
 // before continuing the clock, so a transient change remains a test failure.
 #define REFILL_TEST
-#include "PalTiming.cpp"
+// Use the staged fixture in the test include directory, with 5x/7x selection.
+#include <PalTiming.cpp>
 
 int main() {
     for (int priming : {32,64}) for (bool inverse : {false,true})
