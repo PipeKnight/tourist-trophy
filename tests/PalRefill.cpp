@@ -25,7 +25,14 @@ static void check(bool anti, int gap, int phase, int partial, int resume, int sp
             x.pipe.note_wait(.010);
             next += field;
         }
+        const auto queued = 48*x.pipe.queued_ms();
+        const auto prior = x.pipe.tempo();
         x.render(t);
+        if (anti && gap == 10 && phase == 192 && partial == 32 && resume == 12 && spacing == 864 &&
+            t <= 16416) {
+            std::fprintf(stderr,"retry tick %d q %.3f tempo %.6f -> %.6f first_diff %d\n",
+                         t, queued, prior, x.pipe.tempo(), x.mismatch);
+        }
     }
     x.taps();
     const auto s = x.pipe.stats();

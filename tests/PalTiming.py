@@ -12,7 +12,7 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def trial(header, source, short_tail=False):
+def trial(header, source):
     # Keep the stock tempo, input cursor, smoothing and reserve decisions.
     # Only the selected audio changes. Let pull(1) release the reserve at
     # the usual time, even if the producer seems to have recovered sooner.
@@ -29,28 +29,33 @@ def trial(header, source, short_tail=False):
             const double age = now - last_push_.load(std::memory_order_relaxed);
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
-            const bool start_copy = !stretcher_.stretching() && tempo < .995 &&
-                age > std::max(.022, gap+.002) && age < .050;
+            const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
                      """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
-    if short_tail:
-        # The next step reads only one hop from the outgoing source.
-        # Keep the original bounds for the nominal search, and always
-        # keep a full search window when first entering the experiment.
-        source = replace(source, "actual >= frames + Stretcher::lookahead()",
-                         "actual >= frames + (pending ? Stretcher::kHop : Stretcher::lookahead())")
     return header, source
 
 
 def compile_and_run(folder, name, test):
     exe = folder / test
+    src = Path(__file__).with_name(test + ".cpp")
+    if test == "FirstRefill":
+        src = folder / "first.cpp"
+        src.write_bytes(subprocess.check_output(["git", "show",
+            "9be057c81d69ca3ae5e189cd22696053e4ba5e97:tests/PalRefill.cpp"]))
     subprocess.run(["clang++", "-std=c++20", "-ffp-contract=off", "-O3", "-DNDEBUG",
-                    "-I", folder, folder / "stretch.cpp", Path(__file__).with_name(test + ".cpp"),
+                    "-I", folder, "-I", Path(__file__).parent, folder / "stretch.cpp", src,
                     "-o", exe], check=True)
     text = subprocess.check_output([exe], text=True, timeout=120)
+    if test == "FirstRefill":
+        rows = [r.split() for r in text.splitlines()]
+        results = {tuple(map(int, r[:6])): (int(r[6]), int(r[7]), float(r[8]), float(r[9])) for r in rows}
+        assert len(rows) == len(results) == 1800
+        print(name, "first refill", len(results), "dry", sum(v[0] for v in results.values()),
+              "missing", sum(v[1] for v in results.values()))
+        return results
     if test == "PalRefill":
         rows = [r.split() for r in text.splitlines()]
         results = {tuple(map(int, r[:6])): (int(r[6]), int(r[7]), float(r[8]), float(r[9]), int(r[10])) for r in rows}
@@ -71,18 +76,25 @@ def compile_and_run(folder, name, test):
 def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
-    results = {}
-    for name, pair in (("stock", (header, source)), ("short_tail", trial(header, source, True))):
+    results, initial = {}, {}
+    for name, pair in (("stock", (header, source)), ("full_window", trial(header, source))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
+            initial[name] = compile_and_run(folder, name, "FirstRefill")
             results[name] = compile_and_run(folder, name, "PalRefill")
             timings = compile_and_run(folder, name, "PalTiming")
             print(name, "30 rewinds after the third request passed")
-            if name == "short_tail":
+            if name == "full_window":
                 cases = timings
                 compile_and_run(folder, name, "Test-AudioResume")
+    original, modified = initial.values()
+    assert original.keys() == modified.keys()
+    differences = [(k, original[k], v) for k, v in modified.items()
+                   if v[0] > original[k][0] or v[1] > original[k][1] or
+                   (v[2] < .999 and v[2] < original[k][2])]
+    print("First refill regressions", len(differences), differences[:3])
     stock = results.pop("stock")
     for name, table in results.items():
         assert stock.keys() == table.keys()
@@ -98,7 +110,7 @@ def main(host):
             if duration == 12:
                 misses = [(k, table[k]) for k in part if table[k][4] >= 0]
                 print("Short retry mismatches", len(misses), misses[:5])
-        assert not worse and not slower
+        assert not worse and not slower and not differences
         assert all(row[1:] == (0,0,0,0,0) for row in cases)
 
 
