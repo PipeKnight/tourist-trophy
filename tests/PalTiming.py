@@ -12,7 +12,7 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def trial(header, source):
+def trial(header, source, startup=False):
     # Keep the stock tempo, input cursor, smoothing and reserve decisions.
     # Only the selected audio changes. Let pull(1) release the reserve at
     # the usual time, even if the producer seems to have recovered sooner.
@@ -47,10 +47,23 @@ def trial(header, source):
                      """            stretcher_.preview = healthy && sufficient && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
+    if startup:
+        # A short history can authorize a consecutive copy, but never
+        # change the tempo or stand in for the steady rate estimator.
+        header = replace(header, "    std::atomic<double> rate_", """    std::atomic<bool> fast_start_{false};
+    std::atomic<double> rate_""")
+        header = replace(header, "        marks_count_ = 0;", """        marks_count_ = 0;
+        fast_start_.store(false, std::memory_order_relaxed);""")
+        source = replace(source, "    const double measured = speed_over(kWindow);", """
+    const double measured = speed_over(kWindow);
+    fast_start_.store(measured < 0 && speed_over(kWindow / 2) > 1.1, std::memory_order_relaxed);""")
+        source = replace(source, "rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025",
+                         "(rate_.load(std::memory_order_relaxed) > 1.0 || "
+                         "fast_start_.load(std::memory_order_relaxed)) && gap <= .025")
     return header, source
 
 
-def compile_and_run(folder, name, test):
+def compile_and_run(folder, name, test, warm):
     exe = folder / test
     src = Path(__file__).with_name(test + ".cpp")
     if test == "FirstRefill":
@@ -58,7 +71,7 @@ def compile_and_run(folder, name, test):
         src.write_bytes(subprocess.check_output(["git", "show",
             "9be057c81d69ca3ae5e189cd22696053e4ba5e97:tests/PalRefill.cpp"]))
     subprocess.run(["clang++", "-std=c++20", "-ffp-contract=off", "-O3", "-DNDEBUG",
-                    "-I", folder, "-I", Path(__file__).parent, folder / "stretch.cpp", src,
+                    f"-DPRIME_BLOCKS={warm}", "-I", folder, "-I", Path(__file__).parent, folder / "stretch.cpp", src,
                     "-o", exe], check=True)
     text = subprocess.check_output([exe], text=True, timeout=120)
     if test == "FirstRefill":
@@ -85,22 +98,22 @@ def compile_and_run(folder, name, test):
     return rows
 
 
-def main(host):
+def main(host, warm):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     results, initial = {}, {}
-    for name, pair in (("stock", (header, source)), ("catchup", trial(header, source))):
+    for name, pair in (("stock", (header, source)), ("catchup", trial(header, source, startup=True))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
-            initial[name] = compile_and_run(folder, name, "FirstRefill")
-            results[name] = compile_and_run(folder, name, "PalRefill")
-            timings = compile_and_run(folder, name, "PalTiming")
+            initial[name] = compile_and_run(folder, name, "FirstRefill", warm)
+            results[name] = compile_and_run(folder, name, "PalRefill", warm)
+            timings = compile_and_run(folder, name, "PalTiming", warm)
             print(name, "30 rewinds after the third request passed")
             if name == "catchup":
                 cases = timings
-                compile_and_run(folder, name, "Test-AudioResume")
+                compile_and_run(folder, name, "Test-AudioResume", warm)
     original, modified = initial.values()
     assert original.keys() == modified.keys()
     differences = [(k, original[k], v) for k, v in modified.items()
@@ -132,4 +145,4 @@ def main(host):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Assertions required")
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 64)

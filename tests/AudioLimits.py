@@ -11,7 +11,7 @@ def build(host, candidate):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     if candidate:
-        header, source = trial(header, source)
+        header, source = trial(header, source, startup=True)
     header = replace(header, "    bool step(double tempo);", """
 public:
     bool copying() const { return """ + ("preview" if candidate else "false") + """; }
@@ -48,17 +48,17 @@ private:
             table[key] = tuple(map(int, fields[6:]))
         elif not line.startswith("begin "):
             print(line)
-    assert len(table) == 260
+    assert len(table) == 340
     return table
 
 
 def main(host):
     print("Stock")
     old = build(host, False)
-    print("Late onset only")
+    print("Late onset with early production estimate")
     new = build(host, True)
     assert old.keys() == new.keys() and all(v[0] == 0 for v in old.values())
-    for warmup in (32, 64):
+    for warmup in (16, 24, 25, 26, 32, 48, 49, 50, 51, 64):
         for ratio in (5, 5.25, 5.5, 6, 8):
             keys = [k for k in old if k[1] == warmup and k[3] == ratio]
             if not keys:
@@ -69,9 +69,9 @@ def main(host):
                   for t in (old, new)), "trials copying", sum(new[k][0] > 0 for k in short),
                   "dry", *(sum(t[k][1] for k in keys) for t in (old, new)),
                   "silence", *(sum(t[k][2] for k in keys) for t in (old, new)))
-            if warmup == 32:
+            if warmup < 25:
                 assert all(old[k] == new[k] for k in short)
-            else:
+            elif warmup > 25:
                 assert all(new[k][0] and new[k][3] == -1 for k in short)
     worse = [(k, old[k], new[k]) for k in old if new[k][1] > old[k][1] or new[k][2] > old[k][2]]
     print("Added underruns or silence:", len(worse), worse[:5])

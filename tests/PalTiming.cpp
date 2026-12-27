@@ -8,7 +8,10 @@
 #include <vector>
 
 namespace {
-constexpr int block = 1024, field = 960, rate = 48000, warm = 64;
+#ifndef PRIME_BLOCKS
+#define PRIME_BLOCKS 64
+#endif
+constexpr int block = 1024, field = 960, rate = 48000, warm = PRIME_BLOCKS;
 using Stereo = std::array<std::int16_t, 2>;
 
 void require(bool ok, const char* message) {

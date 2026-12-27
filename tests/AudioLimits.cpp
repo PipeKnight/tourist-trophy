@@ -213,10 +213,11 @@ int main() {
     for (bool anti : {false,true}) {
         for (int gap : {10,21,23}) for (int size : {256,480,512,960}) switch_size(anti,size,gap);
         for (int phase : {96,144,192,240,288}) {
-            burst(anti,32,phase,5,2348);
+            for (int priming : {16,24,25,26,32,48,49,50,51})
+                burst(anti,priming,phase,5,2348);
             for (double ratio : {5.,5.25,5.5,6.,8.})
                 for (int pause : {2348,7200,10782,15360,43200}) burst(anti,64,phase,ratio,pause);
         }
     }
-    std::puts("24 size changes and flushes, 260 double ring wraps and 8192-frame tails passed");
+    std::puts("24 size changes and flushes, 340 double ring wraps and 8192-frame tails passed");
 }
