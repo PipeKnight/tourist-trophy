@@ -10,6 +10,14 @@ from PalTiming import replace, trial as original
 def trial(header, source, startup):
     h, cpp = original(header, source, startup=startup)
     cpp = replace(cpp, "if (age >= .032)", "if (age >= .040)")
+    # A previous long field can trigger another slowdown every 15 device
+    # requests even with an on-time producer. Require a whole device
+    # block beyond the search reserve, as on the continuous copy path.
+    cpp = replace(cpp, "            const bool start_copy =", """
+            if (!stretcher_.stretching() && healthy && frames == 1024 &&
+                age >= 0 && age < .022 && actual >= frames + Stretcher::lookahead())
+                tempo = 1.0;
+            const bool start_copy =""")
     # Once production has recovered, avoid smoothing a speed increase
     # that the listener never heard. Keep the full reserve during stalls
     # and until both the real and nominal queues have recovered.
