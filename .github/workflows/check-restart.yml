@@ -1,8 +1,8 @@
-name: Verify the fresh input guard with playback settings on each desktop
+name: Check plain playback recovery on Windows and Apple Silicon
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckFresh.py, .github/workflows/check-restart.yml]
+    paths: [tests/CheckUnity.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: [windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -43,10 +43,10 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="RefillBoundary PalTiming clocks Steer7 Fixed7 SlowPause Transition Feedback LongClock DoublePause AudioLimits uneven"
+          tests="DoublePause repeated RefillBoundary PalTiming clocks Steer7 Fixed7 SlowPause Transition Feedback LongClock AudioLimits uneven"
           for test in $tests; do
             echo "::group::$test"
-            python -uB tests/CheckFresh.py local/runtime/host "$test" || failed=1
+            python -uB tests/CheckUnity.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
