@@ -1,8 +1,8 @@
-name: Check plain playback recovery on Windows and Apple Silicon
+name: Check one-hop reserve across virtual playback tests
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckUnity.py, .github/workflows/check-restart.yml]
+    paths: [tests/CheckHop.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [windows-2022, macos-15]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -43,10 +43,10 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="DoublePause repeated RefillBoundary PalTiming clocks Steer7 Fixed7 SlowPause Transition Feedback LongClock AudioLimits uneven"
+          tests="DoublePause RefillBoundary PalTiming repeated Transition Feedback LongClock AudioLimits clocks SlowPause Fixed7 Steer7 uneven jitter"
           for test in $tests; do
             echo "::group::$test"
-            python -uB tests/CheckUnity.py local/runtime/host "$test" || failed=1
+            python -uB tests/CheckHop.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
