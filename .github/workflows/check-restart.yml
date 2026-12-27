@@ -1,8 +1,8 @@
-name: Verify the paired mixer with playback settings on each desktop
+name: Verify the fresh input guard with playback settings on each desktop
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckSeven.py, .github/workflows/check-restart.yml]
+    paths: [tests/CheckFresh.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -43,17 +43,10 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="Transition RefillBoundary PalTiming Feedback LongClock DoublePause AudioLimits"
-          if [[ "$RUNNER_OS" != Linux ]]; then
-            tests="$tests clocks Steer7 Fixed7 SlowPause uneven"
-          fi
+          tests="RefillBoundary PalTiming clocks Steer7 Fixed7 SlowPause Transition Feedback LongClock DoublePause AudioLimits uneven"
           for test in $tests; do
             echo "::group::$test"
-            case "$test" in
-              clocks|uneven) python -uB tests/CheckReserve.py local/runtime/host "$test" || failed=1 ;;
-              Steer7|Fixed7|SlowPause) python -uB tests/CheckPairs.py local/runtime/host "$test" || failed=1 ;;
-              *) python -uB tests/CheckSeven.py local/runtime/host "$test" || failed=1 ;;
-            esac
+            python -uB tests/CheckFresh.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
