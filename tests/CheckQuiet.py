@@ -17,7 +17,7 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
-    if mode in ("early","confirmed","partial"):
+    if mode in ("early","confirmed","partial","burst","deadline","plain"):
         return reserve(source,mode)
     floor = {"normal": "5.", "emergency": "config_.max_ratio",
              "resume": "config_.max_ratio", "one": "config_.max_ratio"}[mode]
@@ -47,7 +47,11 @@ def reserve(source,mode):
     # previous device request and the first new push. Cancelling just
     # because the latest write is recent also cancels a real outage.
     # Only track blocks that start during the fast producer's prelude.
-    upper = "age < .024" if mode == "early" else "(age < .024 || age >= .032)"
+    upper = {
+        "early":"age < .024",
+        "deadline":"(age <= std::clamp(gap+.002,.022,.040) || age >= .032)",
+        "plain":"(age <= std::clamp(gap+.002,.022,.040) || tempo == 1.)",
+    }.get(mode,"(age < .024 || age >= .032)")
     amount = "head >= quiet_head + Stretcher::kHop" if mode == "partial" else "head > quiet_head"
     source = replace(source,"            const bool start_copy =", """
             const auto quiet_head = stretcher_.quiet_head;
@@ -64,6 +68,15 @@ def reserve(source,mode):
             stretcher_.quiet_last = recent;
             if (anticipate) tempo = 1. / config_.max_ratio;
             const bool start_copy =""")
+    if mode in ("burst","deadline","plain"):
+        # A burst of two short fields can lift the historical gap above
+        # 25 ms. A full device block and a healthy queue provide a second
+        # way to release the provisional reserve.
+        source = replace(source,"const bool cancel = pending && healthy && frames == 1024 && quiet_head &&",
+                         """const bool burst = head >= quiet_head + frames && actual >= config_.target_ms * 48 &&
+                rate_.load(std::memory_order_relaxed) >= kHealthy;
+            const bool cancel = pending && frames == 1024 && quiet_head && (burst || (healthy &&""")
+        source = replace(source,"recent - quiet_last <= .040 &&","recent - quiet_last <= .040)) &&")
     return replace(source, "            if (!caught_up && tempo > before && stretcher_.stretching()) {",
                    """            if (cancel) tempo = 1.;
             if (!cancel && !caught_up && tempo > before && stretcher_.stretching()) {""")
@@ -127,7 +140,7 @@ def check(host):
         work = Path(name)
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
-        for mode in ("unity","early","confirmed","partial"):
+        for mode in ("unity","burst","deadline","plain"):
             h = header if mode == "unity" else extra(header)
             (work/"stretch.hpp").write_text("#define QA_PAIRED_PLAYBACK\n"+h)
             cpp = variant(base,mode)
