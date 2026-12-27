@@ -1,0 +1,24 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1717,11 +1717,19 @@
+         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
+         const double hold = audio_seconds();
+         const double before = g_pipe->queued_ms();
+-        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 0.075) SDL_Delay(1);
++        // Linux software rendering with a slow SDL sink accumulated 263 ms
++        // of old sound before a quick load. Keep the 90 ms target and the
++        // frame clock, but start waiting at the startup release threshold.
++#if defined(__linux__) && !defined(__ANDROID__)
++        static const double ceiling = ps2::os::env("PS2_GS") == "cpu" ? 135.0 : 3.0 * kSteerMs;
++#else
++        constexpr double ceiling = 3.0 * kSteerMs;
++#endif
++        while (g_pipe->queued_ms() > ceiling && audio_seconds() - hold < 0.075) SDL_Delay(1);
+         const double waited = audio_seconds() - started;
+         g_pipe->note_wait(waited);
+         note_audio();
+-        if (before > 3.0 * kSteerMs && g_pipe->queued_ms() >= before) device_stopped();
++        if (before > ceiling && g_pipe->queued_ms() >= before) device_stopped();
+         return;
+     }
+     if (g_audio && !stuck) {

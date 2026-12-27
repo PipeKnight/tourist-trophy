@@ -129,6 +129,8 @@ jobs:
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
           $env:CXX = 'clang++'
           python local/support/tools/check_runtime.py local/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$tools/python/python.exe" -I -B tests/WindowsSetup.py local/support
       - name: Attest public main builds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/attest-build-provenance@v4

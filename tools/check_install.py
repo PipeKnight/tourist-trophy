@@ -1,5 +1,6 @@
 """Cold install, warm start and damaged-cache repair in a new disposable profile."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import time
 import zipfile
 
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
-from probe import check_compiler
+from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
@@ -22,6 +23,30 @@ def player_hashes(data):
     skip = {"cache", "logs", "TouristTrophy.ps2.lock", "TouristTrophy-PAL.ps2.lock"}
     return {path: fingerprint(path) for item in data.iterdir() if item.name not in skip
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
+
+
+def check_setup_logs(start, second, reload):
+    """All three boots must come from the same cardless preparation attempt."""
+    attempts = set()
+    for phase, text in (("first track", start), ("Motegi", second), ("reload", reload)):
+        commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
+        settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", text, re.M)
+        workers = re.findall(r"^\[vu-live [^\]\r\n]+\] compiling vector programs .+, into (.+)$", text, re.M)
+        if len(commands) != 1 or len(settings) != 1 or len(workers) != 1:
+            raise RuntimeError(f"Expected one setup command, environment and VU worker during {phase}")
+        # The host logs argument basenames. desktop.warm uses one fresh
+        # temporary directory for the game and quick saves on all three boots.
+        game = re.findall(r"(?:^| )--game-dir (\S+)", commands[0])
+        quick = re.findall(r"(?:^| )--quick-dir (\S+)", commands[0])
+        flags = set(settings[0].split())
+        if (len(game) != 1 or game != quick or "--no-record" not in commands[0].split() or
+                not {"PS2_EE_LIVE=0", "PS2_VU_LIVE_DRAIN=1"} <= flags):
+            raise RuntimeError(f"Unexpected setup directories or compilation settings during {phase}")
+        if phase == "reload" and "PS2_GS=cpu" not in flags:
+            raise RuntimeError("Expected an independent CPU reload")
+        attempts.add((game[0], workers[0]))
+    if len(attempts) != 1:
+        raise RuntimeError("Different setup attempts or VU caches across the three boots")
 
 
 def verify_preparation(slot):
@@ -35,7 +60,7 @@ def verify_preparation(slot):
         motegi, reload_cycles, count, total = (6900, 33914983086, 6894), 4915201, 69, 75
 
     def boot(name, frames, cycles, pictures, route):
-        text = (slot / name).read_text(errors="replace")
+        text = (slot / name).read_text(encoding="utf-8", errors="replace")
         if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
                 "--memcard" in text or "--load-state" in text or
                 re.findall(r"--press (\S+)", text) != list(route) or
@@ -47,16 +72,39 @@ def verify_preparation(slot):
     start = boot("warm.log", *first)
     second = boot("motegi.log", *motegi, cardless_motegi(program))
     reload = boot("reload.log", 1, reload_cycles, 0, ())
-    batches = r"\[vu-live \+[\d.]+s\] (\d+) new vector programs compiled in [^\n]+, switched in\n"
-    initial = list(map(int, re.findall(batches, start)))
-    added = list(map(int, re.findall(batches, second)))
-    if ("compiled vector programs from" in start or sum(initial) != count or sum(added) != total - count or
-            f"loaded {count} compiled vector programs from {len(initial)} files in " not in second or
+    check_setup_logs(start, second, reload)
+    initial = [int(n) for _, n in compiled_batches(start)]
+    added = [int(n) for _, n in compiled_batches(second)]
+    check_load(start, slot / "vu", 0)
+    check_load(second, slot / "vu", len(initial), count)
+    if (sum(initial) != count or sum(added) != total - count or
+            start.count("new vector programs compiled") != len(initial) or
+            second.count("new vector programs compiled") != len(added) or
             len(initial) + len(added) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
             list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
     check_compiler(reload, slot / "vu", False, total)
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
+
+
+def check_launch_cache(log, slot, program, count):
+    """Check each direct start against the libraries present at launch, before repair."""
+    text = log.read_text(encoding="utf-8", errors="replace")
+    commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
+    if len(commands) != 1:
+        raise RuntimeError(f"Expected one guest launch: {log}")
+    args = commands[0].split()
+    pal = program == EUROPE
+    for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
+                        ("--quick-dir", program if pal else "player"), ("--game-dir", "player")):
+        if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
+            raise RuntimeError(f"Expected {flag} {value}: {log}")
+    loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
+                        text, re.M)
+    if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
+        raise RuntimeError(f"Unexpected vector cache: {log}")
+    check_compiler(text, slot / "vu", False, count)
+    return text
 
 
 def verify_session(log, program=USA):
@@ -108,6 +156,39 @@ def simultaneous_bootstrap(programs, root, data, disc):
     print("Both first launches started all four tools; one download per archive", flush=True)
 
 
+def check_concurrent_logs(logs, program):
+    wait = "Waiting for another Tourist Trophy setup or session to finish."
+    reuse = "Reusing verified EE build and warmed VU cache"
+    expected = "76" if program == EUROPE else "75"
+    roles = []
+    for text in logs:
+        verified = re.findall(r"^Verified reuse of (\d+) compiled vector programs$", text, re.M)
+        if verified == [expected] and wait not in text and reuse not in text:
+            roles.append("owner")
+        elif not verified and text.count(wait) == text.count(reuse) == 1 and text.index(wait) < text.index(reuse):
+            roles.append("waiter")
+    if len(logs) != 2 or sorted(roles) != ["owner", "waiter"]:
+        raise RuntimeError(f"Expected one preparation and one waiting launcher reusing it: {roles}")
+
+
+def simultaneous_preparation(commands, root, name, program):
+    """Race the installed and portable launchers after tool installation."""
+    jobs = []
+    with ExitStack() as stack:
+        for cmd, label in zip(commands, (name, "contender"), strict=True):
+            path = root / f"{label}.log"
+            stream = stack.enter_context(path.open("wb"))
+            child = stack.enter_context(subprocess.Popen(cmd, cwd=root, stdout=stream, stderr=subprocess.STDOUT))
+            jobs.append((child, path))
+        # Both packages have their own bounded lock and warm-up waits.
+        # Collect both exits even if the first launcher reports a failure.
+        codes = [child.wait() for child, _ in jobs]
+    if any(codes):
+        raise RuntimeError(f"Concurrent preparation failed: exits {codes} in {root}")
+    check_concurrent_logs([path.read_text(errors="replace") for _, path in jobs], program)
+    print("Both launchers finished; one prepared the game, one waited and reused its cache", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path, help="portable EXE, AppImage or mounted Mac executable")
@@ -120,7 +201,8 @@ def main():
     parser.add_argument("--api", default="auto")
     parser.add_argument("--interrupt", action="store_true",
                         help="stop the first compilation and require recovery in the same profile")
-    parser.add_argument("--concurrent", action="store_true", help="race the two Windows first-run installers")
+    parser.add_argument("--concurrent", action="store_true",
+                        help="race both Windows installers during tool installation and game preparation")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="TT [QA] ", dir=args.work.resolve()))
     print(root, flush=True)
@@ -157,6 +239,7 @@ def main():
 
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
+        before_logs = set((data / "logs").glob("*.log"))
         start = time.monotonic()
         with log.open("wb") as stream:
             result = subprocess.run(command(exe, *options), cwd=root, stdout=stream, stderr=subprocess.STDOUT)
@@ -164,6 +247,19 @@ def main():
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")
         check_player(name)
+        after_logs = set((data / "logs").glob("*.log"))
+        if failure or "--prepare" in options:
+            if before_logs != after_logs:
+                raise RuntimeError(f"Unexpected player session during {name}")
+        else:
+            if not before_logs < after_logs or len(after_logs) != len(before_logs) + 1:
+                raise RuntimeError(f"Expected exactly one new session during {name}")
+            session, = after_logs - before_logs
+            boot = check_launch_cache(session, slot, program, 76 if args.pal else 75)
+            if "--quick-start" in options and (
+                    "PS2_PREWARM_STANDARD=0" not in boot or "[gpu] prepared 2x programs" in boot):
+                raise RuntimeError("The installed player ignored --quick-start")
+            sessions.append(session)
         print(f"{name}: {time.monotonic() - start:.1f}s; card, bindings and mod intact", flush=True)
         return text
 
@@ -200,16 +296,24 @@ def main():
             raise RuntimeError("Interrupted preparation published a ready marker")
         check_player("interruption")
         invoke(portable, "interrupted-direct", "--direct", "--frames", "60", failure="run --prepare to repair")
-    invoke(installed, "resumed" if args.interrupt else "cold", "--prepare")
+    program = EUROPE if args.pal else USA
+    name = "resumed" if args.interrupt else "cold"
+    if args.concurrent:
+        simultaneous_preparation([command(exe, "--prepare") for exe in (installed, portable)], root, name, program)
+        check_player("concurrent preparation")
+        if any((data / "logs").glob("*.log")):
+            raise RuntimeError("Unexpected player session during concurrent preparation")
+    else:
+        invoke(installed, name, "--prepare")
     receipts = list(setup.glob("*/ready.json"))
     if len(receipts) != 1 or not valid(receipts[0].parent):
         raise RuntimeError("Expected one verified installation")
     receipt = receipts[0]
     slot = receipt.parent
-    program = EUROPE if args.pal else USA
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
     verify_preparation(slot)
+    sessions = []
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
@@ -233,13 +337,9 @@ def main():
         raise RuntimeError("Repair did not restore the manifest")
     verify_preparation(slot)
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
-    logs = sorted((data / "logs").glob("*.log"))
-    if len(logs) != 2:
-        raise RuntimeError(f"Expected two session logs, found {len(logs)}")
-    first = logs[0].read_text(errors="replace")
-    if "PS2_PREWARM_STANDARD=0" not in first or "[gpu] prepared 2x programs" in first:
-        raise RuntimeError("The installed player ignored --quick-start")
-    for log in logs:
+    if len(sessions) != 2 or set((data / "logs").glob("*.log")) != set(sessions):
+        raise RuntimeError("Expected only the direct and post-repair sessions")
+    for log in sessions:
         verify_session(log, program)
 
 

@@ -17,7 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
-from probe import LIB, check_compiler, verify
+from probe import LIB, check_compiler, compiled_batches, verify
 from routes import LAGUNA, LOW_SPEC, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, presses, set_scale, set_vsync
 from translate import EUROPE, USA, fingerprint, program_in, video_mode
 
@@ -28,22 +28,58 @@ TOOL = "tt-disc" + EXE
 DEPENDENCIES = "dependencies.sha256"
 
 
+def preparation_logs(directory):
+    """Only warm-up activity can extend a competing Windows launch."""
+    snapshot = {}
+    for slot in directory.iterdir():
+        if not re.fullmatch(r"[0-9a-f]{20}", slot.name) or not slot.is_dir():
+            continue
+        for name in ("warm.log", "motegi.log", "reload.log"):
+            path = slot / name
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                continue
+            snapshot[path] = info.st_size, info.st_mtime_ns
+    return snapshot
+
+
+def wait_windows(directory, acquire):
+    # The same lock protects gameplay. Keep the 30-minute limit for an
+    # idle owner, but allow a full route after evidence of setup progress.
+    start = time.monotonic()
+    deadline = start + 1800
+    previous = None
+    while True:
+        try:
+            acquire()
+            return
+        except PermissionError:
+            pass
+        if previous is None:
+            print("Waiting for another Tourist Trophy setup or session to finish.", flush=True)
+            previous = preparation_logs(directory)
+        now = time.monotonic()
+        if now >= deadline:
+            current = preparation_logs(directory)
+            if now >= start + 10800 or not any(previous.get(p) != value for p, value in current.items()):
+                raise TimeoutError("Another setup or game session is still running")
+            previous = current
+            deadline = min(start + 10800, now + 3600)
+            print("Preparation is progressing. Still waiting for the setup lock.", flush=True)
+        time.sleep(0.5)
+
+
 @contextmanager
 def locked(directory):
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "setup.lock").open("a+b") as handle:
         if os.name == "nt":
             import msvcrt
-            deadline = time.monotonic() + 1800
-            while True:
-                try:
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except PermissionError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("Another setup is still running")
-                    time.sleep(0.5)
+            def acquire():
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            wait_windows(directory, acquire)
         else:
             import fcntl
             fcntl.flock(handle, fcntl.LOCK_EX)
@@ -169,10 +205,33 @@ def nvidia_dx12_fault(text, exit_code):
             b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text)
 
 
+def wait_first_track(child, log):
+    """Keep an active first-track compilation alive for at most one extra interval."""
+    try:
+        return child.wait(timeout=1800)
+    except subprocess.TimeoutExpired:
+        # A stale cache or an incomplete compiler message cannot renew the wait.
+        batches = compiled_batches(log.read_bytes().decode("ascii", errors="replace"))
+        if not batches or not 1200 <= float(batches[-1][0]) <= 1800:
+            raise
+    print("Recent vector compilation. Allowing another 30 minutes for the first track.", flush=True)
+    try:
+        return child.wait(timeout=1800)
+    except subprocess.TimeoutExpired as error:
+        raise subprocess.TimeoutExpired(error.cmd, 3600) from error
+
+
 def run_guest(slot, command, log, requested, env, cwd, timeout=None):
     """Allow one automatic Vulkan launch only before the game and card have started."""
     def launch(settings):
         with log.open("wb") as stream:
+            if log == slot / "warm.log" and timeout == 1800:
+                with subprocess.Popen(command, cwd=cwd, env=settings, stdout=stream, stderr=subprocess.STDOUT) as child:
+                    try:
+                        return subprocess.CompletedProcess(command, wait_first_track(child, log))
+                    except BaseException:
+                        child.kill()
+                        raise
             return subprocess.run(command, cwd=cwd, env=settings, stdout=stream,
                                   stderr=subprocess.STDOUT, timeout=timeout)
 
@@ -255,7 +314,7 @@ def warm(slot, disc, compiler, api):
                 result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
                                    log, requested, settings, stage, timeout=timeout)
             except subprocess.TimeoutExpired as error:
-                raise RuntimeError(f"Setup timed out after {timeout} seconds during {name}. "
+                raise RuntimeError(f"Setup timed out after {error.timeout} seconds during {name}. "
                                    f"Close other heavy applications and run --prepare again. See {log}") from error
             if result.returncode:
                 message = device_loss(slot, log, requested, result.returncode)
@@ -296,7 +355,7 @@ def setup_locked(args):
         if not args.disc_tool and not args.direct:
             if not args.gt4:
                 dependency(gt4, "AlexWooz/gt4-staticrecomp", GT4)
-            tool = build_disc_tool(gt4, base)
+            tool = build_disc_tool(gt4, base, args.jobs)
         if not tool.is_file():
             raise RuntimeError("Run --prepare first to install the disc tool")
         compiler = shutil.which(os.environ.get("CXX", "clang++"))

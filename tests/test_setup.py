@@ -88,6 +88,54 @@ class Installation(unittest.TestCase):
             self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, 1800), (6900, limit), (1, 1800)])
             self.assertFalse((self.slot / "ready.json").exists())
 
+    def test_only_recent_finished_batches_extend_first_track_once(self):
+        log = self.slot / "warm.log"
+        line = b"[vu-live +1733.9s] 4 new vector programs compiled in 75.1 s (4 with jump targets), switched in\r\n"
+
+        def launch(text, finish, *, extend):
+            with patch.object(app.subprocess, "Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+
+                def wait(timeout):
+                    self.assertEqual(timeout, 1800)
+                    if child.wait.call_count == 1:
+                        log.write_bytes(text)
+                    elif finish:
+                        return 0
+                    raise subprocess.TimeoutExpired(["runner"], timeout)
+
+                child.wait.side_effect = wait
+                try:
+                    return app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, timeout=1800)
+                finally:
+                    popen.assert_called_once()
+                    self.assertEqual(child.wait.call_count, 2 if extend else 1)
+                    self.assertEqual(child.kill.call_count, int(not finish))
+                    self.assertEqual(log.read_bytes(), text)
+
+        for text in (line, line.replace(b"1733.9", b"1200.0"),
+                     line.replace(b"1733.9", b"1800.0").replace(b"\r\n", b"\n")):
+            with self.subTest(text=text):
+                self.assertEqual(launch(text, True, extend=True).returncode, 0)
+        with self.assertRaises(subprocess.TimeoutExpired) as failure:
+            launch(line, False, extend=True)
+        self.assertEqual(failure.exception.timeout, 3600)
+        for text in (b"", line[:-2], line.replace(b"1733.9", b"1199.9"),
+                     line.replace(b"1733.9", b"1800.1"), line.replace(b"switched in", b"failed"),
+                     line.replace(b"75.1 s", b"error"), line.replace(b"4 new", b"0 new")):
+            with self.subTest(text=text), self.assertRaises(subprocess.TimeoutExpired) as failure:
+                launch(text, False, extend=False)
+            self.assertEqual(failure.exception.timeout, 1800)
+
+    def test_only_first_track_can_use_grace_period(self):
+        for name in ("motegi.log", "reload.log"):
+            log = self.slot / name
+            with patch.object(app.subprocess, "run") as launch:
+                launch.return_value = subprocess.CompletedProcess(["runner"], 0)
+                app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, timeout=1800)
+                launch.assert_called_once()
+                self.assertEqual(launch.call_args.kwargs["timeout"], 1800)
+
     def test_setup_timeout_keeps_the_log_and_does_not_publish(self):
         (self.slot / "ready.json").unlink()
 
@@ -160,6 +208,43 @@ class Installation(unittest.TestCase):
                     proc.kill()
         with child() as proc:
             self.assertEqual(proc.communicate(timeout=90)[0], "ready\nentered\n")
+
+        # Simulate the long Windows wait on all platforms. The owner
+        # finishes Laguna after 1,204 s, then needs 2,100 s for Motegi.
+        slot = self.slot / ("a" * 20)
+        slot.mkdir()
+        (slot / "warm.log").write_bytes(b"old")
+
+        def compete(events, release):
+            elapsed = 0
+
+            def acquire():
+                if elapsed < release:
+                    raise PermissionError
+
+            def advance(delay):
+                nonlocal elapsed
+                self.assertEqual(delay, 0.5)
+                self.assertTrue(events, "wait continued past the last deadline")
+                elapsed, name = events.pop(0)
+                if name:
+                    with (slot / name).open("ab") as log:
+                        log.write(b"batch\n")
+
+            with patch.object(app, "time") as clock:
+                clock.monotonic.side_effect = lambda: elapsed
+                clock.sleep.side_effect = advance
+                app.wait_windows(self.slot, acquire)
+            self.assertEqual(elapsed, release)
+
+        compete([(1204, "motegi.log"), (1800, None), (3304, "reload.log"), (3305, None)], 3305)
+        with self.assertRaises(TimeoutError):
+            compete([(1800, "play.log")], 1801)
+        with self.assertRaises(TimeoutError):
+            compete([(1800, "warm.log"), (5400, None)], 5401)
+        with self.assertRaises(TimeoutError):
+            compete([(1800, "warm.log"), (5400, "motegi.log"), (9000, "reload.log"),
+                     (10800, "reload.log")], 10801)
 
     def test_auto_recovery_and_manual_override(self):
         log = self.slot / "warm.log"

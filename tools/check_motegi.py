@@ -11,7 +11,7 @@ import wave
 
 from check_timing import interruptions, presentation_fault
 from probe import verify
-from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, timing, verify_replay
+from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay
 from translate import EUROPE, program_in, video_mode
 
 
@@ -154,9 +154,8 @@ def check(folder, warm=False, playback=None, captures=False):
         # This route has only leading blank refreshes. SDL, in contrast,
         # can merge pictures so its return index isn't a frame number.
         blank = frames - pictures
-        with (folder / "presents.txt").open() as stream:
-            times = [float(line.split()[1]) for line in stream]
-        gaps = [(times[i] - times[i-1], i + blank + 1) for i in range(1, len(times))]
+        times = presentation_ns(folder, "WebGPU")
+        gaps = [((times[i] - times[i-1]) / 1_000_000, i + blank + 1) for i in range(1, len(times))]
         worst, frame = max((ms, frame) for ms, frame in gaps if first < frame <= last)
         print(f"Race WebGPU returns: worst gap {worst:.3f} ms at refresh {frame}, "
               f"{sum(ms > 100 for ms, f in gaps if first < f <= last)} gaps >100 ms")

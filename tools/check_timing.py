@@ -256,6 +256,10 @@ def main():
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
+        # Per-refresh diagnostics stay in timing.json. Keep results.csv
+        # columns identical between uninterrupted and stalled runs.
+        stats.pop("audio_gaps", None)
+        stats.pop("slow_returns_ms", None)
         compiled, last_batch = check_compiler(log, cache, phase == "cold",
                                               built[cache] if phase == "repeat" else None)
         if phase == "cold":

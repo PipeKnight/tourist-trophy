@@ -12,7 +12,7 @@ import tempfile
 import backend
 import desktop
 from build import EXE, run
-from probe import check_compiler, verify
+from probe import check_capture_times, check_compiler, verify
 
 
 def fixture(height=448):
@@ -61,12 +61,17 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
     out = stage / f"picture-{mode[2:]}-{'auto' if auto else 'cpu'}"
     out.mkdir()
     settings = dict(env, PS2_SCALE="1", PS2_PREWARM_STANDARD="0")
+    # Check opt-in logging and its absence on both rendering paths.
+    trace = auto == (mode == "--pal")
+    if trace:
+        settings["PS2_READBACK_LOG"] = "1"
     if auto:
         settings.pop("PS2_GS")
     result = subprocess.run([runner, program.name, mode, "--frames", "2", "--no-record",
                              "--frame-every", "2", "--frames-dir", out, "--misses", out / "misses.txt"],
                             cwd=stage, env=settings, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log = result.stdout.decode(errors="replace")
+    captures = check_capture_times(log, [2] if trace else [])
     frame = out / "frame_00002.ppm"
     row = bytes.fromhex("2080c0") * 224 + bytes.fromhex("e03010") * 416
     expected = f"P6\n640 {height}\n255\n".encode() + row * height
@@ -82,6 +87,13 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
     elif auto and not adapter:
         raise RuntimeError(f"Missing adapter or explicit CPU fallback: {log[-3500:]}")
     print(f"{mode}: exact 640x{height} GIF sprites: {adapter or ('CPU fallback' if auto else 'CPU GS')}")
+    path = "Auto" if auto else "CPU"
+    if trace:
+        begin, display, opened, written, closed = captures[0]
+        print(f"{mode} {path}: frame 2 capture in us: display {display-begin}, "
+              f"open {opened-display}, write {written-opened}, close {closed-written}")
+    else:
+        print(f"{mode} {path}: capture logging off")
 
 
 def check_window_cache(runner, stage, program, env):

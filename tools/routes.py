@@ -236,26 +236,41 @@ def verify_save(out, card):
     print("New card persisted, pre-save backup matches input")
 
 
+def presentation_ns(out, presenter):
+    """Keep the original nanosecond precision for whole runs and race segments."""
+    rows = (out / "presents.txt").read_text().splitlines()
+    clocks_ns = []
+    for row in rows:
+        api, value = row.split()
+        ms = float(value)
+        if api != presenter or not math.isfinite(ms) or ms < 0:
+            raise RuntimeError(f"Unexpected presentation trace: {row}")
+        # first_present.hpp writes six decimal places in milliseconds.
+        # Subtract at that precision before applying the 50/100 ms limits.
+        clocks_ns.append(round(ms * 1_000_000))
+    return clocks_ns
+
+
 def presentation(out, stats):
     # SDL may coalesce multiple completed readbacks into a single flip.
     # Count returns independently of both display dispatches and vblanks.
-    rows = (out / "presents.txt").read_text().splitlines()
-    clocks = []
-    for row in rows:
-        api, value = row.split()
-        if api != stats["presenter"] or not math.isfinite(float(value)):
-            raise RuntimeError(f"Unexpected presentation trace: {row}")
-        clocks.append(float(value))
-    gaps = sorted(b-a for a, b in zip(clocks, clocks[1:]))
-    if not gaps or gaps[0] < 0 or gaps[-1] <= 0 or abs(clocks[0] - stats["first_ms"]) > 0.006:
+    clocks_ns = presentation_ns(out, stats["presenter"])
+    gaps = [(b-a) / 1_000_000 for a, b in zip(clocks_ns, clocks_ns[1:])]
+    # Keep one-based return numbers. SDL can merge pictures, so these
+    # indices are not necessarily guest refresh numbers.
+    stats["slow_returns_ms"] = {n: round(g, 3) for n, g in enumerate(gaps, 2) if g > 100}
+    gaps.sort()
+    if (not gaps or gaps[0] < 0 or gaps[-1] <= 0 or
+            abs(clocks_ns[0] - round(stats["first_ms"] * 1_000_000)) > 6000):
         raise RuntimeError("Missing or inconsistent presentation clock")
-    stats.update(presents=len(clocks), present_fps=round(1000*len(gaps)/sum(gaps), 2),
+    stats.update(presents=len(clocks_ns), present_fps=round(1000*len(gaps)/sum(gaps), 2),
                  present_worst_ms=round(gaps[-1], 3), present_over50=sum(g > 50 for g in gaps),
-                 present_over100=sum(g > 100 for g in gaps))
+                 present_over100=len(stats["slow_returns_ms"]))
     for p in (50, 95, 99):
         stats[f"present_p{p}"] = round(gaps[math.ceil(len(gaps)*p/100)-1], 3)
-    print(f"{len(clocks)} {stats['presenter']} returns, {stats['present_fps']} per second, "
+    print(f"{len(clocks_ns)} {stats['presenter']} returns, {stats['present_fps']} per second, "
           f"worst gap {stats['present_worst_ms']} ms")
+    return clocks_ns
 
 
 def matches_device(mixed, heard, shutdown):
@@ -273,6 +288,84 @@ def matches_device(mixed, heard, shutdown):
     fade = b"".join(struct.pack("<hh", *(int(v * (1 - i / count)) for v in last))
                     for i in range(1, count + 1))
     return heard.startswith(fade, len(mixed)) and not any(memoryview(heard)[len(mixed)+len(fade):])
+
+
+def audio_events(path, *, run=None):
+    """Read a linear push log, including a possible partial first refresh on reload."""
+    # On a resumed run the first pushes carry the saved refresh number.
+    previous, last, expected_samples = run if run is not None else (None, None, None)
+    samples = 0
+    last_us = 0
+    with path.open() as stream:
+        for line in stream:
+            stamp, kind, waiting, number = line.split()
+            clock = float(stamp) * 1_000_000
+            if not math.isfinite(clock) or clock < 0 or round(clock) < last_us:
+                raise RuntimeError(f"Invalid push clock: {line}")
+            queue = float(waiting)
+            if not math.isfinite(queue) or queue < 0:
+                raise RuntimeError(f"Invalid audio queue: {line}")
+            last_us = round(clock)
+            frame = int(number)
+            if last is not None and previous >= last:
+                raise RuntimeError(f"Trailing audio event after refresh {last}: {line}")
+            # Pushes use the preceding guest frame. Quick loads can change
+            # it between markers and have a separate checker for that case.
+            if kind == "32":
+                if previous is not None and frame != previous:
+                    raise RuntimeError(f"Unexpected audio push frame: {line}")
+                samples += 32
+            elif kind == "100000":
+                if last is not None and frame != previous + 1:
+                    raise RuntimeError(f"Unexpected audio marker after refresh {previous}: {line}")
+                previous = frame
+            else:
+                raise RuntimeError(f"Unknown audio trace event: {line}")
+            yield last_us, kind, frame
+    # Motegi can emit an extra batch. Compare the total to the chip WAV
+    # without imposing the opening movie's fixed batch schedule.
+    if run is not None and (previous != last or samples != expected_samples):
+        raise RuntimeError(f"Incomplete audio trace: refresh {previous}/{last}, "
+                           f"{samples}/{expected_samples} stereo frames")
+
+
+def audio_gaps(path, frames, *, run=None):
+    """Split slow refreshes and optionally verify the whole (start, end, samples) run."""
+    def ms(delta):
+        return delta / 1000 if delta is not None else None
+
+    gaps = {}
+    previous = None
+    pushes = []
+    for end, kind, frame in audio_events(path, run=run):
+        if kind == "32":
+            if previous is not None and frame + 1 in frames:
+                pushes.append(end)
+            continue
+        if frame in frames and previous is not None and previous[0] == frame - 1:
+            gaps[frame] = {
+                "pushes": len(pushes),
+                "before_ms": ms(pushes[0] - previous[1]) if pushes else None,
+                "max_between_ms": ms(max((b - a for a, b in zip(pushes, pushes[1:])), default=None)),
+                "after_ms": ms(end - pushes[-1]) if pushes else None,
+            }
+        previous = frame, end
+        pushes.clear()
+        if run is None and len(gaps) == len(frames):
+            break
+    return gaps
+
+
+def diagnostic_frames(rows, stats, leading_blanks):
+    """Include display-only stalls when a route has a known 1:1 picture map."""
+    frames = {int(row["frame"]) for row in rows if float(row["wall_ms"]) > 100}
+    if leading_blanks is not None and stats.get("presents") == len(rows) + 1 - leading_blanks:
+        for index in stats["slow_returns_ms"]:
+            # The emulation thread posts a picture before pacing. A pause
+            # after that post may delay the following return.
+            frame = index + leading_blanks
+            frames.update((frame - 1, frame))
+    return frames
 
 
 def timing(out):
@@ -328,10 +421,20 @@ def timing(out):
     reset = re.search(r"\[audio\] discarded ([\d.]+) s of queued audio on reset", log)
     stats["discarded_s"] = float(reset[1]) if reset else 0.0
     stats["worst_frame"] = int(max(rows, key=lambda row: float(row["wall_ms"]))["frame"])
+    # Only the full regional movie and Motegi boots have a verified
+    # leading blank count. Reject incomplete cadence and resumed traces.
+    leading_blanks = None
+    if not start and pace and len(rows) == last - 1 and int(pace[2]) == last:
+        blanks = {2300: 5, 16650: 5, 2760: 6, 18840: 6}.get(last)
+        if (blanks is not None and int(pace[1]) == last - blanks and
+                f"gaps of 1 refresh {last-blanks-1}, 2 0, 3 0, 4 or more 0;" in log):
+            leading_blanks = blanks
+    slow = diagnostic_frames(rows, stats, leading_blanks)
     stats["queue_min_ms"] = min(float(row["audio_ms"]) for row in rows)
     stats["queue_max_ms"] = max(float(row["audio_ms"]) for row in rows)
     shutdown = re.search(r"\[audio\] ([\d.]+) s of device callbacks after the final buffer drained during shutdown", log)
     stats["shutdown_s"] = float(shutdown[1]) if shutdown else 0.0
+    chip_frames = None
     for tap in ("chip", "mixed", "heard"):
         if tap == "chip" and not (out / "chip.wav").exists() and "PS2_DUMP_AUDIO=" not in log:
             continue  # Older two-tap traces.
@@ -344,11 +447,23 @@ def timing(out):
                 raise RuntimeError(f"Silent or truncated {tap} capture")
             stats[tap + "_s"] = round(count / 48000, 4)
             stats[tap + "_sha256"] = hashlib.sha256(samples).hexdigest()
-            if tap == "mixed":
+            if tap == "chip":
+                chip_frames = count
+            elif tap == "mixed":
                 mixed = samples
             elif tap == "heard":
                 stats["device_match"] = matches_device(mixed, samples, stats["shutdown_s"])
             print(f"{tap}: {count / 48000:.3f}s stereo")
+    pushes = out / "pushes.txt"
+    if "PS2_AUDIO_PUSHLOG=" in log and not pushes.is_file():
+        raise RuntimeError(f"Missing requested audio trace: {pushes}")
+    if pushes.is_file() and (chip_frames is not None or slow):
+        run = (first, last, chip_frames) if chip_frames is not None else None
+        gaps = audio_gaps(pushes, slow, run=run)
+        if slow:
+            stats["audio_gaps"] = gaps
+        if stats["worst_frame"] in gaps:
+            print("SPU2 pushes in the slowest refresh:", gaps[stats["worst_frame"]])
     # The first refresh only initializes the performance counter. Device
     # lifetime and measured inter-frame time cover different intervals.
     seconds = sum(wall) / 1000

@@ -28,10 +28,10 @@ def dependency(path, repo, revision):
     return path
 
 
-def build_disc_tool(gt4, work):
+def build_disc_tool(gt4, work, jobs=6):
     cargo = work / "cargo"
     artifacts = subprocess.check_output(
-        ["cargo", "build", "--locked", "--manifest-path", gt4 / "launcher/Cargo.toml",
+        ["cargo", "build", "--locked", "--jobs", str(jobs), "--manifest-path", gt4 / "launcher/Cargo.toml",
          "--target-dir", cargo, "-p", "gt4l-disc", "--message-format=json-render-diagnostics"],
         encoding="utf-8")
     # New Cargo layouts can put every crate in its own build/<crate>/<id>/out.
@@ -64,7 +64,7 @@ def main():
     gt4 = (args.gt4.resolve() if args.gt4 else
            dependency(work / "gt4", "AlexWooz/gt4-staticrecomp", GT4))
     donor = dependency(work / "ps2-web-recomp", "snuri00/ps2-web-recomp", PS2)
-    disc_tool = build_disc_tool(gt4, work)
+    disc_tool = build_disc_tool(gt4, work, args.jobs)
     game = work / "game"
     if args.disc:
         run(disc_tool, args.disc.resolve(strict=True), game)

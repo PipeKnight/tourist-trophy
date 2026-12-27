@@ -12,13 +12,42 @@ from pathlib import Path
 LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
 
 
+def compiled_batches(log):
+    """Return (elapsed time, count) only for complete successful VU reports."""
+    return re.findall(r"^\[vu-live \+(\d+(?:\.\d+)?)s\] ([1-9]\d*) new vector programs "
+                      r"compiled in \d+(?:\.\d+)? s(?: \([^\r\n]*\))?, switched in\r?\n",
+                      log, re.M | re.ASCII)
+
+
+def check_load(log, cache, files, programs=None):
+    """A fresh process can load its vector cache only once, before compiling."""
+    load = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] loaded ([1-9]\d*) compiled vector programs "
+                     r"from ([1-9]\d*) files in ([^\r\n]+)\r?\n", log, re.M | re.ASCII)
+    if (log.count("compiled vector programs from") != int(files > 0) or
+            (files and (not load or not load[3].strip() or int(load[2]) != files))):
+        raise RuntimeError(f"Unexpected vector cache load report: {cache}")
+    if programs is not None and (not load or int(load[1]) != programs):
+        raise RuntimeError(f"Expected all {programs} cold programs on reload: {cache}")
+    if load:
+        # vu_live registers the libraries before starting its worker. Compare
+        # paths within this process so a moved installation can still be audited.
+        worker = re.search(r"^\[vu-live [^\]\r\n]+\] compiling vector programs [^\r\n]+", log, re.M)
+        if ((worker and worker.start() < load.start()) or
+                log.find("new vector programs compiled", 0, load.start()) != -1):
+            raise RuntimeError(f"Vector compilation preceded the cache load: {cache}")
+        if worker and not worker[0].endswith(", into " + load[3]):
+            raise RuntimeError(f"Different vector load and compilation directories: {cache}")
+
+
 def check_compiler(log, cache, cold, expected_programs=None, *, expanding_from=None):
     """Compare completed VU builds with the files on disk and the next process's load report."""
     libraries = set(cache.glob(f"????????-*{LIB}"))
-    if not libraries or any(cache.glob("work-*")) or any(not p.stat().st_size for p in libraries):
+    if not libraries or any(cache.glob("work-*")) or any(
+            not p.is_file() or not p.stat().st_size or not re.fullmatch(r"[0-9a-fA-F]{8}", p.name[:8])
+            for p in libraries):
         raise RuntimeError(f"Incomplete vector cache: {cache}")
     # An early exit could truncate the last report even with a usable library.
-    batches = re.findall(r"\[vu-live \+([\d.]+)s\] ([1-9]\d*) new vector programs compiled in [^\n]+, switched in\n", log)
+    batches = compiled_batches(log)
     previous = set() if cold else libraries
     if expanding_from is not None:
         # A second setup route may add batches. Normal warm play may not.
@@ -27,12 +56,31 @@ def check_compiler(log, cache, cold, expected_programs=None, *, expanding_from=N
         previous = expanding_from
     if len(batches) != len(libraries - previous) or log.count("new vector programs compiled") != len(batches):
         raise RuntimeError(f"Unexpected or incomplete vector compilation reports: {cache}")
-    loaded = re.search(r"\[vu-live \+[\d.]+s\] loaded ([1-9]\d*) compiled vector programs from (\d+) files in ", log)
-    if (cold and loaded) or (not cold and (not loaded or int(loaded[2]) != len(previous))):
-        raise RuntimeError(f"Unexpected vector cache load report: {cache}")
-    if expected_programs is not None and (not loaded or int(loaded[1]) != expected_programs):
-        raise RuntimeError(f"Expected all {expected_programs} cold programs on reload: {cache}")
+    check_load(log, cache, len(previous), expected_programs)
     return sum(int(count) for _, count in batches), float(batches[-1][0]) if batches else None
+
+
+def check_capture_times(log, expected):
+    """Keep repeated captures in guest order, even when a rewind overwrites a PPM."""
+    frames = []
+    stamps = []
+    last = 0
+    for line in log.splitlines():
+        if not line.startswith("[capture]"):
+            continue
+        match = re.fullmatch(r"\[capture\] frame (\d+) us since main: begin (\d+) display (\d+) "
+                             r"open (\d+) write (\d+) close (\d+)", line, re.ASCII)
+        if not match:
+            raise RuntimeError(f"Unexpected capture report: {line}")
+        frame, *times = map(int, match.groups())
+        if times[0] < last or times != sorted(times):
+            raise RuntimeError(f"Out-of-order capture times: {line}")
+        last = times[-1]
+        frames.append(frame)
+        stamps.append(times)
+    if frames != list(expected):
+        raise RuntimeError(f"Unexpected capture sequence: {frames}")
+    return stamps
 
 
 def verify(folder, frames, reference=None, *, captures=True):
