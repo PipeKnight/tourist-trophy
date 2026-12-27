@@ -2,7 +2,7 @@ name: PAL frame clock feedback
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/Feedback.cpp, tests/Feedback.py, tests/PalTiming.cpp, tests/PalTiming.py, .github/workflows/feedback.yml]
+    paths: ['tests/Feedback.*', 'tests/Transition.*', 'tests/PalTiming.*', .github/workflows/feedback.yml]
 permissions:
   contents: read
 jobs:
@@ -13,3 +13,4 @@ jobs:
       - uses: actions/checkout@v7
       - run: python3 tools/backend.py local/runtime --source-only
       - run: python3 -uB tests/Feedback.py local/runtime/host
+      - run: python3 -uB tests/Transition.py local/runtime/host
