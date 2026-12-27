@@ -1,0 +1,65 @@
+name: Recheck December desktop packages
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [.github/workflows/recheck-packages.yml]
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - run_id: '51982530510'
+            revision: 99b14667edd09bac7776a78d3badc2ceae8a47ad
+            apple: 2c2b9a9365f32c1ee4b44709b3ba5587803e7d429287c6e93c7197823ecc59f1
+            linux: 5ff86a85f450da962a9042a7918e9c3a8a025edd773d242833cececc780de67f
+            windows: c4a616c83628264eabecb3d69111503de55afa0860260886fafdbcf9774b717c
+          - run_id: '51985017755'
+            revision: 60aed528f9996455a41713e55b9884684697ebfb
+            apple: aa6c18a4b56b928d1c5841443330ed28f95bc04bf07b39f36d7b258ae6eb1130
+            linux: c83277505a6c3fdf2f84fb8e2ca59314ada10c0e5c7d578d08bf5b940e4df2c9
+            windows: ff63bec4bfe0b54819574a52cbc9519c67193fbc52f730bc72eac871e57561cf
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - name: Verify the original archives and six signed subjects
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ matrix.run_id }}
+          REV: ${{ matrix.revision }}
+          APPLE: ${{ matrix.apple }}
+          WINDOWS: ${{ matrix.windows }}
+          LINUX: ${{ matrix.linux }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REV"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$RUN" | jq -e --arg rev "$REV" \
+            '.head_sha == $rev and .head_branch == "main" and .conclusion == "success" and .run_attempt == 1'
+          gh api "$api/runs/$RUN/artifacts" > manifest.json
+          jq -e '.total_count == 3' manifest.json
+          for os in macOS-ARM64 Linux-X64 Windows-X64; do
+            case "$os" in
+              macOS-ARM64) expected="$APPLE";;
+              Linux-X64) expected="$LINUX";;
+              Windows-X64) expected="$WINDOWS";;
+            esac
+            name="TouristTrophy-$os"
+            id=$(jq -er --arg name "$name" --arg digest "sha256:$expected" \
+              '.artifacts[] | select(.name == $name and .digest == $digest and .expired == false) | .id' manifest.json)
+            gh api "$api/artifacts/$id/zip" > "$name.zip"
+            echo "$expected  $name.zip" | sha256sum -c -
+            unzip -q "$name.zip" -d "local/artifacts/$name"
+          done
+          python3 -uB tools/check_artifacts.py local/artifacts --commit "$REV" | tee verified.txt
+          grep -Fx 'Both ZIP profiles match; 242 matching Windows/Linux/macOS runtime files' verified.txt
+          grep -F "Verified 6 packages from $REV:" verified.txt | grep -E "/runs/$RUN(,|$)"
+        shell: bash
