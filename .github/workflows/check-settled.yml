@@ -1,0 +1,25 @@
+name: Compare two conditions for releasing the historical reserve
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/CheckSettled.py, .github/workflows/check-settled.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: |
+          ulimit -c 0
+          if python3 -uB tests/CheckSettled.py local/runtime/host trace > trace.log 2>&1; then exit 1; fi
+          cat trace.log
+          grep -F 'what():  irregular depth fit' trace.log
+      - run: python3 -uB tests/CheckSettled.py local/runtime/host unity
+      - if: ${{ !cancelled() }}
+        run: python3 -uB tests/CheckSettled.py local/runtime/host near
