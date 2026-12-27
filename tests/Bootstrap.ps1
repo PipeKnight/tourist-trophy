@@ -4,7 +4,8 @@ param([string]$Launcher,[string]$Support,[string]$Tools,[string]$Mode,[string]$M
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules"
 $assembly = [Reflection.Assembly]::LoadFile($Launcher)
-$method = $assembly.GetType('Launcher',$true).GetMethod('EnsureTools','NonPublic,Static')
+$flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
+$method = $assembly.GetType('Launcher',$true).GetMethod('EnsureTools',$flags)
 if (!$method) { throw 'Expected EnsureTools on Launcher' }
 if ($Mode -eq 'race') {
     [IO.File]::WriteAllText($Marker,'ready')
