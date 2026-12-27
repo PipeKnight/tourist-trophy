@@ -52,8 +52,8 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
-    stock, history, recent = [simulate(host, policy, limit) for policy,limit in
-                              (("stock",5),("history",6),("recent",6))]
-    compare("history vs stock",stock,history)
-    compare("recent vs history",history,recent)
-    assert not compare("recent vs stock",stock,recent), "Added losses after slow frames"
+    stock, recent, restart = [simulate(host, policy, limit) for policy,limit in
+                              (("stock",5),("recent",6),("restart",6))]
+    compare("recent vs stock",stock,recent)
+    compare("restart vs recent",recent,restart)
+    assert not compare("restart vs stock",stock,restart), "Regression after slow frames"

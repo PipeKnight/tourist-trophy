@@ -95,8 +95,8 @@ def diagnose(samples, data, remaining):
 
 
 def adjust(source, policy):
-    source = recovery(source, "history" if policy in ("remaining","recent") else policy)
-    if policy == "recent":
+    source = recovery(source, "history" if policy in ("remaining","recent","restart") else policy)
+    if policy in ("recent","restart"):
         source = replace(source, "    rate_.store(std::clamp(observed,", """
     // When the half-second estimate still spans a long interruption,
     // check six consecutive fields for a stable, slower-than-real cadence.
@@ -116,7 +116,15 @@ def adjust(source, policy):
         }
     }
     rate_.store(std::clamp(observed,""")
-    if policy in ("remaining","recent"):
+    if policy == "restart":
+        # A sustained recovery can arrive before the half-second window
+        # stops reporting the previous overload. Keep the six-field test.
+        source = replace(source, "if (observed < kHealthy && longest >= .100 && marks_count_ > 6)",
+                         "if (observed < kHealthy && marks_count_ > 6)")
+        source = replace(source, "if (recent < kHealthy) observed = std::max(observed, recent);",
+                         """if (recent > 1.1) observed = 1.;
+            else if (longest >= .100 && recent < kHealthy) observed = std::max(observed, recent);""")
+    if policy in ("remaining","recent","restart"):
         source = replace(source, "    if (gap > 0.0) s = std::min(s, std::max(0.0, waiting_ms - kFloorMs) / 1000.0 / std::min(gap, 0.040));", """
     // At a steady slow cadence only part of the interval remains until
     // the next push. Keep at least one hop beyond the search reserve.
@@ -162,7 +170,7 @@ def simulate(host, policy, limit, steer, focus=False):
           "slow endings",sum(v[8] != 1 for v in data.values()),
           "peak after 5s",max(v[10] for v in data.values()),
           "end peak",max(v[9] for v in data.values()))
-    diagnose(samples, data, policy in ("remaining","recent"))
+    diagnose(samples, data, policy in ("remaining","recent","restart"))
     for paired in (0,1):
         k = (50,46,1,3712,225,paired,0)
         if k in data:
@@ -203,9 +211,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     assert sys.argv[2:] in ([], ["--steer"])
     steer = bool(sys.argv[2:])
-    stock, remaining, candidate = [simulate(host, name, limit, steer) for name,limit in
-                                   (("stock",5),("remaining",6),("recent",6))]
-    compare("remaining 6 vs stock 5",stock,remaining)
-    compare("recent vs remaining",remaining,candidate)
-    failures = compare("recent 6 vs stock 5",stock,candidate)
+    stock, recent, candidate = [simulate(host, name, limit, steer) for name,limit in
+                                (("stock",5),("recent",6),("restart",6))]
+    compare("recent 6 vs stock 5",stock,recent)
+    compare("restart vs recent",recent,candidate)
+    failures = compare("restart 6 vs stock 5",stock,candidate)
     assert not failures, "Keep the experimental policy out of packages"
