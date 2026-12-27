@@ -1,0 +1,27 @@
+name: Windows package bootstrap contention
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/Bootstrap.*', .github/workflows/bootstrap.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  tools:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch the exact Windows archive from the desktop QA run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17964087931/zip" > downloads.zip
+          echo '5d895d34911a7c94949bc23673a14ff136540710d2491f9a1173c448f582dee5  downloads.zip' | sha256sum -c -
+          unzip -q downloads.zip -d packages
+          cd packages
+          sha256sum -c SHA256SUMS
+      - run: python -uB tests/Bootstrap.py packages
