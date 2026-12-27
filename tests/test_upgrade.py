@@ -15,7 +15,9 @@ class UpgradeEvidence(unittest.TestCase):
         # A stale library is visible to one launcher only. Rechecking
         # against the final directory would incorrectly accept its log.
         with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
-            root = Path(tmp)
+            # TEMP may use a DOS alias. Both desktop and the upgrade
+            # checker resolve the profile before constructing the VU path.
+            root = Path(tmp).resolve()
             data = root / "player"
             logs = data / "logs"
             logs.mkdir(parents=True)
