@@ -1,0 +1,17 @@
+name: Check reserve at six points after a late PAL refill
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/RepeatedGap.*, .github/workflows/repeated-gap.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/RepeatedGap.py local/runtime/host
