@@ -2,13 +2,13 @@ name: Compare pauses before and after the next audio batch
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckArrival.py, tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
+    paths: [tests/CheckSupply.py, tests/CheckArrival.py, tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
 permissions:
   contents: read
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
         with:
@@ -17,9 +17,9 @@ jobs:
       - run: python3 tools/backend.py local/runtime --source-only
       - run: |
           failed=0
-          for test in arriving; do
+          for test in arriving jitter edges PalTiming partial complete; do
             echo "::group::$test"
-            python3 -uB tests/CheckArrival.py local/runtime/host "$test" || failed=1
+            python3 -uB tests/CheckSupply.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
