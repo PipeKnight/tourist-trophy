@@ -51,11 +51,13 @@ struct Test {
         }
     }
 
-    Test(bool anti, int depth, int gap, int phase) : inverse(anti) {
+    Test(bool anti, int depth, int gap, int phase, int priming = warm,
+         double limit = 5) : pipe(ps2sound::PipeConfig{true, limit}), inverse(anti) {
+        if (limit > 5) pipe.enable_scale_recovery();
         // Even at 10 ms active per field the rate estimator needs 500 ms
         // of history before it can distinguish a fast producer from startup.
-        push(depth - 32 + warm*(block-field), -warm*block);
-        for (int i = -warm; i < 0; ++i) {
+        push(depth - 32 + priming*(block-field), -priming*block);
+        for (int i = -priming; i < 0; ++i) {
             const int t = i*block - (i == -2 && gap == 23 ? 96 : 0);
             push(field, t);
             pipe.frame(clock(t));
@@ -65,7 +67,7 @@ struct Test {
         }
         push(32, 0);
         const auto before = pipe.stats();
-        require(output == warm*block && before.played == unsigned(output) && before.consumed == output &&
+        require(output == priming*block && before.played == unsigned(output) && before.consumed == output &&
                 !before.stretched && !before.dry && !before.dropped && mismatch < 0 &&
                 std::abs(pipe.queued_ms()*48-depth) < 1e-6, "prelude");
         pipe.device_tap.on = pipe.heard_tap.on = true;
