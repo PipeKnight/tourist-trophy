@@ -17,6 +17,8 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
+    if mode in ("early","confirmed","partial"):
+        return reserve(source,mode)
     floor = {"normal": "5.", "emergency": "config_.max_ratio",
              "resume": "config_.max_ratio", "one": "config_.max_ratio"}[mode]
     source = replace(source, "            const bool start_copy =",
@@ -38,6 +40,39 @@ def variant(source, mode):
                 age >= 0. && age < dt && age < .022 && !start && """ + gate + """;
             if (cancel) tempo = 1.;
             if (!cancel && !caught_up && tempo > before && stretcher_.stretching()) {""")
+
+
+def reserve(source,mode):
+    # Estimate the total input gap, including the time between the
+    # previous device request and the first new push. Cancelling just
+    # because the latest write is recent also cancels a real outage.
+    # Only track blocks that start during the fast producer's prelude.
+    upper = "age < .024" if mode == "early" else "(age < .024 || age >= .032)"
+    amount = "head >= quiet_head + Stretcher::kHop" if mode == "partial" else "head > quiet_head"
+    source = replace(source,"            const bool start_copy =", """
+            const auto quiet_head = stretcher_.quiet_head;
+            const auto quiet_last = stretcher_.quiet_last;
+            const auto recent = last_push_.load(std::memory_order_relaxed);
+            const bool cancel = pending && healthy && frames == 1024 && quiet_head &&
+                """+amount+""" && recent >= quiet_last && recent - quiet_last <= .040 &&
+                age >= 0. && age < dt && actual >= (kFloorMs + gap * 1000.) * 48;
+            const bool anticipate = !pending && !stretcher_.stretching() && healthy &&
+                frames == 1024 && config_.max_ratio > 5. && dt > 0. &&
+                age >= dt && age >= .018 && """+upper+""" && age < .050 &&
+                actual >= frames + Stretcher::lookahead() && actual <= 3 * frames;
+            stretcher_.quiet_head = anticipate ? head : 0;
+            stretcher_.quiet_last = recent;
+            if (anticipate) tempo = 1. / config_.max_ratio;
+            const bool start_copy =""")
+    return replace(source, "            if (!caught_up && tempo > before && stretcher_.stretching()) {",
+                   """            if (cancel) tempo = 1.;
+            if (!cancel && !caught_up && tempo > before && stretcher_.stretching()) {""")
+
+
+def extra(header):
+    return replace(header, "    bool preview = false;", """    std::uint64_t quiet_head = 0;
+    double quiet_last = -1.;
+    bool preview = false;""")
 
 
 def jitter(work):
@@ -92,10 +127,11 @@ def check(host):
         work = Path(name)
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
-        (work/"stretch.hpp").write_text("#define QA_PAIRED_PLAYBACK\n"+header)
-        for mode in ("unity","resume","one"):
+        for mode in ("unity","early","confirmed","partial"):
+            h = header if mode == "unity" else extra(header)
+            (work/"stretch.hpp").write_text("#define QA_PAIRED_PLAYBACK\n"+h)
             cpp = variant(base,mode)
-            print(mode,hashlib.sha256((header+"\0"+cpp).encode()).hexdigest())
+            print(mode,hashlib.sha256((h+"\0"+cpp).encode()).hexdigest())
             (work/"stretch.cpp").write_text(cpp)
             table = compile_test(work,mode,"FirstRefill",64)
             lost = [k for k,v in table.items() if v[0]]
