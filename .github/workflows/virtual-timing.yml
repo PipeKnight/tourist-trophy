@@ -2,7 +2,7 @@ name: PAL audio in virtual time
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/Pal*', 'tests/AudioLimits.*', 'tests/DoublePause.*', 'patches/**', tools/backend.py]
+    paths: ['tests/Pal*', 'tests/AudioLimits.*', 'tests/DoublePause.*', 'tests/RefillBoundary.*', 'tests/Feedback.*', 'tests/Transition.*', 'patches/**', tools/backend.py, .github/workflows/virtual-timing.yml]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-26]
+        os: [macos-15, windows-2022, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -43,3 +43,6 @@ jobs:
       - run: python -uB tests/DoublePause.py local/runtime/host
       - run: python -uB tests/PalTiming.py local/runtime/host 32
       - run: python -uB tests/PalTiming.py local/runtime/host 64
+      - run: python -uB tests/RefillBoundary.py local/runtime/host
+      - run: python -uB tests/Feedback.py local/runtime/host
+      - run: python -uB tests/Transition.py local/runtime/host

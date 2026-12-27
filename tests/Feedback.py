@@ -4,30 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-from PalTiming import replace, trial as original
-
-
-def trial(header, source, startup):
-    h, cpp = original(header, source, startup=startup)
-    cpp = replace(cpp, "if (age >= .032)", "if (age >= .040)")
-    # A previous long field can trigger another slowdown every 15 device
-    # requests even with an on-time producer. Require a whole device
-    # block beyond the search reserve, as on the continuous copy path.
-    cpp = replace(cpp, "            const bool start_copy =", """
-            if (!stretcher_.stretching() && healthy && frames == 1024 &&
-                age >= 0 && age < .022 && actual >= config_.target_ms * 48 &&
-                actual >= frames + Stretcher::lookahead())
-                tempo = 1.0;
-            const bool start_copy =""")
-    # Once production has recovered, avoid smoothing a speed increase
-    # that the listener never heard. Keep the full reserve during stalls
-    # and until both the real and nominal queues have recovered.
-    cpp = replace(cpp, "            if (tempo > before && stretcher_.stretching()) {", """
-            const bool caught_up = pending && healthy && supplied && age >= 0 && age < .022 &&
-                actual >= config_.target_ms * 48 && actual >= frames + Stretcher::lookahead() &&
-                tempo == 1.0 && before >= .90;
-            if (!caught_up && tempo > before && stretcher_.stretching()) {""")
-    return h, cpp
+from PalTiming import replace, trial
 
 
 def simulate(host, candidate):
@@ -43,7 +20,7 @@ def simulate(host, candidate):
         work = Path(name)
         (work/"stretch.hpp").write_text(h)
         (work/"stretch.cpp").write_text(cpp)
-        exe = work/"feedback"
+        exe = work/("feedback.exe" if sys.platform == "win32" else "feedback")
         subprocess.run(["clang++", "-std=c++20", "-O3", "-DNDEBUG", "-ffp-contract=off",
                         *(["-DTRACE_COPY"] if candidate else []),
                         "-I", work, work/"stretch.cpp", Path(__file__).with_suffix(".cpp"),

@@ -13,9 +13,8 @@ def replace(text, old, new):
 
 
 def trial(header, source, startup=False):
-    # Keep the stock tempo, input cursor, smoothing and reserve decisions.
-    # Only the selected audio changes. Let pull(1) release the reserve at
-    # the usual time, even if the producer seems to have recovered sooner.
+    # Track the stock WSOLA search separately from the audible position.
+    # Release the reserve early only when the physical queue has recovered.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
     std::int64_t copied = -1;
     std::uint64_t delayed_head = 0;
@@ -62,22 +61,27 @@ def trial(header, source, startup=False):
             const auto head = stretcher_.head();
             // A device block is larger than one PAL field. A late field can
             // supply all 960 samples while still being short of 1024. Require
-            // a complete block only after the mixer's 32 ms stall boundary,
-            // including stalls reached partway through consecutive playback.
+            // a complete block after two fields. The 32 ms slowdown stays.
             if (!pending) stretcher_.delayed_head = 0;
-            if (age >= .032) stretcher_.delayed_head = head;
+            if (age >= .040) stretcher_.delayed_head = head;
             const auto start = stretcher_.delayed_head;
             const bool supplied = !pending || !start || (head == start && age < .050) ||
                                   head - start >= frames;
+            // A historical gap can request repeated slowdowns even after
+            // the device has a full block beyond the search reserve.
+            const bool refilled = healthy && age >= 0 && age < .022 &&
+                actual >= config_.target_ms * 48 && actual >= frames + Stretcher::lookahead();
+            if (!stretcher_.stretching() && frames == 1024 && refilled)
+                tempo = 1.0;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
-            if (tempo > before && stretcher_.stretching()) {""")
+            const bool caught_up = pending && refilled && supplied && tempo == 1.0 && before >= .90;
+            if (!caught_up && tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
                      """            stretcher_.preview = healthy && supplied && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
     if startup:
-        # A short history can authorize a consecutive copy, but never
-        # change the tempo or stand in for the steady rate estimator.
+        # Keep the startup signal separate from the steady rate estimate.
         header = replace(header, "    std::atomic<double> rate_", """    std::atomic<bool> fast_start_{false};
     std::atomic<double> rate_""")
         header = replace(header, "        marks_count_ = 0;", """        marks_count_ = 0;
