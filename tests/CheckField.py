@@ -4,15 +4,18 @@ from pathlib import Path
 import sys
 from unittest.mock import patch
 
+import CheckEdges
 import CheckHop
 import CheckRefill
 import CheckUnity
 import PartialField
 from PalTiming import replace
 
+original = CheckHop.candidate
+
 
 def candidate(h, cpp, startup=False):
-    h, cpp = CheckHop.candidate(h, cpp, startup)
+    h, cpp = original(h, cpp, startup)
     # This count is monotonic. A new batch invalidates the last marker
     # even when the device reads between the first push and the next frame.
     h = replace(h, "std::atomic<bool> recent_ok_{false};", "std::atomic<std::uint64_t> recent_head_{0};")
@@ -25,7 +28,9 @@ def candidate(h, cpp, startup=False):
     quiet_last = -1.;
     preview = false;
     copied = -1;""")
-    print("Field source",sha256((h+"\0"+cpp).encode()).hexdigest())
+    digest = sha256((h+"\0"+cpp).encode()).hexdigest()
+    print("Field source",digest)
+    assert digest == "983dfd1c91503b4ed2d4b55992c3c1330d30a838523ee4855d304967c1fd426e"
     return h,cpp
 
 
@@ -33,7 +38,7 @@ def partial(host):
     stock = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     with patch.object(CheckRefill,"recovered",CheckUnity.recovered):
         unity = CheckUnity.candidate(*stock, True)
-    hop = CheckHop.candidate(*stock, True)
+    hop = original(*stock, True)
     field = candidate(*stock, True)
     controls = {"stock":PartialField.simulate("stock",stock,5),
                 "unity":PartialField.simulate("unity",unity,7)}
@@ -49,4 +54,14 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
-    partial(host)
+    suite = sys.argv[2] if len(sys.argv)>2 else "partial"
+    if suite == "partial":
+        partial(host)
+        print("Passed:",suite)
+    else:
+        with patch.object(CheckHop,"candidate",candidate):
+            if suite == "edges":
+                CheckEdges.main(host)
+                print("Passed:",suite)
+            else:
+                CheckHop.run(host,suite)

@@ -1,8 +1,8 @@
-name: Check one-hop reserve across virtual playback tests
+name: Check completed audio fields across virtual playback tests
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckHop.py, .github/workflows/check-restart.yml]
+    paths: [tests/CheckHop.py, tests/CheckField.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -43,10 +43,10 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="Fixed7 Steer7 SlowPause uneven DoublePause RefillBoundary PalTiming repeated Transition Feedback LongClock AudioLimits clocks jitter"
+          tests="PalTiming DoublePause RefillBoundary repeated Transition Feedback LongClock AudioLimits clocks Fixed7 Steer7 SlowPause uneven jitter edges partial"
           for test in $tests; do
             echo "::group::$test"
-            python -uB tests/CheckHop.py local/runtime/host "$test" || failed=1
+            python -uB tests/CheckField.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
           done
           exit "$failed"

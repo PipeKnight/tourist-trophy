@@ -2,7 +2,7 @@ name: Compare pauses after a partial audio field
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckField.py, tests/PartialField.py, tests/PartialField.cpp, .github/workflows/check-quiet.yml]
+    paths: [tests/PartialField.py, tests/PartialField.cpp]
 permissions:
   contents: read
 jobs:

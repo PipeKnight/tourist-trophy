@@ -95,10 +95,7 @@ def jitter(host):
                     assert not failures, (len(failures), failures[:5])
 
 
-if __name__ == "__main__":
-    if not __debug__:
-        raise SystemExit("Require assertions")
-    host, suite = Path(sys.argv[1]), sys.argv[2]
+def run(host, suite):
     paired = CheckReserve.candidate
     with patch.object(CheckReserve, "candidate", candidate):
         if suite == "repeated":
@@ -124,3 +121,9 @@ if __name__ == "__main__":
         else:
             runpy.run_module("CheckSeven", run_name="__main__")
     print("Passed:", suite)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Require assertions")
+    run(Path(sys.argv[1]),sys.argv[2])
