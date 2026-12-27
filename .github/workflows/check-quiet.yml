@@ -2,7 +2,7 @@ name: Compare missed pushes with short callback jitter
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckQuiet.py, .github/workflows/check-quiet.yml]
+    paths: [tests/CheckEdges.py, tests/CheckEdges.cpp, .github/workflows/check-quiet.yml]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/CheckQuiet.py local/runtime/host
+      - run: python3 -uB tests/CheckEdges.py local/runtime/host
