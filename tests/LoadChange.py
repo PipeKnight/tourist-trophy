@@ -1,5 +1,6 @@
 """Check both sides of a transition to slow production with a shared clock."""
 from collections import Counter
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -38,13 +39,54 @@ private:
     return header, source
 
 
-def diagnose(samples, data):
+def check_clock(samples, remaining):
+    # 46 FPS rounded to 1,043 audio ticks per field. Reconstruct the
+    # input bursts, guard and smoothing from timestamps and queue depths.
+    expected = range(103616,198849,1024)
+    assert [row[0] for row in samples] == list(expected)
+    missing = []
+    for i,(tick,age,queue,level,rate,gap,request,tempo,step,limited) in enumerate(samples):
+        assert age == (tick-7200)%1043 and abs(rate-960/1043) < 1e-9
+        assert abs(gap-1043/48000) < 1e-9
+        assert abs(step*1024-round(step*1024)) < 1e-6
+        normal = 960/1043+(level-60)/900
+        reserve = max(512,1043-age) if remaining else 1043
+        capped = (queue*48-1856)/reserve
+        assert limited == (normal > capped)
+        assert abs(request-min(normal,capped)) < 1e-8
+        if not i:
+            continue
+        prior = samples[i-1]
+        fields = (tick-7200)//1043-(prior[0]-7200)//1043
+        if not fields:
+            missing.append(tick)
+        if prior[7] < 1:
+            assert abs(queue-prior[2]-(fields*960-1024*prior[7])/48) < 2e-8
+        assert abs(level-queue-(prior[3]-queue)*math.exp(-1024/5760)) < 2e-9
+        target = request-max(0.,request-prior[7])*math.exp(-1024/7200)
+        assert abs(tempo-target) < 2e-9
+    assert missing == [129216,185536]
+
+
+def diagnose(samples, data, remaining):
     key = (50,46,192,4352,150,0,0)
     stats = data[key]
     assert len(samples) > 90 and all(b[0]-a[0] == 1024 for a,b in zip(samples,samples[1:]))
     assert abs((sum((row[7]-.92)**2 for row in samples)/len(samples))**.5-stats[5]) < 1e-6
     assert abs(sum(row[8] for row in samples)/len(samples)-stats[15]) < 1e-8
     assert sum(row[-1] for row in samples) == stats[11]
+    check_clock(samples, remaining)
+    for index in (0,1,2,3,4,5,6,7,8,9):
+        mutated = list(samples)
+        row = list(mutated[25])
+        row[index] += .0001 if index != 8 else 1/2048
+        mutated[25] = row
+        try:
+            check_clock(mutated, remaining)
+        except AssertionError:
+            continue
+        raise AssertionError(f"Missed change to field {index}")
+    print("94 requests checked, ten changed readings rejected")
     print("PAL 46: tick, age (ticks), queue, filtered ms, rate, gap s, request, tempo, source step, limited")
     worst = min(range(len(samples)), key=lambda i:samples[i][7])
     for row in samples[max(0,worst-1):worst+3]:
@@ -52,7 +94,7 @@ def diagnose(samples, data):
     print("PAL 46: limited, min request, min queue, max limited age, mean step, max step difference, tick",*stats[11:])
 
 
-def simulate(host, policy, limit, steer):
+def simulate(host, policy, limit, steer, focus=False):
     pair = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp", "cpp")]
     if policy != "stock":
         pair = trial(*pair, startup=True)
@@ -73,7 +115,7 @@ def simulate(host, policy, limit, steer):
         subprocess.run(["clang++", "-std=c++20", "-O3", "-DNDEBUG", "-ffp-contract=off",
                         f"-DTEST_LIMIT={limit}", f"-DSTEER={int(steer)}", "-I", work, work/"stretch.cpp",
                         Path(__file__).with_suffix(".cpp"), "-o", exe], check=True)
-        result = subprocess.check_output([exe], text=True, timeout=180)
+        result = subprocess.check_output([exe, *(["--focus"] if focus else [])], text=True, timeout=180)
     data = {}
     samples = []
     for line in result.splitlines():
@@ -84,7 +126,7 @@ def simulate(host, policy, limit, steer):
         key = tuple(map(int,fields[:7]))
         assert len(fields) == 25 and key not in data
         data[key] = (*map(int,fields[7:11]), *map(float,fields[11:]))
-    assert len(data) == 1536
+    assert len(data) == (1 if focus else 1536)
     print(policy, limit, "dry/silence before and after recovery",
           *(sum(v[i] for v in data.values()) for i in range(4)),
           "worst mean error", max(abs(v[4]-k[1]/k[0]) for k,v in data.items()),
@@ -93,7 +135,7 @@ def simulate(host, policy, limit, steer):
           "slow endings",sum(v[8] != 1 for v in data.values()),
           "peak after 5s",max(v[10] for v in data.values()),
           "end peak",max(v[9] for v in data.values()))
-    diagnose(samples, data)
+    diagnose(samples, data, policy == "remaining")
     return data
 
 
@@ -124,6 +166,10 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
+    if sys.argv[2:] == ["--focus"]:
+        for policy in ("stock","history","reserve","remaining"):
+            simulate(host,policy,5 if policy == "stock" else 6,True,True)
+        raise SystemExit(0)
     assert sys.argv[2:] in ([], ["--steer"])
     steer = bool(sys.argv[2:])
     stock, base, history, reserve = [simulate(host, name, limit, steer) for name,limit in

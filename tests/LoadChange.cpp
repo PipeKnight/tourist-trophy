@@ -105,7 +105,11 @@ void run(int hz, int speed, int phase, int depth, int pause, bool paired, bool a
 }
 }
 
-int main() {
+int main(int argc, char**) {
+    if (argc == 2) {
+        run(50,46,192,4352,150,false,false);
+        return 0;
+    }
     for (int hz : {50,60}) for (int speed : {25,40,46,hz})
         for (int phase : {1,192,768,1023}) for (int depth : {3712,4352,4736})
             for (int pause : {0,100,150,225}) for (bool paired : {false,true})
