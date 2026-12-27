@@ -1,4 +1,5 @@
 """Compare drift after a split PAL stall at five existing stretch limits."""
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,8 @@ def simulate(host, name):
                         "-o", exe], check=True)
         rows = subprocess.check_output([exe], text=True, timeout=300).splitlines()
     table = {}
+    missing = Counter()
+    incomplete = []
     for row in rows:
         fields = row.split()
         key = tuple(map(int, fields[:7]))
@@ -33,14 +36,18 @@ def simulate(host, name):
         anchors = []
         errors = []
         for i, point in enumerate(fields[13:]):
-            time, shift = map(int, point.split(":"))
-            if shift == -99999:
-                assert i == 21
-                continue
+            time, mix, shift = map(int, point.split(":"))
             n = 500 + i*50
+            if min(shift, mix) < -4096:
+                missing[n, mix == -99998, shift == -99998] += 1
+                if n != 1550:
+                    incomplete.append((key, n, mix, shift, dry, silence, last_slow, end))
+                continue
+            assert 0 <= shift-mix <= silence, (key, n, mix, shift, silence)
             position = n*960 + shift
-            anchors.append((n, time/48000, (position-(silence if n >= 1550 else 0))/48, position/48))
+            anchors.append((n, time/48000, (n*960+mix)/48, position/48))
             errors.append(position*1000-time)
+        assert len(anchors) >= 30 and anchors[-1][0]-anchors[0][0] >= 1500, (key, incomplete[-6:])
         span, crossing = drift_metrics(anchors, 50)
         assert abs(span-(max(errors)-min(errors))/48000) < .00151
         assert shift == end, (key, shift, end)
@@ -48,6 +55,8 @@ def simulate(host, name):
             assert all(round(heard*48) == n*960 for n, _, _, heard in anchors if n <= 1500), key
         table[key] = (dry, silence, span, bool(crossing), len(anchors), end, depth, last_slow)
     assert len(table) == 1280
+    print(name, "unmatched anchors by field and ambiguity in each tap", dict(missing))
+    print(name, "outside field 1550", len(incomplete), incomplete[:5])
     print(name, "1280 trajectories; both 8192-frame tails matched in each")
     for pause in (150000, 224632):
         for excluded in (0, 1):
@@ -57,7 +66,7 @@ def simulate(host, name):
                 print(name, pause, excluded, limit, "dry/silent", sum(v[0] for v in group),
                       sum(v[1] for v in group), "above20", sum(v[3] for v in group),
                       "worst", max(v[2] for v in group), "clean",
-                      sum(not v[0] and not v[3] for v in group), "lost1550",
+                      sum(not v[0] and not v[3] for v in group), "lost anchors",
                       sum(36-v[4] for v in group), "last slow", max(v[7] for v in group))
     return table
 

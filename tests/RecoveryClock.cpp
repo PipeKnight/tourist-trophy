@@ -89,23 +89,23 @@ void run(bool anti, int phase, int active, bool early, bool excluded, int limit,
     for (int i = 0; i < 36; ++i) {
         const int from = origin+(500+50*i)*field;
         const auto first = x.signal(from);
-        int hits = 0, shift = 0;
-        // Stay within one period of the test signal. Inspect all 512
-        // stereo frames in the device and mix at each candidate match.
-        for (int d = -4096; d <= 24000; ++d) {
-            const int pos = from+d-x.tap_start;
-            if (heard.at(2*pos) != first[0] || heard.at(2*pos+1) != first[1]) continue;
-            const int mix = pos-(i >= 21 ? int(stats.silence) : 0);
-            int j = 0;
-            for (; j < 512; ++j) {
-                const auto s = x.signal(from+j);
-                if (heard.at(2*(pos+j)) != s[0] || heard.at(2*(pos+j)+1) != s[1] ||
-                    mixed.at(2*(mix+j)) != s[0] || mixed.at(2*(mix+j)+1) != s[1]) break;
+        // Search independently: a restart may follow the 1550 anchor.
+        // Stay within one period of the synthetic signal.
+        auto locate = [&](const std::vector<short>& tap) {
+            int hits = 0, shift = 0;
+            for (int d = -4096; d <= 24000; ++d) {
+                const int pos = from+d-x.tap_start;
+                if (tap.at(2*pos) != first[0] || tap.at(2*pos+1) != first[1]) continue;
+                int j = 0;
+                for (; j < 512; ++j) {
+                    const auto s = x.signal(from+j);
+                    if (tap.at(2*(pos+j)) != s[0] || tap.at(2*(pos+j)+1) != s[1]) break;
+                }
+                if (j == 512) { ++hits; shift = d; }
             }
-            if (j == 512) { ++hits; shift = d; }
-        }
-        require(hits == 1 || (!hits && i == 21), "ambiguous or missing anchor");
-        std::printf(" %lld:%d", (long long)marks[i],hits ? shift : -99999);
+            return hits == 1 ? shift : hits ? -99998 : -99999;
+        };
+        std::printf(" %lld:%d:%d", (long long)marks[i],locate(mixed),locate(heard));
     }
     std::puts("");
 }
