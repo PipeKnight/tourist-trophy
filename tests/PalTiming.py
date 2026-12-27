@@ -49,7 +49,8 @@ def compile_and_run(folder, name, test):
         print(name, "existing audio resume, quick load, outage and NTSC jitter passed")
         return
     print(name, text, sep="\n")
-    rows = [tuple(map(int, re.findall(r"=(\d+)", row))) for row in text.splitlines()]
+    rows = [tuple(map(int, re.findall(r"=(\d+)", row))) for row in text.splitlines()
+            if row.startswith("anti=")]
     assert len(rows) == 2 and [row[0] for row in rows] == [0, 1]
     return rows
 

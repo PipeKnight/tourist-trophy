@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace {
-constexpr int block = 1024, field = 960, rate = 48000;
+constexpr int block = 1024, field = 960, rate = 48000, warm = 64;
 using Stereo = std::array<std::int16_t, 2>;
 
 void require(bool ok, const char* message) {
@@ -52,10 +52,10 @@ struct Test {
     }
 
     Test(bool anti, int depth, int gap, int phase) : inverse(anti) {
-        // Keep 32 full device requests before the outage. A single longer
-        // field sets the longest recent active interval to 21 or 23 ms.
-        push(depth - 32 + 32*(block-field), -32*block);
-        for (int i = -32; i < 0; ++i) {
+        // Even at 10 ms active per field the rate estimator needs 500 ms
+        // of history before it can distinguish a fast producer from startup.
+        push(depth - 32 + warm*(block-field), -warm*block);
+        for (int i = -warm; i < 0; ++i) {
             const int t = i*block - (i == -2 && gap == 23 ? 96 : 0);
             push(field, t);
             pipe.frame(clock(t));
@@ -65,7 +65,7 @@ struct Test {
         }
         push(32, 0);
         const auto before = pipe.stats();
-        require(output == 32*block && before.played == unsigned(output) && before.consumed == output &&
+        require(output == warm*block && before.played == unsigned(output) && before.consumed == output &&
                 !before.stretched && !before.dry && !before.dropped && mismatch < 0 &&
                 std::abs(pipe.queued_ms()*48-depth) < 1e-6, "prelude");
         pipe.device_tap.on = pipe.heard_tap.on = true;
@@ -77,7 +77,7 @@ struct Test {
         pipe.device_tap.take(mixed);
         pipe.heard_tap.take(heard);
         require(!s.dropped && s.pushed == unsigned(input) && s.played + s.silence == unsigned(output) &&
-                heard.size() == 2u*(output-32*block) && mixed.size() == 2*(s.played-32*block) &&
+                heard.size() == 2u*(output-warm*block) && mixed.size() == 2*(s.played-warm*block) &&
                 (s.silence || mixed == heard), "tap accounting");
     }
 };
@@ -99,7 +99,11 @@ int movie(bool anti, bool delay, int gap, int phase) {
     x.taps();
     const auto stats = x.pipe.stats();
     require(!stats.dry && !stats.silence, "short pause ran dry");
-    return x.mismatch >= 0 || stats.consumed != stats.played;
+    const bool failed = x.mismatch >= 0 || stats.consumed != stats.played;
+    if (failed && phase == 192 && !anti)
+        std::printf("gap:%d delay:%d first mismatch:%d shift:%.1f\n",
+                    gap, delay, x.mismatch-warm*block, stats.played-stats.consumed);
+    return failed;
 }
 
 int outage(bool anti, int depth, int phase, std::vector<int> calls) {

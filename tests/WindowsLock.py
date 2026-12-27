@@ -84,7 +84,7 @@ def main():
         if version == old:
             exec(compile(code, "baseline/desktop.py", "exec"), baseline.__dict__)
         else:
-            assert Path(desktop.__file__).read_text() == code.decode()
+            assert Path(desktop.__file__).read_text(encoding="utf-8") == code.decode("utf-8")
     slow = [(1204, "motegi"), (1800, None), (3304, "reload"), (3305, "release")]
     compete(baseline, slow.copy(), ("timeout", 1800))
     compete(desktop, slow.copy(), ("entered", 3305))
