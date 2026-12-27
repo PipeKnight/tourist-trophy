@@ -1,8 +1,8 @@
-name: Compare pauses after a partial audio field
+name: Compare pauses before and after the next audio batch
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
+    paths: [tests/CheckArrival.py, tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/CompletedField.py local/runtime/host
+      - run: |
+          failed=0
+          for test in jitter edges PalTiming partial complete; do
+            echo "::group::$test"
+            python3 -uB tests/CheckArrival.py local/runtime/host "$test" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
