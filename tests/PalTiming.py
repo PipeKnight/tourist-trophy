@@ -17,6 +17,7 @@ def trial(header, source):
     # Only the selected audio changes. Let pull(1) release the reserve at
     # the usual time, even if the producer seems to have recovered sooner.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
+    std::uint64_t before_pause = 0;
     double plain_waiting() const { return double(head()) - cont_; }
     bool stretching() const""")
     source = replace(source, "    if (best == cont_) {", """    if (preview) best = cont_;
@@ -29,10 +30,17 @@ def trial(header, source):
             const double age = now - last_push_.load(std::memory_order_relaxed);
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
+            const auto head = stretcher_.head();
+            if (!pending) stretcher_.before_pause = head;
+            // After a stall, one partial field is not evidence that the
+            // producer can replenish a full device request. Allow the
+            // initial short gap and require a catch-up burst afterwards.
+            const bool sufficient = !pending || (head == stretcher_.before_pause && age < .050) ||
+                head - stretcher_.before_pause >= frames;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
-                     """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
+                     """            stretcher_.preview = healthy && sufficient && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
     return header, source
@@ -77,7 +85,7 @@ def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     results, initial = {}, {}
-    for name, pair in (("stock", (header, source)), ("full_window", trial(header, source))):
+    for name, pair in (("stock", (header, source)), ("catchup", trial(header, source))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
@@ -86,7 +94,7 @@ def main(host):
             results[name] = compile_and_run(folder, name, "PalRefill")
             timings = compile_and_run(folder, name, "PalTiming")
             print(name, "30 rewinds after the third request passed")
-            if name == "full_window":
+            if name == "catchup":
                 cases = timings
                 compile_and_run(folder, name, "Test-AudioResume")
     original, modified = initial.values()
