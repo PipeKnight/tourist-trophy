@@ -1,0 +1,17 @@
+name: PAL clock after paired stalls
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/RecoveryClock.*', tests/PalTiming.py, tests/PalTiming.cpp, .github/workflows/recovery-clock.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/RecoveryClock.py local/runtime/host
