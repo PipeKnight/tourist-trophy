@@ -95,7 +95,7 @@ int main() {
             const auto base = simulate(false,anti,gap,phase,active);
             const auto late = simulate(true,anti,gap,phase,active);
             Tick low = 0, high = 0, divergence = 0;
-            int changed = 0;
+        int changed = 0, shifted_base = 0, shifted_late = 0;
             for (int k = 0; k < checkpoints; ++k) {
                 const Tick wall = late[k].marker-base[k].marker;
                 const int shift = late[k].offset-base[k].offset;
@@ -104,8 +104,10 @@ int main() {
                 high = std::max(high,difference);
                 divergence = std::max(divergence,std::abs(wall));
                 changed += shift != 0;
+                shifted_base += base[k].offset != 0;
+                shifted_late += late[k].offset != 0;
             }
-            std::printf("%d %d %d %d %lld %lld %d\n",anti,gap,phase,active,
-                        (long long)(high-low),(long long)divergence,changed);
+            std::printf("%d %d %d %d %lld %lld %d %d %d\n",anti,gap,phase,active,
+                        (long long)(high-low),(long long)divergence,changed,shifted_base,shifted_late);
         }
 }

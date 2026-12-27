@@ -60,7 +60,12 @@ def trial(header, source, startup=False):
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
             const auto head = stretcher_.head();
-            if (!pending) stretcher_.delayed_head = age > std::max(.022, gap+.002) ? head : 0;
+            // A device block is larger than one PAL field. A late field can
+            // supply all 960 samples while still being short of 1024. Require
+            // a complete block only after the mixer's 32 ms stall boundary,
+            // including stalls reached partway through consecutive playback.
+            if (!pending) stretcher_.delayed_head = 0;
+            if (age >= .032) stretcher_.delayed_head = head;
             const auto start = stretcher_.delayed_head;
             const bool supplied = !pending || !start || (head == start && age < .050) ||
                                   head - start >= frames;

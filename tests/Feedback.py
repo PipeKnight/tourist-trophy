@@ -32,7 +32,8 @@ def simulate(host, candidate):
     print("trial" if candidate else "stock", "pairs",len(rows),"over 20 ms",
           sum(r[0] > 960000 for r in table.values()),"changed anchors",sum(r[2] for r in table.values()),
           "worst paired span ms",max(r[0] for r in table.values())/48000,
-          "largest timer difference ms",max(r[1] for r in table.values())/48000)
+          "largest timer difference ms",max(r[1] for r in table.values())/48000,
+          "nonzero offsets (control, delayed)",sum(r[3] for r in table.values()),sum(r[4] for r in table.values()))
     return table
 
 
@@ -43,6 +44,6 @@ if __name__ == "__main__":
     old = simulate(host,False)
     new = simulate(host,True)
     assert old.keys() == new.keys() and any(r[0] > 960000 for r in old.values())
-    problems = [(k,old[k],v) for k,v in new.items() if v[0] > 960000 or v[2]]
+    problems = [(k,old[k],v) for k,v in new.items() if v[0] > 960000 or any(v[2:])]
     print("Changed PCM anchors or excessive paired clock drift:",len(problems),problems[:5])
     assert not problems
