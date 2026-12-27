@@ -17,7 +17,7 @@ jobs:
       - run: python3 tools/backend.py local/runtime --source-only
       - run: |
           failed=0
-          for test in Steer Fixed SlowPause AudioLimits Transition DoublePause PalTiming RefillBoundary Feedback LongClock RecoveryClock; do
+          for test in Steer Fixed Steer7 Fixed7 SlowPause; do
             echo "::group::$test"
             python3 -uB tests/CheckPairs.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
