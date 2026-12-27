@@ -2,7 +2,7 @@ name: Windows package bootstrap contention
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/Bootstrap.*', tests/PackageSettings.py, .github/workflows/bootstrap.yml]
+    paths: ['tests/Bootstrap.*', tests/PackageSettings.py, tools/check_install.py, tools/check_runtime.py, tests/WindowsSetup.py, tests/test_benchmarks.py, .github/workflows/bootstrap.yml]
 permissions:
   actions: read
   attestations: read
@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: python -B -m unittest discover -s tests
       - name: Fetch the Windows archive from main and verify both attestations
         env:
           GH_TOKEN: ${{ github.token }}

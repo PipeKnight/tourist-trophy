@@ -5,11 +5,12 @@ import sys
 import tempfile
 import unittest
 import wave
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_install import check_concurrent_logs, check_setup_logs
+from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
@@ -17,6 +18,49 @@ from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
 
 
 class PackageEntries(unittest.TestCase):
+    def test_windows_install_commands(self):
+        source = Path(__file__).resolve().parents[1] / "recomplauncher.json"
+        exe = "TouristTrophy-Windows-x64.exe"
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            root = Path(tmp)
+            portable = root / exe
+            portable.write_bytes(b"fixture")
+            stage = root / "install [one]"
+            disc, data = root / "test {data} disc.iso", stage / "player"
+            archive = root / "Easy Setup.zip"
+
+            def unpack(profile, payload=b"fixture", extra=False):
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr(exe, payload)
+                    z.writestr(source.name, json.dumps(profile))
+                    if extra:
+                        z.writestr("unexpected", b"")
+                return easy_setup(archive, portable, stage, disc, data)
+
+            original = json.loads(source.read_bytes())
+            for action, mode in (("prepare", "--prepare"), ("start", "--direct")):
+                for key, wrong in (("program", exe), ("program", [exe, exe]), ("program", []),
+                                   ("args", [mode]), ("args", original[action]["args"] + ["--no-card"]),
+                                   ("args", [*original[action]["args"][:-1], "{data}/wrong"]),
+                                   ("args", ["--direct" if mode == "--prepare" else "--prepare",
+                                             *original[action]["args"][1:]])):
+                    broken = json.loads(source.read_bytes())
+                    broken[action][key] = wrong
+                    with self.subTest(action=action, key=key, wrong=wrong), self.assertRaises(RuntimeError):
+                        unpack(broken)
+            with self.assertRaisesRegex(RuntimeError, "direct play"):
+                unpack({**original, "start": {**original["start"], "opens": "launcher"}})
+            with self.assertRaisesRegex(RuntimeError, "ZIP contents"):
+                unpack(original, extra=True)
+            self.assertFalse(stage.exists())
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                unpack(original, b"wrong")
+            installed, actions = unpack(original)
+            self.assertEqual(installed.read_bytes(), portable.read_bytes())
+            self.assertEqual(actions, {
+                flag: [flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]
+                for flag in ("--prepare", "--direct")})
+
     def test_upgrade_checks_regional_paths_and_complete_cache(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             slot = Path(tmp)

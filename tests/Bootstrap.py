@@ -1,7 +1,6 @@
 """Race the compiled EnsureTools methods in two unmodified package copies."""
 from contextlib import ExitStack
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -9,10 +8,10 @@ import subprocess
 import sys
 import tempfile
 import time
-import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from launcher_zip import open_zip
+from check_install import easy_setup
 
 
 def check(root, packages):
@@ -20,12 +19,13 @@ def check(root, packages):
     easy = packages / "TouristTrophy-Easy-Setup-Windows-x64.zip"
     assert hashlib.sha256(standalone.read_bytes()).hexdigest() == "f309f4ac67b3d68fee5b428df8dd51f147f119a4b35fc26c2fd778ddc11c02dd"
     assert hashlib.sha256(easy.read_bytes()).hexdigest() == "2f0b50c4c74989008aeed5962f1c3ad91ccd3adc7ad39ce1f066840a9d85c5bf"
-    with zipfile.ZipFile(easy) as archive:
-        installed = Path(archive.extract(standalone.name, root))
-        declaration = Path(archive.extract("recomplauncher.json", root))
-    assert installed.read_bytes() == standalone.read_bytes()
     tools = root / "player [PAL]" / "cache" / "portable"
     keys = tools.parents[1] / "keys.ini"
+    blank = root/"blank [QA].iso"
+    blank.write_bytes(bytes(17*2048))
+    installed, actions = easy_setup(easy, standalone, root, blank, keys.parent)
+    declaration = root / "recomplauncher.json"
+    assert installed.read_bytes() == standalone.read_bytes()
     keys.parent.mkdir()
     keys.write_bytes(b"cross = P, Space\n")
     shells = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0"
@@ -77,16 +77,9 @@ def check(root, packages):
         else:
             assert not p.returncode and b"Installer interval " in p.stdout, p
 
-    profile = json.loads(declaration.read_bytes())
-    assert profile["start"]["opens"] == "game"
-    blank = root/"blank [QA].iso"
-    blank.write_bytes(bytes(17*2048))
     for exe in (standalone, installed):
-        for action in ("prepare","start"):
-            spec = profile[action]
-            assert spec["program"].count(exe.name) == 1
-            args = [s.replace("{input:game}",str(blank)).replace("{data}",str(keys.parent))
-                    for s in spec["args"]]
+        for action in ("--prepare","--direct"):
+            args = actions[action]
             p = subprocess.run([exe,*args], cwd=root, stdin=subprocess.DEVNULL,
                                capture_output=True, timeout=30)
             assert p.returncode and b"sector 16 has no CD001" in p.stderr, p

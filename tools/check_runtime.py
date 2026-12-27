@@ -212,23 +212,28 @@ def check_menu_audio(runner, stage, program, env):
     print("SDL: menu audio held through save and missing-state load")
 
 
+def profile_arguments(profile, target, disc, data):
+    """Validate both actions before running either, even on a cold install."""
+    if profile["start"].get("opens") != "game":
+        raise RuntimeError("The installed profile does not declare direct play")
+    values = {"{input:game}": str(disc), "{data}": str(data), "{data}/cache/setup": f"{data}/cache/setup"}
+    commands = []
+    for action, flag in (("prepare", "--prepare"), ("start", "--direct")):
+        spec = profile[action]
+        if not isinstance(spec["program"], list) or spec["program"].count(target) != 1 or spec["args"] != [
+                flag, "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]:
+            raise RuntimeError(f"Unexpected {action} command for {target}: {spec}")
+        commands.append([values.get(s, s) for s in spec["args"]])
+    return commands
+
+
 def launcher_arguments(entry, disc, data):
     """Resolve the installed archive's profile as the launcher would after extraction."""
     bundle = entry.parents[2] if sys.platform == "darwin" else entry.parent
     directory = bundle.parent if sys.platform == "darwin" else bundle
     profile = json.loads((directory / "recomplauncher.json").read_bytes())
     target = bundle.name if sys.platform == "darwin" else "TouristTrophy-Linux-x64.AppImage"
-    if profile["start"].get("opens") != "game":
-        raise RuntimeError("The installed profile does not declare direct play")
-    commands = []
-    for action, flag in (("prepare", "--prepare"), ("start", "--direct")):
-        spec = profile[action]
-        args = [s.replace("{input:game}", str(disc)).replace("{data}", str(data)) for s in spec["args"]]
-        if target not in spec["program"] or args != [
-                flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]:
-            raise RuntimeError(f"Unexpected {action} command for {target}: {args}")
-        commands.append(args)
-    return commands
+    return profile_arguments(profile, target, disc, data)
 
 
 def check_entries(stage, disc, jobs, entries):
