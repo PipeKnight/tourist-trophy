@@ -17,6 +17,37 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
+    if mode in ("settled","short","cadence"):
+        # A long historical gap can still dominate the reserve after
+        # normal production has resumed. Test a recent rate sample before
+        # releasing headroom. Keep the 5x control unchanged.
+        source = reserve(source,"guard")
+        source = replace(source,"    const double measured = speed_over(kWindow);", """
+    bool regular = marks_count_ > 6;
+    for (int i = 0; regular && i < 6; ++i) {
+        const double seconds = back(i).alive - back(i+1).alive;
+        const double count = back(i).pushed - back(i+1).pushed;
+        regular &= seconds > 0. && seconds <= .020 && count >= seconds*kRate;
+    }
+    recent_ok_.store(regular, std::memory_order_relaxed);
+    const double measured = speed_over(kWindow);""")
+        source = replace(source, "            if (!stretcher_.stretching() && frames == 1024 && refilled)",
+                         """            if (frames == 1024 && !stretcher_.stretching() && (refilled ||
+                (config_.max_ratio > 5. && recent_ok_.load(std::memory_order_relaxed) &&
+                 rate_.load(std::memory_order_relaxed) >= kHealthy && age >= 0. && age < .022 &&
+                 actual >= frames + Stretcher::lookahead())))""")
+        if mode != "settled":
+            # A request with more than a hop beyond the search window
+            # already has limited protection. Avoid overriding a normal
+            # initial tempo reduction for an on-time field.
+            source = replace(source,"if (anticipate) tempo = 1. / config_.max_ratio;",
+                             """if (anticipate && (tempo == 1. || actual <= frames + Stretcher::lookahead()))
+                tempo = 1. / config_.max_ratio;
+            else stretcher_.quiet_head = 0;""")
+        if mode == "cadence":
+            source = replace(source,"if (anticipate && (tempo == 1. || actual <= frames + Stretcher::lookahead()))",
+                             """if (anticipate && (tempo == 1. || tempo < .90))""")
+        return source
     if mode in ("window","block","full"):
         source = reserve(source,"guard")
         if mode != "window":
@@ -158,8 +189,13 @@ def check(host):
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
         controls = {}
-        for mode in ("stock","unity","window","block","full"):
+        for mode in ("stock","unity","settled","short","cadence"):
             h = files[0] if mode=="stock" else header if mode == "unity" else extra(header)
+            if mode not in ("stock","unity"):
+                h = replace(h,"    std::atomic<bool> fast_start_", """    std::atomic<bool> recent_ok_{false};
+    std::atomic<bool> fast_start_""")
+                h = replace(h,"        fast_start_.store(false,", """        recent_ok_.store(false, std::memory_order_relaxed);
+        fast_start_.store(false,""")
             (work/"stretch.hpp").write_text(("" if mode=="stock" else "#define QA_PAIRED_PLAYBACK\n")+h)
             cpp = files[1] if mode=="stock" else variant(base,mode)
             print(mode,hashlib.sha256((h+"\0"+cpp).encode()).hexdigest())
