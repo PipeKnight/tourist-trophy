@@ -152,6 +152,7 @@ void switch_size(bool anti, int size, int gap) {
 
 // Probe the short history boundary and wrap the ring twice during recovery.
 void burst(bool anti, int warmup, int phase, double ratio, int pause) {
+    std::printf("begin %d %d %d %.2f %d\n",anti,warmup,phase,ratio,pause);
     Test x(anti,4736,10,phase,warmup,ratio);
     x.pipe.frame(x.clock(0));
     x.pipe.note_wait(seconds(pause-37));

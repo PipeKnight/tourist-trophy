@@ -46,7 +46,7 @@ private:
             key = tuple(map(float, fields[1:6]))
             assert key not in table and len(fields) == 11
             table[key] = tuple(map(int, fields[6:]))
-        else:
+        elif not line.startswith("begin "):
             print(line)
     assert len(table) == 260
     return table

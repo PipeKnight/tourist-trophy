@@ -19,6 +19,7 @@ struct Test {
     ps2sound::SoundPipe pipe;
     int input = 0, output = 0, mismatch = -1;
     bool inverse;
+    const int tap_start;
 
     Stereo signal(unsigned i) const {
         const auto value = [](unsigned n) { return int((n * 7919u) % 31001) - 15500; };
@@ -52,7 +53,8 @@ struct Test {
     }
 
     Test(bool anti, int depth, int gap, int phase, int priming = warm,
-         double limit = 5) : pipe(ps2sound::PipeConfig{true, limit}), inverse(anti) {
+         double limit = 5) : pipe(ps2sound::PipeConfig{true, limit}), inverse(anti),
+                             tap_start(priming * block) {
         if (limit > 5) pipe.enable_scale_recovery();
         // Even at 10 ms active per field the rate estimator needs 500 ms
         // of history before it can distinguish a fast producer from startup.
@@ -79,7 +81,7 @@ struct Test {
         pipe.device_tap.take(mixed);
         pipe.heard_tap.take(heard);
         require(!s.dropped && s.pushed == unsigned(input) && s.played + s.silence == unsigned(output) &&
-                heard.size() == 2u*(output-warm*block) && mixed.size() == 2*(s.played-warm*block) &&
+                heard.size() == 2u*(output-tap_start) && mixed.size() == 2*(s.played-tap_start) &&
                 (s.silence || mixed == heard), "tap accounting");
     }
 };
