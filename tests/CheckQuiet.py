@@ -17,6 +17,15 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
+    if mode in ("hop","two","recent"):
+        source = variant(source,"cadence")
+        # With six fast fields behind us, do we need to keep a full
+        # search *and* another output block beyond this request?
+        minimum = {"hop":"Stretcher::lookahead() + Stretcher::kHop",
+                   "two":"2 * frames", "recent":"Stretcher::lookahead()"}[mode]
+        source = replace(source,"actual >= frames + Stretcher::lookahead())))",
+                         "actual >= "+minimum+")))")
+        return source
     if mode in ("settled","short","cadence"):
         # A long historical gap can still dominate the reserve after
         # normal production has resumed. Test a recent rate sample before
@@ -152,6 +161,12 @@ int main() {
                 next += field;
             }
             x.render(t);
+            if (!inverse && ((gap==10 && depth==4128 && spacing==864 && phase==48 && delay==512) ||
+                    (gap==21 && depth==3872 && spacing==848 && phase==24 && delay==128))) {
+                if (t<15000 || t>rate-3200)
+                    std::fprintf(stderr,"probe %d %d %d %d %.8f %.4f %d\n",warm,depth,t,x.input,
+                                 x.pipe.tempo(),x.pipe.queued_ms()*48,x.mismatch);
+            }
         }
         x.taps();
         const auto s = x.pipe.stats();
@@ -189,7 +204,7 @@ def check(host):
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
         controls = {}
-        for mode in ("stock","unity","settled","short","cadence"):
+        for mode in ("stock","unity","hop","two","recent"):
             h = files[0] if mode=="stock" else header if mode == "unity" else extra(header)
             if mode not in ("stock","unity"):
                 h = replace(h,"    std::atomic<bool> fast_start_", """    std::atomic<bool> recent_ok_{false};
