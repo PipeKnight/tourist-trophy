@@ -1,6 +1,6 @@
 # Tourist Trophy acceptance
 
-Status on 2026-12-26. Results concern SCUS-97502 v1.00 (USA, NTSC)
+Status on 2026-12-27. Results concern SCUS-97502 v1.00 (USA, NTSC)
 unless explicitly marked SCES-53372 (Europe, PAL).
 The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
 The [v0.1.0 release](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.0)
@@ -56,6 +56,20 @@ original checklist link. Results below identify the build tested.
 - [x] **Development packages `419b494`:** [all six packages](#packaged-quick-load-checks)
   verified against the same Actions run. They contain the `95a38f4`
   runtime and the updated launcher.
+- [x] **Hosted builds `99b1466` and `60aed52`:** Windows, Linux,
+  macOS arm64 and the combined six-file check passed on both commits.
+  See [development packages](#windows-us-and-development-packages).
+- [x] **Hosted `6cbf91b`:** [all four jobs](#package-and-apple-silicon-checks)
+  passed on the first attempt. All six packages have matching runtime
+  sources and both launcher profiles match. The QA branch has no attestations.
+- [x] **Independent download checks:** a [separate run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087071555)
+  verified all 12 downloads from `99b1466` and `60aed52` against
+  their respective public `main` attestations, including both DMGs and ZIPs.
+- [x] **Packaged runtime `6cbf91b`:** [a clean application of all 76 patches](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087888690/job/161059502252)
+  matched all 242 inputs from the Windows EXE. Compared with `99b1466`,
+  only `host/window.cpp`, `runtime/src/system.cpp` and
+  `runtime/src/gs/gpu/gpu.cpp` changed. The embedded revision changed
+  from `6813fccd6e56` to `6fb604a36f7d`. Both regions require preparation again.
 - [x] **Windows USA `95a38f4`, RTX Vulkan:** retail preparation, throttle
   release, Laguna, movie and the complete Motegi save/reload passed.
 - [x] **Linux package updates:** both regions passed preparation, four
@@ -63,9 +77,133 @@ original checklist link. Results below identify the build tested.
   The second set used the WSLg PulseAudio sink.
 - [x] **Windows `419b494`:** both discs reused the installed `95a38f4`
   builds across four alternating starts and two update cycles.
-- [ ] **Remaining package tests:** Windows PAL and UHD 770, Linux
-  CPU GS race checkpoints and quick saves, Windows USA update retest
-  from `f04b0f3`. Keep failed timings alongside repeats.
+- [x] **Linux CPU GS `95a38f4`:** Laguna pressure and wheel, Tsukuba
+  and both regional input restores passed on the installed builds.
+- [x] **Linux CPU GS queue fix:** [ten quick-save cases](#linux-software-audio)
+  passed on locally relinked US and PAL runners. Recheck the packages.
+- [x] **Windows `95a38f4`:** RTX Vulkan PAL Tsukuba and UHD 770 DX12
+  USA/PAL passed, including direct sampling and both presenters.
+- [x] **Windows US update retest:** all four launches from `f04b0f3` to
+  `95a38f4` and back passed. The earlier audio failure remains recorded.
+- [x] **Interrupted PAL setup, before recovery:** both cards, bindings
+  and the mod match their original copies. There is no PAL ready marker.
+  The unfinished VU cache has three libraries and one pending build.
+- [ ] **Remaining package tests:** Windows PAL movie and Motegi timing,
+  Windows quick saves, Linux software movie timing, recovery of the
+  interrupted PAL setup on `b607a75` and a slow US first track crossing
+  1,800 s. Check that recovery preserves all 13 old cache files separately.
+  Verify all six packages and their attestations from one `main` run
+  after the runtime changes.
+- [x] **Synthetic Windows setup `6cbf91b`:** [job 161034446496](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915/job/161034446496)
+  ran `tests/WindowsSetup.py` with portable Python and the support
+  files extracted from the EXE. The Easy Setup ZIP contained the same EXE.
+  Its `prepare` and `start` arguments used one temporary player folder.
+  The synthetic PAL reader held the first process until the second
+  reported contention. One build and one waiter produced one receipt.
+  Direct play reused two VU programs for ten SDL refreshes and preserved
+  the receipt and bindings. The test starts after tool installation.
+- [x] **Windows lock contention:** [six cases](https://github.com/PipeKnight/tourist-trophy/actions/runs/52082394415/job/161041993112)
+  used actual owners, competing processes and an accelerated waiter clock.
+  The new launcher waited through active setup and entered only after release.
+- [x] **Windows bootstrap `6cbf91b`:** [two processes](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087888554/job/161059501423)
+  invoked `EnsureTools` from the standalone EXE and the identical EXE
+  inside Easy Setup. Calls overlapped for 33.867 s. One verified and
+  installed four archives; the other reused all four. An unexpected file
+  in Ninja prevented direct use. During repair the two calls overlapped
+  for 2.724 s. One replaced just Ninja and the other reused all four tools.
+  Both verified the result. The backup retained the extra file and the
+  bindings were unchanged. This runs the compiled installer method after
+  the disc check, separately from the synthetic PAL preparation above.
+- [ ] **Concurrent Windows setup with retail discs:** verify bootstrap,
+  actual compilation times and cache reuse on both discs.
+  Run `check_install.py --concurrent --interrupt --jobs 3` with the updated
+  EXE and ZIP. Require a single verified 75/76-program cache, one waiter
+  reporting reuse, intact player files and no session during preparation.
+  On December 27 an independent check of the source profiles at `99b1466`
+  and `60aed52` resolved both Windows commands with spaces and brackets
+  in the paths. Both rejected 10/10 mutations to the launch declaration,
+  executable list, mode, input and setup arguments. The actual Windows
+  launcher and the live Developer Hub score still need separate checks.
+  For the cardless window test, inspect `--memcard` on the single
+  `[run]` line. Four archived PAL window logs contain that flag in
+  a usage hint even though the game had no card. Reject a mounted
+  card, any card activity or a `.ps2` file in the disposable profile.
+- [x] **Synthetic capture timing `6cbf91b`:** [All three hosts](#package-and-apple-silicon-checks)
+  passed both opt-in and disabled logging with exact NTSC and PAL sprites.
+- [ ] **Retail capture timing:** run the new packages with `--require-capture-timing`
+  and compare the US rewind at 540 with the next audio push. Keep the
+  earlier `95a38f4` run as a separate control.
+- [x] **Windows Python regressions, 27 December:** 36/36 passed in
+  2.950 s, no skips. Peak committed memory for the test processes was
+  39.98 MiB under a 96 MiB limit. The minimum free RAM sample was
+  12.425 GiB. This covers the lock simulation, synthetic capture and
+  audio traces, and log validation. Real package checks remain open.
+- [x] **Hosted regressions `6cbf91b`:** Windows, Linux and macOS ran all 36 Python tests.
+- [ ] **Offline regression checks:** recheck two v0.1.0 US launches, four regional Windows
+  installations and eight Linux quick-save traces, including the SPU2
+  batches around frame 480. Confirm the independent 32-launch comparison
+  using the revised Python checker. Retain the known US audio failure on
+  the first upgrade attempt.
+  Recalculate 20 Windows checkpoint runs and both full Motegi runs
+  with the complete audio trace check. Keep the PAL race timing failure.
+  Preserve both passing and both failing Linux movie
+  results when applying the updated diagnostics to the stored runs.
+- [x] **Virtual PAL retries:** [Linux `25e1b9d`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085589430/job/161052181497)
+  matched 432/432 short retries with both 32 and 64 priming requests.
+  The experimental copy has no package or retail qualification.
+- [ ] **PAL movie drift:** recheck the first 800–850 interval on the
+  saved recording with the updated Python checks. The recorded WSOLA
+  crossfade matches both output taps. Measure the actual tempo and the
+  wait excluded from each active interval. Check the clock resets against
+  the recorded frame deadlines. Compare the current mixer and the
+  experimental timing change at 15 phase and cadence combinations, each
+  with and without the 48.913 ms gap. Also replay the 4,560 individual
+  pushes at 730–881 with synthetic audio and five simulated callback
+  phases. Use a distinct stereo signal for the WSOLA correlation search
+  and opposite channels as a zero-mono control. Test the 21 and 23 ms
+  active intervals at 763 separately on both mixers. Also hold `frame()`
+  fixed and vary the end of the wait across the 20 ms boundary at 764.
+  Check the trace reader against known decisions on synthetic input
+  before using it to attribute the Windows drift to a mixer decision.
+  Require exact stereo output, then check sustained load, longer stalls,
+  rewind and retail playback.
+- [ ] **PAL reserve during a 150 ms pause:** check the [low queue
+  cases](#pal-audio-reserve) on the stock mixer and both private variants.
+  Count missing stereo frames through the first restart after refill.
+  Include uneven device requests, especially the last request at 149,
+  150 or 160 ms with refill at 150 ms.
+- [ ] **PAL underrun at 1546:** reproduce the 2,560 silent stereo frames
+  separately from the earlier splice. Compare the recorded 224.632 ms
+  pause with a 150 ms control on both mixers. Check recovery through
+  1700 at five emergency stretch limits, including dry events after the
+  first refill, exact stereo output at normal speed and residual drift.
+  At the original 5× limit check all 365 queue readings on the separate
+  nonuniform schedule, then measure actual callback and publication times.
+  Separate time in the Windows timer wait, audio tap reads and WAV writes.
+  Check all recorded queue depths against the published playback positions.
+  Require uninterrupted sound on the retail run.
+- [ ] **PAL Motegi audio:** locate the two gaps in the device recording,
+  account for all 250,880 missing stereo frames, and compare the modeled
+  512-frame windows with both recordings around the gaps. Verify the
+  first callback after each refill and reconcile the later recovery at
+  8345–8347 with the run's total time at the 5× limit. The
+  [17 + 23 model](#motegi-recovery) fails under immediate publication
+  even with a return to normal speed. Test the [five capped slowdowns](#motegi-cap-accounting)
+  and distinguish the two earlier schedules at 932 against both taps.
+  Check the predicted 829 blocks after the
+  second interruption. On recurrence, record the producer and device
+  clocks and separate the emulation thread's VU, GS, disc and audio
+  waits from concurrent rendering. The timed race still fails.
+- [ ] **Windows process exit:** measure [headless shutdown](#windows-process-exit)
+  independently of guest timing. Check both the headless quick loads and
+  their windowed save controls, plus the two GPU preparation routes and
+  the CPU reload. Identify which threads outlive the last output and
+  verify the cache and card before treating a run as complete. First
+  validate the observer on two threads with known exit order and reject
+  mismatched process and thread creation times.
+- [ ] **Replay exchange:** separate the [recording from its preview](#replay-interoperability)
+  using the two existing Linux controls and two new crossed cases. Compare
+  the card reads, menu captures, motion after Play and guest audio.
 
 **Known limitations:** [PCSX2 replay exchange](#replay-interoperability)
 fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
@@ -443,6 +581,49 @@ Menu-to-service waits during rewind were 446.158 / 438.207 ms (US / PAL).
 Both resumed after 64 ms of device priming. The two intentionally
 damaged states and all seven original files retained their hashes.
 Use `--require-menu-hold` to require the pause marker even on a fast save.
+Add `--trace` to record frame times, audio pushes and presentation
+returns in all eight windowed cases. The checker verifies the exact
+refresh sequence, including the jump from 480 to 301 or 361 on a
+successful load, and checks all 32-frame pushes against the chip WAV.
+The reported return gaps include time intentionally spent in the menu.
+For hardware runs `--trace` also enables `PS2_READBACK_LOG`. On `95a38f4`
+the backend samples synchronous reads taking at least 10 ms through
+map completion (first 20, then every hundredth). It starts timing after
+draining pending submissions. A missing line cannot rule out a stall.
+
+The development patch `capture-timing.patch` extends that log. The
+`[capture]` line gives cumulative microseconds from `main` through
+display readback, file open, PPM conversion and write, and file close.
+The timestamps use the same origin as `presents.txt`. A slow GPU
+display reports preparation, submission and buffer resize separately.
+Synchronous read timing includes the pending queue drain and copy,
+and reads over 100 ms are always logged. These intervals include time
+when the calling thread was off the CPU.
+
+Use `--require-capture-timing` for a runner with the patch. It also
+enables `--trace` and checks every capture in order, even when a file
+is overwritten after rewind. Five older diagnostic logs per region
+confirm the expected sequence: eight captures through 480, then five
+from 360 (US) or four from 420 (PAL) through 600. Those logs predate
+the new timestamps.
+
+The windowed capture test pairs each PPM except the last with the
+interval from its pacing marker to the next SPU2 push. It uses refresh
+order: the first 480 precedes a rewind to 301 or 361, the second
+precedes 481. The US 540→541 interval starts at refresh 720, PAL at
+660. It includes the capture and may include menu time, card flushing
+and other work. Compare the two durations separately because the SDL
+counter and `steady_clock` have differed under WSL.
+
+For these windowed captures the checker also compares each return with
+the PPM timestamps on `steady_clock`. It requires all consecutive
+picture gaps, except for the backwards step on a successful rewind.
+SDL must return by the start of capture. WebGPU can still have a
+submission pending at that point, so a negative “begin minus present
+return” is possible. The display readback drains the submit queue.
+The current picture must have returned by the end of readback and
+the next picture cannot return before the PPM closes. These checks
+include the last capture, which has no following picture.
 
 ### Input after state restoration
 
@@ -1667,6 +1848,42 @@ not change.
 
 ## Package and Apple Silicon checks
 
+**December 27, `6cbf91b` on `qa/desktop-76`.** In
+[run 52080066915](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915),
+Windows `161034446496` and Linux `161034446861` passed 36 Python tests
+in 1.060 and 1.058 s respectively. Both built and ran the packaged
+runtime with all 76 patches. Each passed 78 classic, 89 trigger, 22
+wheel and 87 save checks, matched the 1,873,728-sample fingerprint
+`64EFDF5544AA83C0` and reported `SPU2 rewind: sample-exact`. Linux
+passed profile schema validation, synthetic USA/PAL preparation,
+missing-region rejection and USA/PAL/USA reuse. Windows passed
+concurrent PAL preparation with the synthetic disc reader.
+
+All four pictures per host matched the 640×448 NTSC and 640×512 PAL
+fixtures. NTSC CPU and PAL Auto logged one capture each. PAL CPU
+and NTSC Auto logged none. The PAL Auto display call took 4,751,759 µs
+on the Windows **Microsoft Basic Render Driver** (DX12), followed by
+185/852/53 µs to open, write and close the PPM. Linux Auto fell back
+to CPU and took 1,642/29/923/7 µs respectively. This tests where time
+is spent on the synthetic boot. It does not establish the cause of the
+retail Vulkan pause.
+
+The [Apple Silicon job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915/job/161034446791)
+passed the 36 Python tests in 0.793 s. The mounted read-only DMG and
+the ZIP contained identical apps and both passed strict signature
+verification. Synthetic USA/PAL preparation, missing-region rejection,
+USA/PAL/USA SDL reuse, threaded quick load and partial-state rollback
+passed. The same 78/89/22 controller checks, 87 save checks, SPU2
+fingerprint and exact rewind passed. CPU and Apple Paravirtual Metal
+matched all four images with the same logging controls. PAL Auto took
+18,513/115/1,132/107 µs for display/open/write/close. Retail disc
+preparation and a race on Apple Silicon remain open.
+
+The [combined check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915/job/161039210088)
+verified all three downloaded archive digests, six package digests,
+icons, both ZIP profiles and 242 matching runtime files on the first
+attempt. Only public `main` builds issue release attestations.
+
 For a private Mac install test, mount the DMG read-only and unpack the
 matching ZIP with `unzip`. Set `CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"`
 in the environment. Pass the two executable paths, not the bundle folders:
@@ -1864,6 +2081,9 @@ loss and eight unchanged hashes.
 The upgrade test now checks the actual regional card, quick-save
 directory, VU directory, number of libraries and number of loaded
 programs at each step. The USA-only v0.1.0 warm-up has 69 programs.
+The checker now requires the completed 4,500-frame US warm-up and a
+successful batch report per library for this older installation.
+A missing Motegi or reload log alone fails the regional check.
 Rechecking 38 earlier Windows sessions accepted 37 and again rejected
 the December 26 17:34:56 session with the known audio interruption.
 Four earlier Linux sessions passed. Synthetic tests reject a second
@@ -1877,7 +2097,10 @@ three US sessions passed separately. The independent compositor probe
 recorded 297 calls with a maximum of 10.424 ms between 19:25:43 and
 19:26:15. Four consecutive host samples near the gap showed zero game
 CPU while DWM remained active. A system-wide compositor stall cannot
-explain every interruption observed here.
+explain every interruption observed here. A second full US sequence
+passed before, after, rollback and forward with 594 pictures per launch,
+zero underruns or drops and eight unchanged hashes. Preparation checked
+69 + 6 vector programs and reloaded all 75 without a card.
 
 On Linux CPU GS, `f04b0f3` → `95a38f4`, four alternating launches and
 eight before/after/rollback/forward launches passed, 594/595 pictures
@@ -1890,6 +2113,14 @@ newest in both regions but **failed** US menu rewind. The game dropped
 All 617,152 guest stereo frames and the callback comparison matched.
 The device had no underruns or dropped samples.
 
+On the same installed builds, both Laguna restores reached 4590
+(22,560,841,697 cycles) with 36/36 checkpoints, 18 captures and
+432,000 exact stereo frames each. Tsukuba reached 5090
+(30,022,110,767 cycles), 16 captures and 768,000 exact stereo frames.
+All three used CPU GS with 75 US or 76 PAL vector programs.
+
+### Linux software audio
+
 The same US menu save and load request reproduced the 263 ms discard
 on all three clock-paced PulseAudio runs, once on SDL dummy audio
 and once each with `PULSE_LATENCY_MSEC=40` and `80`. The final
@@ -1899,6 +2130,1427 @@ and stayed at a 69–70 ms median. The pictures, chip PCM and callback
 comparisons passed in all eight cases. Changing the pacing source
 also changed frame times. The 250 ms queue limit remains in force.
 
+`linux-clock-lead.patch` keeps clock pacing and the 90 ms target.
+Only Linux desktop `PS2_GS=cpu` starts waiting at 135 ms, the existing
+startup release point. Both the wait and stalled-device test use this
+limit. Windows, macOS, Android and hardware rendering retain 270 ms.
+On the same US input, the final patch discarded 135 and 113 ms with
+PulseAudio and 135 ms with dummy audio. The two locally relinked
+`95a38f4` runners passed all ten regional quick-save processes with
+WSLg PulseAudio, SDL dummy video, `--require-menu-hold --trace`.
+Eight complete frame traces peaked at 135 ms. The two menu and two
+threaded loads discarded 113–135 ms and primed for 43–85 ms.
+All eight device comparisons passed, both damaged loads rolled back,
+and nine protected hashes survived. The clean Linux build reproduced
+the patched source and passed the synthetic checks. Root could still
+read a mode-000 card, so the first run covered 85 checks. Dropping
+the two DAC override capabilities for the test process gave 87/87.
+
+The updated `--trace` check verifies each 32-frame SPU2 batch against
+the guest refresh that produced it. The first 600 refreshes of the
+saved Windows movies give these v1.00 reference counts:
+
+| Region | First sound | Batches per full refresh | Stereo frames through 480 | Through 600 |
+| --- | --- | ---: | ---: | ---: |
+| US | 11 batches at 9 | 25 | 377,152 | 473,152 |
+| PAL | 6 batches at 7 | 30 | 454,272 | 569,472 |
+
+After marker 480, a successful load should produce batches labelled
+300 (US) or 360 (PAL), then marker 301 or 361. A rollback should keep
+label 480 and proceed to 481. Moving a batch across the load while
+preserving the total is a negative control. The stricter per-refresh
+check still needs to run against all eight Linux traces.
+
+**Movie timing remains open.** Use `tools/check_movie.py DIR --software`
+for explicit CPU GS. It requires one SDL return per guest picture,
+no hardware fallback and the same audio, timing and drift limits.
+On the WSLg RDP sink (44.1 kHz), all four 46-second tests matched
+36 guest PCM anchors and had zero underruns and drops. The preliminary
+135 ms ceiling reduced the unplayed US tail from 268 to 119 ms and
+the PAL tail from 253 to 125 ms. US drift was 1,669/1,541 ms before/after,
+PAL 1,374/1,240 ms. All four failed. An independent SDL 2.30.0 program
+requesting 48 kHz stereo in 1,024-frame blocks measured 46,032 and
+45,995 frames/s over two runs with no game. A private PulseAudio 16.1
+null sink at 48 kHz also ran slow. With the sink already running, the
+final patch matched all anchors, with zero losses, but US/PAL drift
+was 1,338/1,343 ms. Cold null-sink startup also stopped callbacks long
+enough to drop samples on both builds. These virtual sinks do not
+establish physical Linux audio performance.
+
+**Timing controls.** An independent 50.463 s Windows interval measured
+50.463 s with Linux `CLOCK_MONOTONIC_RAW` and 48.254 s with
+`CLOCK_MONOTONIC`. On the earlier US and PAL runs with the 135 ms
+ceiling, comparing device samples with presentation returns instead
+of frame times gave 37.021 and 34.540 ms of drift. Both still exceeded
+one refresh. `check_movie.py` reports this second comparison when every
+picture has a corresponding return. The original frame test still applies.
+
+In a later four-run comparison, the Linux clocks agreed to within
+1 ms per process. Keeping the 135 ms limit, the original SDL timer
+passed US playback at 60.02 FPS (36 anchors, 9.590 ms drift) and
+failed PAL at 37.27 FPS (31 anchors, 47.988 ms drift, four frames
+over 100 ms). An experimental `steady_clock` timer passed PAL at
+50.01 FPS (36 anchors, 4.940 ms drift) and failed US at 49.97 FPS
+(34 anchors, 210.688 ms drift). All four chip hashes matched with
+zero underruns and drops. Load varied and the earlier clock discrepancy
+did not recur. Keep the existing timer pending a controlled comparison.
+
+### Windows retail runs under load
+
+On `95a38f4`, RTX 4070 Vulkan, the PAL startup and F8 controls each
+matched eight neutral images and 115,200 stereo frames. Tsukuba
+reached 5090 with 101 captures. Reload with direct sampling matched
+16/16 pictures and all 768,000 stereo frames. Standard Immediate/Fifo
+returned 800/800 pictures at 49.89/49.76 FPS, SDL 799/797 at
+49.94/49.83. Worst frame 61.09 ms, worst return gap 74.465 ms,
+zero underruns and drops.
+
+Failures retained from that sequence:
+
+- US menu rewind matched all ten pictures and 617,152 stereo frames.
+  Device audio ran dry four times (13.57 s). After the load the main
+  thread spent 11.75 s waiting with no CPU time recorded. Two independent
+  `DwmFlush()` series stayed below 13 ms during that wait.
+  The first underrun at 317 preceded the menu. The fourth was reported
+  at 541, directly after a scheduled capture. The last writes of the
+  480 and 540 PPM files were 12.802 s apart. The new file for 540
+  took 3.024 ms from creation to last write. The next 60 refreshes
+  took 1.004 s between last writes. GPU readback precedes file creation
+  and follows the frame marker. Check the frame 540 readback and the
+  540→541 audio push interval on a repeat. These timestamps cannot
+  distinguish GPU work, the file open or another wait before creation.
+  An offline comparison accounted for all 1,381 device blocks of 1,024
+  stereo frames: 643 active blocks, 102 held during the menu, load and
+  priming, and four interruptions of 10, 31, 50 and 545 blocks. Including
+  the short fades, the last interruption occupied 11.627 of the 13.568 s
+  without new mixed audio. Moving it one block earlier failed at block
+  789 (zero-based). The first block after the menu matched the chip at
+  stereo frame 377,152 after applying the 96-frame fade-in.
+
+  The last two 512-frame WSOLA windows before the long interruption
+  started at chip positions 568,128 and 568,070. The first selection
+  was at the upper search boundary: the next position scored higher
+  on the fine grid, and the coarse grid also favoured advancing if the
+  fine search ended there. The nominal position plus 640 was already
+  beyond that boundary. The limiting input length was therefore
+  568,128 + 1,024 = 569,152 stereo frames, exactly the audio through
+  the second visit to frame 540. The first 2,048 stereo frames on
+  restart matched the continuation from 568,582 with the fade-in.
+  This places the interruption relative to game audio. The old run
+  recorded neither callback timestamps nor per-stage capture times.
+- The PAL movie had one underrun at 1546, worst frame 341.45 ms,
+  worst return gap 232.595 ms and drift 41.483 ms.
+  The drift exceeded one PAL frame well before the underrun. At anchor
+  850 the range since 500 was already 34.196 ms. Between anchors 800
+  and 850, the game produced 1,000 ms of sound in 1,002.860 ms of wall
+  time. The same two snippets in both the mix and the device recording
+  were 1,034.896 ms apart: a change of 32.036 ms relative to wall time.
+  In both recordings the first difference from the chip in that interval
+  was at stereo frame 790,022 (zero based). From 790,526 the samples
+  matched again with a 1,675-frame delay. This places the shift in the
+  mix before any silence added at the device.
+- PAL Motegi reached 16,650 with 16,645 returns, 49.15 FPS and two
+  underruns. At 8337, the frame took 5,245.38 ms and the return gap
+  was 5,256.663 ms. Two `DwmFlush()` series peaked at 10.744/9.711 ms
+  around that interval. At 15764, 337.82 of 339.86 ms were attributed
+  to the sound wait. No vector calls were interpreted. The saved card,
+  directory dates, ECC and backup passed. Read-only playback matched
+  2:44.888, 43 captures and all 5,004,704 stereo frames in 5,220 refreshes,
+  with 433 page reads and no writes. The timing check failed.
+
+The saved `pushes.txt` traces split these stalls into different parts
+of a refresh. Each interval below contained 30 pushes of 32 stereo
+frames. A push carries the preceding refresh number. Marker `100000`
+ends the interval. Times are milliseconds.
+
+| PAL run and refresh | Marker to first push | Largest gap between pushes | Last push to marker | `wait_sound_ms` | Return gap at this refresh / next |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Movie 832 | 0.763 | 0.238 | 48.154 | 48.15 | 11.886 / 56.707 |
+| Movie 1327 | 99.789 | 1.840 | 0.072 | 0.06 | 124.709 / 6.070 |
+| Movie 1353 | 0.786 | 1.682 | 127.655 | 127.65 | 26.596 / 129.133 |
+| Movie 1357 | 0.948 | 138.211 | 46.480 | 46.45 | 145.925 / 108.343 |
+| Movie 1391 | 0.880 | 118.447 | 15.080 | 15.07 | 126.860 / 16.123 |
+| Movie 1416 | 0.660 | 0.259 | 196.411 | 196.41 | 12.468 / 203.592 |
+| Movie 1424 | 0.683 | 80.956 | 39.266 | 39.26 | 94.448 / 47.016 |
+| Movie 1441 | 0.698 | 89.748 | 0.079 | 0.04 | 115.051 / 6.044 |
+| Movie 1546 | 0.883 | 115.122 | 224.632 | 224.92 | 116.580 / 232.595 |
+| Motegi 8337 | 1.857 | 5,236.104 | 2.176 | 2.45 | 5,256.663 / 9.039 |
+| Motegi 15764 | 0.791 | 0.400 | 337.376 | 337.82 | 20.243 / 339.537 |
+
+At the first drift crossing, `check_movie.py` records the preceding
+matched anchor, elapsed wall, mixed and heard times, and the slowest
+refresh between the matches in `movie.json` under `first_drift`.
+For 800–850 that refresh was 832 (49.48 ms), followed by two short
+refreshes (8.42 and 2.10 ms). The gap between the last push at 832 and
+the first at 833 was 48.913 ms. The queue went from 78.7 ms at 831
+to 64.8 ms at 832 and 104.8 ms at 834. The trace lacks per-callback
+tempo and timestamps. Check the mixer's response to this gap separately
+from the later interruptions. The full-run drift and stall limits apply.
+
+`FrameLog` rounds every frame interval to 0.01 ms. As a cross-check,
+`marker_range_ms` uses absolute `PushLog` timestamps, recorded to 1 µs
+on the same SDL counter just before the frame measurements. For the
+saved Windows PAL movie the 35 matched anchors gave 41.407 ms against
+these markers, compared with 41.483 ms against the frame clock. The
+first crossing was still 800–850 (1,002.839 ms elapsed, 32.057 ms
+relative shift). The marker result is diagnostic; the frame clock still
+determines acceptance.
+
+For the one-frame limit, `drift_metrics()` uses six ticks per microsecond
+and 125 ticks per 48 kHz stereo frame. A range of exactly 120,000 ticks
+at 50 Hz or 100,000 at 60 Hz passes. The previous subtraction of
+floating-point timestamps could reject an exact PAL frame as
+20.00000000000182 ms. Regression cases cover both drift directions,
+including one tick above and below each limit. An independent calculation
+on the stored anchors gave 248,900 ticks for PAL and 98,400 for NTSC
+against the frame clock. The original failure and pass remain unchanged.
+
+`routes.presentation()` now subtracts the recorded return timestamps
+in nanoseconds. For example, 4,050.000200 to 4,150.000200 ms is exactly
+100 ms. Only a longer gap fails continuity. Recounting 21,694 returns
+independently preserved the counts above 50 and 100 ms respectively:
+20 and 9 for the PAL movie, 0 and 0 for the US movie, and 8 and 2 for
+PAL Motegi. The longest gaps were 232.5947, 47.8928 and 5,256.6634 ms.
+Restricting the count to the two timed race segments gives 26.9989 ms
+at 7644 in the US run (no gap over 100 ms) and 5,256.6634 ms at 8337
+in the PAL run (one gap over 100 ms). The PAL gap at 15765 came later.
+
+An independent pass over both movies and both Motegi runs checked the
+order of 1,107,666 SPU2 pushes and 40,550 markers. All pushes carried
+the preceding refresh number. For the movies the cumulative number of
+stereo frames matched the chip length minus the remaining guest time,
+clamped to zero, at all 5,060 markers. The movie checker now verifies
+this before using the anchors. It also checks for submissions after the
+final marker. The presentation clock gave ranges of 16.4694 ms (US)
+and 41.7460 ms (PAL) over the same anchors. The races each have one
+extra 32-frame batch, at 16615 (US) and 2340 (PAL). Keep the full
+reference PCM digest for each race rather than applying the movie
+batch schedule to it.
+
+For the 20 Windows `95a38f4` checkpoint runs I separately counted
+354,000 pushes and 12,880 refresh markers. The eight US pressure runs
+and four US wheel runs each had 13,500 pushes from 4050 to 4590. The
+eight PAL runs each had 24,000 from 4290 to 5090. All labels and clocks
+were in order. Each total agreed with the stereo frame count from the
+WAV file size (432,000 US, 768,000 PAL).
+
+Previously a smooth run could skip the push log entirely, and a slow
+run could stop reading after its last long gap. `routes.py --timed`
+now checks the requested log through the final marker, including the
+first push after a restore. It checks queue values, marker order and
+the total against the chip WAV. Quick loads within a run use the
+separate check for repeated refresh numbers.
+
+The saved input to the mixer test contains 4,560 pushes in 152 refreshes
+(730–881), all in order. Through the last push at 832, 3,192 recorded
+queue depths agree with 32-frame pushes and 95 device callbacks of 1,024
+stereo frames. The largest rounding difference was 1.6 stereo frames.
+Starting with 3,136 at marker 729 leaves 4,736 just before the pause.
+Subtracting the estimated pacing waits gives only 595.771 ms of active
+history for the mixer's 600 ms window. Include the 30 pushes at 729 as
+warm-up to reach 608.164 ms. Compare the recorded 64.8 ms at the frame
+marker separately from the queue just before refill. A simulated callback
+at 48.667 ms falls between those observations. Including the warm-up,
+96 interpolated callbacks fit in order, 63 between the final push and
+the marker. The last was 15.9195 ms before the last push at 832.
+These are possible callback times. The C++ mixer comparison is pending.
+
+For the Windows comparison, use a copy of the `stretch.cpp.obj` linked
+into the installed `95a38f4` PAL runner. Both regional Ninja logs show
+the same compile command hash (`bcd8766001344f8c`). The two 31,329-byte
+objects differ only at offsets 4 and 5 in the COFF timestamp. Build
+the experimental mixer with the same compiler and release flags
+(`-ffp-contract=off -O3 -DNDEBUG -std=gnu++20`). Link each test object
+against both mixers so the input generator stays identical.
+
+The installed executables were also checked against their respective
+objects. In each, all 12,724 code bytes outside the relocation fields
+matched. The 219 relative references resolved to 91 matching symbol
+targets and 128 references to a single constant table. All 711 bytes
+of that table matched in each executable.
+
+The original synthetic signal used opposite channels, so the mono
+reference energy was zero and WSOLA skipped its correlation search.
+Keep that signal as a control. For the new signal, an independent
+calculation over all 31,001 starting offsets found a minimum sum of
+squared mono samples of 22,627,386,767.25 per 512-frame window. The
+search threshold is 512. Test both signals with the same timing and
+compare each output with its own input, including both channels.
+
+The 93 queue readings from marker 832 through the last push before
+marker 835 constrain the depth at 832 to 3,111.2–3,112.8 stereo frames,
+assuming no intervening consumption. Subtract the cumulative pushes
+from each reading and intersect the intervals allowed by rounding to
+0.1 ms. The recorded wait estimates yield a peak active gap of 16.407 ms.
+With that gap, three 1,024-frame requests spaced 21.333 ms apart and
+starting 2–6 ms after the last push predict 51.733 or 56.000 ms at the
+marker. None explains the observed 64.8 ms. A sensitivity check using
+21 ms as the peak gap predicts 64.818 ms for four phases. The 21 ms
+value is hypothetical. Measure the actual gap, callback times and tempo
+before drawing conclusions about the recorded failure.
+
+The output samples identify the splice independently of queue rounding.
+At zero-based stereo frame 790,016, the mix crossfades over 512 frames
+from the original continuation to chip position 788,341, a shift of
+1,675 frames. The normalized mono correlation is 0.7506776. Applying
+the mixer's raised cosine and correlation weights to those two input
+windows matched all 1,024 channel values in **each** of `mixed.wav` and
+`heard.wav`. Using only the continuation gave 1,010 mismatches per tap;
+using only the shifted samples gave 1,018.
+
+An independent calculation started at position 787,456 with 4,736
+frames queued. It compared three possible sequences of full 1,024-frame
+requests, holding the first tempo at 1 and the third at 0.2. The table
+shows the search for the sixth 512-frame output block and the remaining
+queue after the third request.
+
+| Second tempo | Search bounds | Selected chip position | Stereo frames left |
+| ---: | ---: | ---: | ---: |
+| 1 | 788,966–790,246 | 790,016 | 2,483.200 |
+| 0.2 | 788,147–789,427 | 789,317 | 3,302.400 |
+| 0.386667 | 788,338–789,618 | 788,341 | 3,111.253 |
+
+Only the last of these three sequences matched both the splice and the
+queue. At the second request, 3,712 frames remain. The stock late-push
+calculation gives `(3712 / 48 - (1664 / 48 + 4)) / 100 = 0.386667`.
+For a healthy producer and this queue, that path requires a recent
+active gap above 20 ms and a push age greater than that gap plus 2 ms
+but below 32 ms. The saved frame log cannot establish those conditions:
+`wait_sound_ms` includes the audio dumps, while `note_wait()` excludes
+only the pacing wait from the mixer's active clock. Record the latter
+separately and check the preceding 600 ms of active time at each onset.
+The calculation does not establish a unique schedule or a passing fix.
+
+**Bounds on the PAL frame deadlines.** The next clock target advances by
+one period, or by at least two periods if the clock restarts. On this
+uninterrupted boot there was no menu, load or stopped device that could
+clear the previous target. Use 19.799–20.200 ms per period, allowing
+1 µs for tick truncation. Each marker follows its target. Work backwards
+from each subsequent marker, subtracting at least 19.799 ms per refresh.
+Allow 1 µs for the combined rounding of two markers or pushes.
+
+At 832 the next two intervals totalled only 10.518 ms. Marker 834
+therefore puts the target for 832 at most 20.396 ms after marker 831.
+The last push at 833 already came 57.831 ms after marker 831. A restart
+at 833 would set the target no earlier than that push and leave too
+little time for 834. Without a restart the decision at 833 had to fall
+within two periods of the target at 832. This gives a lower bound of
+17.430 ms for that target, relative to marker 831.
+
+Marker 832 was **at least 29.079 ms past its target**. The analogous
+lower bound at 763 was 19.019 ms, using marker 765. Neither value
+measures time inside the Windows wait. Across the 2,294 PAL refreshes
+with pushes, the final push alone forced a restart in 14 cases (first
+1327). A later marker ruled one out in 14 others, including 764 and
+833. The bounds leave the decision at 832 open.
+
+**Sensitivity to the 22 ms experimental cutoff.** At refresh 763,
+39.357 ms elapsed between markers. The final push preceded the marker
+by 30.771 ms. The frame log charged 30.740 ms to `wait_sound_ms`.
+The queue lost one 1,024-frame block after the last push. Interpolating
+that callback halfway places it 23.9715 ms after marker 762.
+
+Keep all recorded push and marker times. As two hypothetical cases,
+place `frame()` 21 or 23 ms after marker 762 and subtract only 0.010 ms
+of pacing in each case. Both calls precede the interpolated callback.
+The next active interval becomes 19.611 or 17.611 ms respectively.
+Both histories total 638.894 ms through the call at 832, with the
+interval at 763 still inside the 600 ms lookback. The measured log
+does not identify the actual division of the wait.
+
+At a simulated 4 ms callback phase, the second request arrives
+25.333 ms after the last push at 832. Both histories predict the same
+stock tempos (1, 0.386667, 0.2), queue (3,111.253 stereo frames) and
+search window. The proposed 22 ms cutoff keeps all three requests at
+unity in the 21 ms case but misses the 23 ms case. Across the five
+phases the model predicts unity through refill in 5/5 versus 0/5 cases.
+These are arithmetic predictions. Run both C++ mixers and measure
+the actual wait before deciding on a change to the playback code.
+
+**Where a gap over 20 ms could come from.** I bounded the active
+history before the splice using the original PAL pushes and frame log.
+The last push of each refresh follows the previous marker and precedes
+the call to `SoundPipe::frame()`. Summing just those intervals from 729
+through 831 gives at least 601.165 ms, or 602.485 ms through 832.
+The largest gap between pushes through the first refill was at most
+48.914 ms, below the 250 ms cutoff for a hold. Whether the callback
+saw the update at 831 or 832, only transitions ending at 730–832 can
+contribute to its 600 ms history.
+
+For each transition I bounded the time from the previous marker to
+the end of `post_present()`. The frame counter is sampled after the
+logged sound wait. I used the next push and adjacent frame durations
+to bound that counter, then subtracted the minimum sound wait. The
+limits include 6 µs per rounded duration and 1 µs per timestamp pair.
+
+| Transition ending at | Marker to end of post, at most | Additional time needed to reach 20 ms |
+| ---: | ---: | ---: |
+| 763 | 9.294 ms | 10.706 ms |
+| 764 | 1.275 ms | 18.725 ms |
+| 777 | 17.089 ms | 2.911 ms |
+| 832 | 2.050 ms | 17.950 ms |
+
+777 had the largest upper bound among all 103 transitions. If the
+active gap exceeded 20 ms, at least 2.911 ms fell outside that part
+of the interval. This leaves three places to check: the previous call
+to `frame()` up to the start of pacing, the end of that wait to the
+previous marker (including both WAV writes), and the end of the current
+post to the call to `frame()`. A thread can be descheduled in any of
+them. The old logs cannot attribute this time to a particular write.
+On the next instrumented run, reconstruct the rate and maximum gap from
+the last 512 marks and check that the measured parts add up to the
+active interval after subtracting the recorded wait.
+
+There is a second way to cross the cutoff without moving the call to
+`frame()` at 763. The last push at 764 was 19.324 ms before marker 765.
+The clock target at 763 had to precede that marker by at least two
+periods (39.598 ms). Allowing 1 µs for timestamp rounding, ending the
+wait less than 0.273 ms after the target would leave **over 20 ms**
+of active time to the next call. This holds even with a clock restart.
+
+I kept the estimated calls at 8.617 and 40.621 ms after marker 762.
+Counting the whole interval to marker 763 as a wait yields a peak of
+16.407 ms at 777. Ending the wait at 19.950 ms instead leaves 19.407 ms
+to the marker and a peak of 20.671 ms at 764. In the model the latter
+matches the recorded 64.8 ms queue at 832 in four of five phases. Test
+wait ends at 20.611 and 20.631 ms as well: the next active interval is
+20.010 or 19.990 ms with identical push, marker and device times. These
+are sensitivity checks; the recording does not contain the wait end.
+
+`movie.json` now separates the changes between successive PCM matches
+under `audio_alignment`. `mix_extra_frames` compares the mix with guest
+time, `device_extra_frames` compares the device with the mix, and
+`wall_extra_ms` compares the frame clock with guest time. For the saved
+PAL movie the 800–850 interval added 1,675 stereo frames in the mix,
+zero at the device and 2.860 ms on the frame clock. At 1500–1550 the
+changes were 11,522, 2,560 and 317.240 ms respectively. The device
+added 53.333 ms in this later interval. These values come from the
+stored anchor positions. Check them against the new report on a copy.
+
+<a id="pal-audio-reserve"></a>
+
+**PAL audio reserve.** An arithmetic check found a risk with the
+experimental 22 ms cutoff. A 32-frame push can arrive just before a
+device request, with the other 29 pushes in the refresh delayed by
+150 ms. In this example the producer had supplied 600 ms of sound
+in 514 ms of active time. The longest active interval was 21 ms.
+With 2,688 stereo frames queued and the first callback 0.25 ms after
+the push, the stock tempo is 0.825397. The proposed change would copy
+a whole 1,024-frame block and leave 1,664 frames. By the last step of
+the eighth request at 149.583 ms only 332.8 frames would remain. The
+search window would fall short by 51 frames. The model predicts 512
+missing stereo frames, then 1,024 more while waiting for the restart
+threshold after refill.
+
+I checked 1,024 initial phases at each of three queue depths (2,688,
+2,720 and 2,752 frames), processing a refill first on a tie. The
+stock rule predicted no underruns. The proposed rule predicted 62 in
+3,072 cases: the first 31 phases at the two smaller depths. A second
+private variant spends this reserve only once the next push is overdue
+and allows up to 25 ms of historical gap. It predicted no underruns in
+this sweep and full speed for the first three requests in all five
+modeled phases at 832 with either a 21 or a 23 ms gap. The sweep
+checks the nominal search bounds, without running the C++ mixer or
+comparing output samples. Both changes remain experimental.
+
+**Uneven requests during a 150 ms pause.** The second variant also
+has a potential regression. I checked the first 769 PAL and 1,719 US
+block advances before the first departure from plain copying in the
+queue readings. For each change, bound publication between the last
+timestamp with the old position and the timestamp *after* the first
+reading with the new position. Allow 1 µs for endpoint rounding.
+Under the 1,024-frame block model, 51 PAL and 43 US spans of six
+intervals were definitely shorter than 127 ms. For seven intervals
+the bounds allow this in 144 PAL and 46 US spans but require it in
+none. For eight intervals every lower bound exceeded 127 ms.
+
+At PAL 480–488, three schedules each matched all 249 queue readings
+when treating reads as immediate. Relative to SDL time 870868.946250 s
+they place blocks 441–449 at 1, 30, 50, 70, 90, 110, 130, 141 and
+either 149, 150 or 160 ms. These are possible publication times.
+The original movie did not stop producing audio for 150 ms here.
+
+For a separate stress test use those times as device requests, with
+3,712 frames queued after one push. Delay the other 29 pushes until
+150 ms, processing refill first on a tie. After the first request
+2,688 frames remain. At 30 ms, the stock rule asks for tempo 0.2.
+Both experiments would copy another 1,024 frames. With the last
+request at 149 ms and the ordinary 5× limit, the model then leaves
+332.8 frames before the last step. Its search falls short by 51
+frames. Starting with 3,744 instead leaves a 19-frame deficit.
+The model predicts 512 missing frames plus two full silent blocks
+before restart at 209 ms. Neither later schedule predicts a loss.
+Check both stereo signals at all three starting depths, including
+3,776 as a control, and compare the existing emergency recovery at
+5.25× and 5.5×. The 162 C++ cases remain pending.
+
+I also modeled keeping a second full block in reserve until the previous
+device request was at least one block period after the last push. This
+avoided the deficits above, but a faster burst still exhausts the queue.
+Start with 4,736 frames, a 21 ms active gap and requests at 1, 22.5, 44,
+59, 74, 89, 104, 119, 134 and 149 ms. The modified rule plays the first
+three blocks at full speed. Thirteen subsequent 512-frame steps at
+tempo 0.2 leave 332.8 frames, again short by 51. The stock rule plays
+two full-speed blocks, then all 16 slower steps with 1,049.6 frames
+left. This is a deliberately compressed stress case: the last eight
+intervals span 126.5 ms, below both movies' observed publication bounds.
+I kept the stock mixer.
+
+**Testing short pauses against starvation.** On December 27 the
+[isolated C++ test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52082394415/job/161041993313)
+ran 392 cases on Linux. It built the stock mixer and three disposable
+variants from the same 76-patch source tree. No game inputs or audio
+recordings were used. Sixty-four device requests primed the estimator:
+the first trial with 32 requests at 10 ms active per field had less
+than the required half second of history. Each row below is for **one**
+signal. Distinct stereo and opposite channels gave the same counts.
+All 15 undelayed controls per signal and variant matched exactly.
+
+| Mixer | Changed audio or final position, 48.917 ms pause / 15 | Dry, low reserve / 9 | Dry, uneven requests / 9 | Dry, compressed requests / 1 |
+| --- | ---: | ---: | ---: | ---: |
+| Stock | 15 | 0 | 0 | 0 |
+| 22 ms cutoff | 5 | 4 | 2 | 1 |
+| Overdue only | 0 | 0 | 2 | 1 |
+| Continue from the current sample while retaining the slower search position | 0 | 0 | 0 | 0 |
+
+The short pause uses 2,348 ticks at 48 kHz, the nearest tick to the
+recorded 48.913 ms. At phase 192 with a 21 ms active interval the
+stock stereo output first differed at stereo frame 2,100 and ended
+2,204 frames behind. The continuation experiment kept the nominal
+WSOLA cursor advancing at the requested tempo while copying consecutive
+samples. If new input arrived in time it resumed at the next sample.
+It also passed the existing resume, quick-load, outage and NTSC jitter
+test. The queue still reports the nominal position during this interval.
+The early and overdue rules both produced starvation on the compressed
+schedule. None of these trials changed the packaged runtime.
+
+**Partial refill and a second interruption.** The first continuation
+trial failed a [second comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52082669857/job/161042873791).
+Across 1,800 identical schedules it increased starvation or silence in
+60 cases. After a partial refill of 928 frames, another 150 ms pause
+could lose 4,096 frames with 18 ms requests. The stock mixer lost none
+in that case. Requiring an extra device block and at least 20 ms of
+input before resuming removed the differences in this suite: both had
+244 underruns and 1,148,928 missing frames in total.
+
+The [next test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52082928292/job/161043680547)
+delayed the remainder of the third catch-up field. Releasing the reserve
+early lost 1,032,192 frames across 270 of the 432 schedules with a second
+pause of 224 ms. The stock mixer had no underruns. I rejected both
+early releases.
+
+With the [stock recovery clock](https://github.com/PipeKnight/tourist-trophy/actions/runs/52083059929/job/161044095740),
+the nominal position and smoothing still followed the stock policy.
+The experimental mixer continued copying contiguous input while it had
+at least a block plus the search window available. Neither mixer ran
+dry in any of the 2,160 schedules. With a 12 ms second pause the
+experimental output matched the original samples in 362 of 432 cases
+and stock matched in zero. At 60, 100, 150 and 224 ms both changed the
+samples. These tests compare synthetic output, with one second of
+recovery. They do not measure PAL movie drift.
+
+I tested the same inputs with [only one hop held back](https://github.com/PipeKnight/tourist-trophy/actions/runs/52083253749/job/161044713927)
+for the outgoing source after the initial copy. This gave the same
+70 mismatches and slower recovery in 59 cases. Both mixers passed
+30 holds and rewinds each, including the first audio after rewind.
+
+One short retry failed well after the initial interruption. With
+opposite channels, phase 192, 32 frames of partial input and an 18 ms
+device interval during the pause, the first different stereo frame was
+80,387, including the 65,536-frame prelude. At tick 14,368, 2,880
+frames were still available. There had been a 1,076-tick active interval
+between the second and third catch-up fields. The historical gap guard
+therefore requested `(2880 − 1856) / 1076 = 0.951673` even though the
+latest push was on time. With a zero mono sum the second step selected
+its nominal position and the samples diverged.
+
+I [kept the full search window and allowed consecutive input during this
+later slowdown](https://github.com/PipeKnight/tourist-trophy/actions/runs/52083497687/job/161045485295).
+The measured tempo at tick 14,368 was 0.951673 and the samples matched.
+All 432 short retries were exact. Neither repeated-pause suite added
+underruns. Three of the original 1,800 schedules still ended with
+slower playback. All three began with 5,120 queued frames, a 23 ms
+active gap and only 960 new frames before another delay. I rejected
+this version as well.
+
+I next [required a full 1,024 frames of new input](https://github.com/PipeKnight/tourist-trophy/actions/runs/52083692102/job/161046111332)
+after a pause. This removed all three slower results. Both mixers still
+had 244 underruns on the first suite and zero on the second. The job
+logged **35 sample mismatches** on short retries. Its exit status
+covered the starvation and recovery comparisons and the original movie
+cases. It did not require all 432 short retries to match.
+
+The schedule at phase 288 and spacing 864 exposes the distinction. At
+tick 12,416 the queue has 3,008 frames. A previous 1,172-tick active
+interval limits tempo to 1,152 / 1,172. The latest push is only 800
+ticks old. The next two calls each see another 960 frames, the ordinary
+PAL production per refresh. Requiring 1,024 new frames here breaks the
+copy even when the producer is on time.
+
+[Trial `998254d`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52084126681/job/161047519357)
+required the additional input only if the producer was late when the
+slowdown began. The test required 432 distinct schedules at each delay
+and checked every stereo sample after the startup block. All 432 short
+retries matched, up from 397. At tick 14,368 tempo reached 0.951673
+without changing the samples. The original 30 short pauses and all
+30 mid-stretch rewinds passed. There was no increase in underruns,
+silence or slower final tempo on either suite. Both mixers recorded
+244 underruns and 1,148,928 missing frames in the 1,800 first-refill
+cases and zero in the 2,160 third-field cases. This closes the synthetic
+short-retry discrepancy. The runtime on the package branch is unchanged.
+
+[Trial `7a5102b`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52084672704/job/161049304271)
+checked both versions with the same virtual device. Each passed 104
+steady rates, eight startup controls, 136 stall scenarios and 24
+changes from 1,024 to 256, 480, 512 or 960 frames followed by a flush.
+In 260 runs per version the input crossed the ring boundary twice.
+The retained window stayed inside the ring and the last 8,192 stereo
+frames matched the source at the reported cursor. With 64 priming
+requests, ten short pauses at each of 5×, 5.25×, 5.5×, 6× and 8×
+were exact on the trial and none on stock. Neither starvation counts
+nor silence increased in the longer cases. With only 32 priming
+requests, both versions changed the audio in **10/10** short pauses.
+The half-second estimate was still unavailable.
+
+The [next experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52084876280/job/161049975293)
+used a quarter-second measurement only to authorize copying while
+the normal half-second estimate was unavailable. The early measurement
+had to exceed 1.1 times normal production. At 10 ms active per field,
+16, 24 and 25 priming requests left both versions unchanged. At 26, 32,
+48, 49, 50 and 51 requests all ten short pauses matched the source on
+the trial. At 32 requests the 432 short retries also matched. Four
+longer retries ended slower than stock, so this trial failed. Requiring
+new input on every callback after catch-up increased that count to
+eight, despite zero additional underruns.
+
+**Separating the two read positions.** In [trial `9845e7e`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085380755/job/161051530660)
+the device could copy consecutive samples while the original search
+continued independently. If the pause lasted longer, the next step
+crossfaded from the last audible position to the original search result.
+Both sets of third-field retries recovered. Two first-refill schedules
+per priming length still ended at tempo 0.941. Both had received only
+960 frames after the initial delay.
+
+[Trial `25e1b9d`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085589430/job/161052181497)
+kept the separate positions and reinstated the full-block requirement
+after a late push. At **both 32 and 64 requests** every one of the
+432 short retries matched, as did the 30 original short pauses. Across
+the 1,800 and 2,160 schedules per priming length there were no additional
+underruns, silent frames or slower recoveries. Both mixers still lost
+1,148,928 frames over the first suite at each priming length.
+The 104 steady rates, eight startup controls, 136 stalls, 24 size
+changes and flushes, 340 ring tests, 70 paired pauses and both sets
+of 30 rewinds passed. The two shorter history controls at 16 and 24
+requests and the 25-request boundary still changed the samples.
+During consecutive output the tempo and queue counters follow the
+nominal search position. Check both the audible and nominal positions
+on the archived PAL pushes before considering any package change.
+
+The [Windows check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085988325/job/161053442142)
+repeated this comparison with the installer's LLVM-MinGW compiler.
+The workflow verified both the archive and `clang++.exe`, then reported
+Clang 23.1.1 targeting `x86_64-w64-windows-gnu`. The startup boundary,
+single and paired pauses, ring tests, 32- and 64-request results and
+all starvation totals agreed with Linux. It compiled fresh objects.
+The installed PAL object and the original recordings remain local.
+
+[Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085988325/job/161053441842)
+passed the same tests with Apple Clang 21.0.0, `arm64-apple-darwin25.6.0`.
+Both priming lengths had 432/432 short matches and no regressions in the
+1,800 or 2,160 schedules. The fixed callback schedules alone missed
+a problem in the interaction with the frame timer.
+
+**Why the clock must respond to the audio queue.** At 850 and 1300,
+the archived device anchors were 16,898.896 and 25,898.896 ms. The
+device advanced exactly nine seconds. The frame clock advanced
+9,027.200 ms and the absolute audio markers advanced 9,027.163 ms.
+This interval exceeds the 20 ms limit independently of the earlier
+splice. Subtracting a constant 1,675 stereo frames from all anchors
+starting at 850 leaves that interval unchanged. It would move the
+first failing prefix from 850 to 1050, with a 30.060 ms range through
+1300. Such an edit cannot predict the outcome of a new run: the
+original clock changes the next period by up to 1% in response to
+the current queue.
+
+The [first paired experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52086494780/job/161055056816)
+varied the two signals, three previous gaps, five callback phases and
+four active times per field. Each of the 120 pairs compared on-time
+input with the 48.917 ms delay. After two catch-up fields both clocks
+used the same 90 ms target and ±1% steering formula, evaluated on their
+own queues. Ten 512-frame stereo anchors per run measured the offset
+from the generated input. The stock mixer exceeded 20 ms of paired
+drift in 92 pairs. The trial failed in 24, with a worst span of 26.973 ms.
+
+In the [21 ms history, phase 96, 10 ms active case](https://github.com/PipeKnight/tourist-trophy/actions/runs/52086692233/job/161055669931),
+the control changed the sound first. At tick 4,192 it had waited
+1,312 ticks (27.333 ms) since the last push. At 5,216 all 960 new
+frames of one PAL field had arrived. There were 3,456 frames available.
+Requiring 1,024 *new* frames forced an unnecessary transition into
+WSOLA. The first changed sample was stereo frame 70,703 including
+the 65,536-frame prelude.
+
+[Experiment `8da7ee5`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52086840084/job/161056144467)
+required a full new block only after reaching the existing 32 ms stall
+threshold. All 120 pairs passed. Both runs in every pair matched the
+source at all ten anchors. The largest paired span was 1.513 ms.
+This is the difference between two synthetic trajectories. The 20 ms
+limit for the full range of the retail movie remains unchanged.
+
+A [separate calculation](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087279286/job/161057545540)
+checked 150 returns to WSOLA with both channels, five device phases,
+three gap histories and five amounts of fresh input. It reconstructed
+the search from generated samples and compared both 512-frame output
+windows, the next search position, nominal consumption and queue depth.
+In 115 cases the audible and search positions differed. Using the old
+correlation changed 40 outputs. Moving the selected window by one
+frame failed 300/300 comparisons. The test ran under AddressSanitizer
+and UndefinedBehaviorSanitizer on Linux.
+
+**Separate PAL underrun at 1546.** A streaming comparison of the two
+Windows WAV files found an identical prefix of 1,551,872 stereo frames,
+then 2,560 zero frames in `heard.wav`. From device frame 1,554,432 all
+722,944 remaining frames matched the mix exactly. Positions are zero
+based. The insertion spans the last half of one 1,024-frame callback
+and two complete callbacks. `check_movie.py` now reports this pattern
+under `audio_alignment.device_silence` only for an unambiguous single
+internal insertion with matching data on both sides. The underrun
+still fails acceptance.
+
+Between anchors 1500 and 1550 the device advanced by 1,293.375 ms
+against 1,317.240 ms on the frame clock, a change of −23.865 ms.
+This interval exceeds the 20 ms limit even in isolation. The shifts
+before anchor 1500 cancel in this comparison. At refresh 1545 the
+last push was already 26.457 ms after marker 1544. That interval
+exceeds the proposed 22 ms cutoff before the long pause begins.
+
+The private replay uses the 150 recorded pushes and five markers
+for refreshes 1545–1549. A possible schedule with 1–5 ms callback
+phases starts with 4,365 frames queued after push six at 1546.
+Two full-speed requests and four at tempo 0.2 leave 1,497.8 frames
+before push seven. The remaining 24 pushes add 768 frames. With
+the 40 ms historical reserve and 150 ms recovery time constant,
+the next tempo rises to about 0.201781 before returning to 0.2.
+After 19 steps of 512 output frames, 318.376 input frames remain.
+The next step needs at least 384 frames between the integer nominal
+position and the head (`2 × 512 − 640`). Its search window is empty.
+The next two refreshes add 1,920 frames, still below the 2,400-frame
+restart threshold when combined with the remainder.
+
+This model agrees with 33, 24 and 93 consecutive queue observations
+before, between and after the two pauses. It predicts 512 + 2,048
+silent frames and recovery on the next callback. Actual callback
+times were not logged. The full Windows replay of the archived pushes
+is pending.
+
+The [grouped C++ replay](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085145076/job/161050785332)
+passed 70 paired pauses on each mixer, including ten 150 ms controls.
+The enclosing job failed the separate 32-request recovery comparison
+above. This replay used synthetic samples, grouped input between
+requests, five regular phases and the irregular schedule below.
+The latter matched the 11 rounded marker levels from 1546 through 1556
+at 5×. The missing 2,560 frames began halfway through a block. At
+5.25× the mixer reached the end of the pause but lost 2,048 frames
+starting on request 17. At 5.5×, 6× and 8× the same request produced
+all 1,024 frames and no silence followed through request 25. This
+check covers the restart. It does not establish a safe new default
+or prove synchronization through the rest of the movie.
+
+**Checking the recovery against the saved samples.** Starting at
+zero-based mix frame 1,536,000, I checked 45 consecutive steps of
+512 stereo frames. Four were plain copies. For the other 41, I
+located the input window that matched both recorded channels after
+the crossfade. I included the 96-frame fades on either side of the
+gap and skipped the 2,560 silent frames only in the device tap.
+Each step had one match in its search range. All 46,080 channel
+values matched on each tap. The last two steps before the gap both
+selected input frame 1,476,584. The next search would start at
+1,476,673 and end at 1,476,608, leaving no valid candidate.
+
+I also predicted the source windows from the chip samples using the
+coarse and fine correlation searches. The schedule below reproduced
+41/41 choices. Removing the distance penalty changed two of them.
+A constant 0.2 tempo after the first two requests made the same
+choices up to the gap, but its final input position of 1,477,311.8
+falls outside the 1,477,312.8–1,477,314.4 range inferred from the
+rounded queue depths. Both checks are needed.
+
+The five evenly spaced schedules cannot explain the whole recovery.
+For example, the 21st position change falls between 414.704 and
+427.063 ms after push six. The earliest of those five predictions
+is 427.667 ms. At full requested speed with the 30 ms recovery
+constant, the queue readings around requests 22–24 imply successive
+render intervals of 19.182–20.254, 28.952–31.594 and 15.325–20.794 ms.
+
+One fit to the queue uses the following times in milliseconds after
+push six: 2, 22, 42, 62, 82, 102, 122, 142, 162, 192, 212, 232,
+252, 272, 292, 322, 342, 362, 386, 406, 425.9, 445.6, 475.5,
+495.5 and 515.5. It agrees with **365/365** queue readings from
+push seven through the last push before marker 1557. These times
+were fitted to the readings. They do not establish when the device
+actually called the mixer or when the new position became visible.
+
+For the instrumented run, match each callback's produced frames to
+the corresponding prefix of the device block. Track missing frames
+until playback resumes even if WSOLA stays active. Keep the final
+shutdown fade separate. An independent check of the stored capture
+matched all 2,224 device blocks and consumed both files exactly.
+Moving the same gap one callback earlier left both totals unchanged
+but failed the comparison at block 1,518 (one-based).
+
+**First callback after the long pause.** The installed mixer already
+has an emergency reserve for Auto Scale and fixed 4× rendering. Its
+ordinary limit is 5×. With a healthy producer it can stretch up to 8×
+when pushes are overdue, at least 32 ms late and the queue is below
+the pacing threshold. The 1× trace above used the ordinary limit.
+The private comparison enables the same recovery path without changing
+the installed runner or simulating a scale switch.
+
+On the measured push schedule, callback 17 in the delay model sees
+1, 2, 4, 7 or 9 new pushes at phases 1 through 5 ms, respectively.
+Each request needs two 512-frame steps. The nominal position and
+search bounds give these predictions:
+
+| Emergency limit | Frames left at marker 1546 | Steps available at callback 17 (up to two) |
+| ---: | ---: | --- |
+| 5× | 318.376 | Already ran dry in callback 16 |
+| 5.25× | 342.069 | 0, 1, 1, 2, 2 |
+| 5.5× | 458.137 | 2, 2, 2, 2, 2 |
+| 6× | 661.257 | 2, 2, 2, 2, 2 |
+| 8× | 1,207.727 | 2, 2, 2, 2, 2 |
+
+At 5.25×, stopping at marker 1546 would miss three predicted failures.
+The longer test covers 4,680 pushes and 156 markers at 1545–1700,
+including 3.024 s after marker 1549. Check both synthetic signals on
+each mixer. Require normal tempo and compare the final 8,192 stereo
+frames of both taps against the input at the reported cursor. Record
+the device offset change since 1545, including inserted silence.
+This endpoint comparison uses fixed push times. Only a timed run can
+check the full drift range with the frame timer responding to the queue.
+No new default follows from the model.
+
+**Recovery after the earlier splice at 832.** With the measured
+1,675-frame PCM delay and full 1,024-frame blocks, the queue after
+`b` blocks should be `4736 + 32 * pushes - 1024 * b + 1675` stereo
+frames. Count pushes since the last one before the pause. The recorded
+depths agree to the displayed 0.1 ms:
+
+| Previous refresh in push log | Pushes | Blocks | Queue (ms) | Adjacent observations since pause start (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 842 | 307 | 11 | 103.6 | 223.837–224.239 |
+| 844 | 365 | 13 | 99.6 | 263.742–263.938 |
+| 846 | 421 | 15 | 94.2 | 301.519–303.216 |
+| 848 | 481 | 17 | 91.6 | 341.862–343.709 |
+
+The first and last changes are separated by an estimated 117.623–119.872 ms.
+Six evenly spaced blocks at 48 kHz would take 128 ms. Push timestamps
+precede queue reads, and the callback publishes its position after mixing
+and copying to the audio taps. These observations cannot distinguish
+irregular callback starts from variable processing time. Record callback
+entry and both sides of the position store on the same SDL clock. Keep
+instrumented measurements separate from the timed acceptance run.
+
+The movie had seven refresh intervals over 100 ms and nine presentation
+gaps over 100 ms. At 1441 the emulation interval was 96.71 ms but the
+return gap was 115.051 ms. The opposite happened at 1424 (121.29 ms
+and 94.448 ms). Keep both tests. At 1357, `wait_sound_ms` and the
+last-push interval differ by 0.030 ms because the timestamps bracket
+different operations.
+
+At 8337 the long gap separated pushes seven and eight. The queue
+fell from 68.2 to 6.7 ms. At 15764 all 30 pushes arrived within
+1.236 ms and the long gap followed them. The next picture was late.
+The movie had both patterns within one refresh. On this threaded
+path `wait_sound_ms` covers pacing, writing the audio dumps and the
+menu check. It cannot identify the particular blocking call. Capture
+thread waits during the next occurrence before changing the timer.
+`routes.py --timed` records slow returns by one-based index under
+`slow_returns_ms` in `timing.json`. `audio_gaps` gives the three
+intervals above for slow refreshes with both markers. In complete
+movie and Motegi boots with one return per picture, it also covers
+each slow return and the preceding refresh. With merged SDL flips,
+the checker keeps the return indices separate. The continuity limits
+still apply.
+
+**Process CPU during the first Motegi pause.** Refresh 8337 reports
+5,245.38 ms elapsed and 46.88 ms CPU. The Windows frame logger reads
+kernel plus user time for the whole process with `GetProcessTimes`.
+Between pushes seven and eight, the first and last thread snapshots
+have the same process creation time and the same 30 thread IDs. Their
+timestamps span 4,981.3929 ms, starting 173.2899 ms after push seven and
+ending 81.4212 ms before push eight.
+
+| Thread ID | CPU ticks at first snapshot | At last snapshot | Increase (ms) |
+|---|---:|---:|---:|
+| 38856 | 348,437,500 | 348,593,750 | 15.625 |
+| 70964 | 2,968,750 | 3,125,000 | 15.625 |
+| 67600 | 2,343,750 | 2,500,000 | 15.625 |
+
+The other 27 counters were unchanged, including those of 40724 and
+97676. The sum of the three increments rounds to the frame's CPU
+reading. Even 38856, sampled as waiting with an unknown reason on all
+21 occasions, gained CPU time between observations. These snapshots
+cannot establish a single continuous wait. They lack thread names,
+thread creation times and collection start times. On a diagnostic
+repeat, record thread roles and compare the intervals of individual
+calls against the two audio pushes. Count nested waits on the same
+thread once and report simultaneous work on other threads separately.
+
+**PAL Motegi queue after each pause.** The log reports 0.43 s at the
+5× limit. With 512-frame steps at 48 kHz, only 40 such steps round to
+that duration. One model allocates 17 to the first interruption and 23
+to the second. It predicts that both interruptions start halfway through
+a 1,024-frame request. This is testable against the two WAV files.
+
+At 8337, assume a healthy producer and a recent active interval of
+34.2 ms. A 34.20 ms refresh at 8287 included 28.096 ms between two
+pushes. Its active interval was not logged. Starting with 3,307 stereo
+frames after push seven, the model requests tempos 0.884 and 0.333
+before hitting 0.2. The residual queue is 320.575 stereo frames.
+After 88 new pushes, the next request still uses WSOLA. Modeled request
+intervals of 20, 29.6, 20 and 20 ms then give queue readings within
+all five observed ranges. Substituting 30 ms for 29.6 misses the last
+three ranges. Starting at 3,308 also fits. A full-speed restart inferred
+from the first queue change alone needs separate verification.
+
+There is an earlier way to check these starting positions. Between
+marker 8287 and the seventh push of 8337 there are 1,477 pushes of 32
+stereo frames. The two candidate queues at 8287 are 3,147 and 3,148.
+In both cases 46 full device requests at the original rate would leave
+exactly the corresponding queue at 8337. A model starting 2.823 ms
+after marker 8287 fits the first six observed queue changes with request
+intervals of 19.45, 19.4, 31.1, 19.7 and 19.75 ms. The nominal cursor
+lags the input by about 347 additional frames before request six. If
+the mixer returns to the original samples on that request, there can
+still be 47,104 uninterrupted frames on both taps. Compare that whole
+segment against source offsets 7,945,877 and 7,945,876. These are
+predictions from the rounded queue, pending a sample comparison.
+
+The switch on request six has a separate timing check. Assume one
+immediately published request per queue change and recovery toward
+tempo 1 with a 30 ms time constant after the first request. The first
+tempo is 0.82541 or 0.82602. It takes 106.589 or 106.484 ms to reach
+0.995. Relative to the first change, the fifth occurs within 103.192 ms
+and the sixth between 108.999 and 109.755 ms, allowing 1 µs for clock
+rounding. Both starting queues therefore predict the same switch.
+The three readings before and after the sixth change, including the
+last 32-frame push, imply an advance of 1,369.599–1,372.801 frames.
+After the switch only 2,987 or 2,988 whole frames fit the readings
+62.2, 62.9 and 63.6 ms. These bounds allow a one-frame difference
+from the expected continuation. They cannot establish sample identity.
+
+**Sensitivity to the active interval at 8287.** Keep the six example
+request times above, the 17 steps at the limit at 8337 and the eight
+refill requests through 8345 listed below. Continue at 131.4, 152.2,
+182.6, 203.5, 222.7, 242.5, 262.4 and 282.9 ms relative to 871108 s,
+using the 40 ms reserve after 8345. Vary only the earlier 34.2 ms
+interval. Compare three consecutive queue levels after each of 19
+changes through 8351, rounding to single precision before formatting.
+Of 100,001 values from 30 to 40 ms at 0.1 µs spacing, these fit all
+57 selected readings:
+
+| Queue at 8287 | Matching intervals (ms) | Count | First mismatch one step below / above (line of `pushes.txt`) |
+|---:|---:|---:|---:|
+| 3,147 | 34.1977–34.2001 | 25 | 258401 / 256851 |
+| 3,148 | 34.1990–34.2024 | 35 | 258401 / 258525 |
+
+Both include 34.2 ms. The ranges depend on the assumed request
+times. They are **not measurements** of the mixer's active interval.
+Even at whole microseconds, some fitting cases change the centre of
+the WSOLA search by one sample. Check the actual selections on both
+audio taps before inferring which queue was present.
+
+At 15764, both of these sequences consume 4,403.2 input frames, leaving
+370.8 or 371.8 frames from starting queues of 4,774 or 4,775:
+
+| Full-speed requests | Steps at 0.2 | Total output frames before silence | Steps at the limit left elsewhere if 8337 uses 17 |
+|---:|---:|---:|---:|
+| 2 | 23 | 13,824 | 0 |
+| 3 | 13 | 9,728 | 10 |
+
+After two requests the queue still holds 2,726 or 2,727 frames, above
+the 2,688 required for the short-pause guard. With a healthy producer,
+12 ms active history and no prior stretching, example request times
+4, 24 and 44 ms after the last push give the first sequence. At 0.2,
+19.5 and 39.6 ms the third request still fits under 40 ms. A fourth at
+59.8 ms then starts the second sequence's slowdown. These are modeled
+times. The two predictions differ by **4,096 output frames**. With 120
+new pushes, a full-speed restart from the final 512 available frames
+would give 3,328 queued frames at marker 15768 (69.3 ms) in either case.
+
+For the sample check, advance the absolute double-precision cursor
+and apply `floor` before subtracting the start of the sample buffer.
+Shifting the origin to 6,144 frames before the last push first moves
+the lower search bound by one frame at capped steps 10, 15 and 20
+(counting from zero) in the 23-step model and at 5 and 10 in the
+13-step model. This changes the coarse search grid. It does not by
+itself establish a different winning window.
+
+**Rejected extension at 8345.** The 17 + 23 allocation uses the entire
+recorded 0.43 s at the limit. A possible continuation of the queue
+model agrees with the local readings but exceeds this total. Assume
+immediate publication, a healthy producer and a 34.2 ms active gap.
+Relative to 871108 s on the audio clock, try requests at −36.7, −16.7,
+12.9, 32.9, 52.9, 72.9, 92.9 and 112.9 ms. The last three fall between
+the last push at 72.847 ms and the marker at 114.541 ms. With either
+starting queue, their tempos are about 0.990, 0.808 and 0.200. The
+resulting 44.8, 45.5 and 46.1 ms match the marker and the next two
+distinct queue levels. The final request adds two more 512-frame steps
+at the limit. A total of 42 steps would print **0.45 s**. Ignoring the
+overdue push in this model gives 42.6, 43.2 and 43.9 ms instead.
+
+Reject that combination of assumptions. Check the source positions
+directly across the two silences and through the recovery, using the
+preceding stereo samples and both fades. A match with audio samples
+alone cannot determine the exact callback times.
+
+#### Motegi recovery
+
+The next two refreshes also rule out a family of explanations that
+avoid the extra two steps at the limit. Keep the 17 + 23 allocation,
+the healthy producer, the 34.2 ms history through the requests before
+the update at 8345 and the five modeled refill requests above. Use
+40 ms after the update, as bounded below. Assume every subsequent
+request sees all 30 pushes of its refresh, publishes before the marker
+and uses a complete 1,024-frame block. A request using the overdue
+guard at these gaps and queue levels would hit the 5× limit, already
+fully accounted for. Allow a return to plain playback before 8345.
+
+| Marker | Queue at marker and after 1, 2 pushes (ms) | Queue at marker (stereo frames) |
+|---|---|---:|
+| 8345 | 44.8, 45.5, 46.1 | 2,149.599–2,151.201 |
+| 8346 | 53.3, 53.9, 54.6 | 2,555.999–2,557.601 |
+| 8347 | 55.8, 56.4, 57.1 | 2,675.999–2,677.601 |
+
+Intersect each reading ±0.05001 ms after subtracting the new samples.
+There are 960 frames between markers. At 8346 and 8347 the queue before
+the first request is below 3,518 frames, too small for a return to
+normal speed with a 40 ms reserve. Thus `(previous + 960 − current) /
+1024` gives the sum of tempos: **0.53906–0.54219** at 8346 and
+**0.81874–0.82188** at 8347.
+
+* If 8346 had only one request, its tempo was at most 0.54219. From
+  the last push at 871108.120721 s to marker 8347 at 871108.214096 s
+  there are at most 93.377 ms including rounding. With 150 ms smoothing,
+  even a rise toward 1 would reach only 0.75435. One request at 8347
+  cannot suffice. Two or more would consume too much: the first tempo
+  is at least 0.53906 and the second at least 0.53374, since it starts
+  with at least 2,675.999 + 204.8 frames and the reserve formula is
+  `(queue − 1856) / 1920`.
+* Thus 8346 needs at least two requests. There is room for only two
+  at a minimum tempo of 0.2. Both requested tempos exceed 0.47 before
+  smoothing, so the preceding tempo at 8345 must be **≤0.27110**.
+  Otherwise even two requests exceed the sum allowed at 8346.
+* The last request before 8345 starts with at least 2,149.599 + 204.8
+  frames if it ends in WSOLA. A 34.2 ms reserve gives at least
+  **0.30360**. Earlier requests since the fifth refill have at least
+  as much input until any switch to plain playback, which itself
+  restores tempo 1. Starting at 0.97959, smoothing cannot get below
+  that lower bound. In particular, returning to plain playback on
+  request six and stretching again on seven fits 8345 alone at
+  2,637–2,640 frames before request seven, but gives 0.47575–0.47759.
+
+This contradiction depends on the assumptions above. Check which pushes
+were visible to the device and when the producer saw the new position.
+The archived readings alone cannot distinguish a delayed publication,
+a different tempo history or a different allocation of capped samples.
+
+#### Motegi cap accounting
+
+**An earlier change at 932.** In the Windows PAL recording, refresh
+932 took 48.03 ms. Its last push preceded the marker by 46.217 ms.
+The next two refreshes took 8.44 and 3.33 ms. The queue changed
+from 50.7 to 42.9 ms across the first 32-frame write after marker
+932 (lines 28689–28690). Even allowing for rounding, a single plain
+1,024-frame copy cannot explain this change.
+
+Assume plain playback through marker 932, a healthy producer and a
+first request that sees that write. There are then 2,464 frames in
+the queue. A 32.170 ms active gap gives an initial tempo of 0.393742.
+For example, use requests at 552500, 582300, 602670, 622900, 642300,
+661900, 682500 and 701000 µs relative to second 870954. These fit
+24 selected readings, three per observed change. In a 1 µs sweep from
+32.100 to 32.240 ms, only 32.165–32.180 ms fit these readings for
+this schedule. Moving just the second request by −100 or +90 µs
+stays within its observation interval and breaks three readings.
+
+The queue alone cannot determine how much audio was played. Adding
+a request at 693000 µs also fits all 24 readings. The two schedules
+use 14 or 16 stretched steps, with five or six distinct sequences of
+search centres across the interval above. At marker 941, queues of
+3,353 or 3,354 frames imply a final window starting at 891,943 or
+891,942 and a plain copy from 892,455 or 892,454. The first schedule
+predicts a shift of 473 or 474 stereo frames. The second predicts
+1,497 or 1,498. After that copy, 725 more full requests predict
+3,289 or 3,290 frames before the pause at 1715. Compare the search
+results and all 726 blocks to both recorded taps before accepting
+either explanation. The request times here are examples.
+
+Two shorter gaps **without underruns** may account for eight of the
+ten outstanding steps in the 13-step model at 15764. Each push row
+reports the queue **before** its 32 input frames. Subtract the queue
+after the gap from the preceding reading plus 32 frames. Intersect
+three consecutive readings on each side, allowing 0.05001 ms for
+rounding. The resulting consumption agrees with whole 1,024-frame
+requests at full speed followed by two requests at 0.2:
+
+| Refresh | Pushes bracketing the gap | Elapsed (ms) | Input consumed (stereo frames) | Model |
+|---|---|---:|---:|---:|
+| 1715 | 8 → 9 | 65.135 | 1,431.999–1,435.201 | 1,024 + 409.6 |
+| 9687 | 19 → 20 | 75.051 | 2,455.999–2,459.201 | 2,048 + 409.6 |
+
+Assume a healthy producer, a previous active interval of at most
+20 ms and plain playback before each gap. For 1715, try device
+requests at 17.484, 37.484 and 57.484 ms after push eight and the next
+request 30.3 ms later, after 53 more pushes. For 9687, use 6.794,
+26.794, 46.794 and 66.794 ms after push 19, followed by another
+request 19 ms later, after 41 more pushes. Use a 40 ms reserve after
+the long refresh. These are example schedules, not recorded times.
+
+The switch to a 40 ms reserve at the update for each of these
+refreshes follows from the trace. Both gaps are below the 250 ms
+cutoff and occur after the first push has cleared the preceding
+wait. Thus the active interval already includes at least 65.134 or
+75.050 ms. The last pushes were 70.844 and 80.527 ms after the
+preceding marker. Both exceed the maximum two-period deadline of
+40.4 ms, so the frame timer reset. Only 0.131 and 0.068 ms elapsed
+from those last pushes to their markers.
+
+The first example matched all 61 readings from lines 52936–52996
+of `pushes.txt` with either 3,289 or 3,290 queued frames. The second
+matched all 49 readings on lines 300080–300128 with 4,348 frames.
+Starting at 4,347 predicted 64.0 and 66.0 ms where the log shows 64.1
+and 66.1. Increasing only the recovery interval by 0.75 ms broke
+both matches. The comparison rounds to single precision before
+formatting to one decimal place, as `PushLog` does.
+
+Holding the number of pushes fixed, varying the time since the
+last capped request in 1 µs steps gave the following ranges for the
+first recovery request. Each range admits **two** integer positions
+for the centre of the search for its second 512-frame window. Test
+both against the samples.
+
+| Refresh | Starting queue (frames) | Interval matching the readings (ms) | Possible `floor(nom_)` at the second step |
+|---|---:|---:|---:|
+| 1715 | 3,289 | 29.953–30.371 | 1,637,478 or 1,637,479 |
+| 1715 | 3,290 | 30.189–30.608 | 1,637,477 or 1,637,478 |
+| 9687 | 4,348 | 18.912–19.443 | 9,290,914 or 9,290,915 |
+
+**Return to normal speed after the shorter pauses.** Seven recovery
+requests with two stretched steps each fit 21 selected readings per
+pause. In these examples the eighth request crosses 0.995. The
+mixer then copies from the end of the last selected window. Subtract
+1,024 frames for that copy and 512 for the preceding window from
+the input position implied by the next queue reading:
+
+| Pause | First plain copy during refresh | Queue after copy | Predicted start of last stretched window in chip audio |
+|---|---:|---:|---:|
+| 1715 | 1724 | 4,331 or 4,332 | 1,642,645 or 1,642,644 |
+| 9687 | 9696 | 3,206 or 3,207 | 9,296,122 or 9,296,121 |
+
+These are stereo frame offsets. The corresponding search centres
+in the examples were 1,642,567 and 9,295,918. The same schedules also
+fit eight additional readings after 1715 and nine after 9687,
+including the last push before each predicted change. Moving only the second
+request by ±0.75 ms with unchanged push counts broke 18 of 21
+readings in each case. Check the full intervals and both audio taps
+before accepting either prediction.
+
+Together with the 8345 continuation above, the candidate counts at
+1715, 8337, 8345, 9687 and 15764 are **4 + 17 + 2 + 4 + 13 = 40**.
+That gives 20,480 frames, or 0.427 s, consistent with the logged
+0.43 s. Substituting 23 at the last gap gives 0.53 s. Compare both
+audio taps with the original samples, including the transitions into
+and out of each slowdown. Matching the rounded queue and the global
+counter does not establish a unique sequence or explain the stalls.
+
+There is a separate prediction for the end of the race. If the
+device returned to plain playback at 15768 and stayed there, the
+queue readings of 69.3, 70.0 and 70.7 ms place the first completed
+request at input position 15,127,456. The last three pushes show
+86.0, 86.7 and 87.3 ms. Under the same assumption this gives 4,224
+frames after the last push and 3,200 at the final marker (66.7 ms).
+That is 827 more requests. Only one further 1,024-frame request
+fits the 332.82 s consumed in the log. Including the first request,
+829 blocks predict a restart at stereo frame 15,151,104 in `mixed.wav`
+and 15,401,984 in `heard.wav`. Check these positions independently
+of the assumed request times. The 2.13 s reported as stretched
+also constrains the whole run to 200 steps of 512 frames, including
+the 40 at the limit. A step can select its natural continuation and
+leave the samples unchanged.
+
+When checking this prediction, allow two device requests between
+queue readings. At refreshes 2874, 3165, 6833, 7175, 10464, 15044
+and 16517 the queue fell by 42.0 ms from the last push to the marker.
+Including the 32 frames added by that push gives 2,048 input frames
+within the rounding tolerance. Under plain playback this requires
+two requests, even in the 21.952 ms interval at 15044. Conversely,
+the 35.833 ms interval at 15201 fits only one. Elapsed time alone
+cannot identify the request count.
+
+**When did WebGPU return?** The three Windows traces use different
+origins for SDL time and `steady_clock`. For these complete, threaded
+WebGPU runs the last push and the previous frame counter precede the
+post. `gs::post_present()` allows two outstanding messages. Acquiring
+the next surface drains the preceding asynchronous submit. Thus return
+`f` must have happened by the end of the post at `f+3`, where available.
+Intersect these bounds on the clock offset across the run. Bound each
+frame counter between its marker and the next push or marker, propagate
+the frame durations in both directions allowing 5.001 µs of rounding
+per interval, then subtract the lower bound on `wait_sound_ms` from
+the latest frame counter to bound the end of the post. Allow another
+microsecond for each comparison with a rounded marker.
+
+The offset intervals were 23.275 ms wide for the PAL movie, 9.591 ms
+for PAL Motegi and 22.727 ms for the US movie (21,694 returns total).
+Conservative bounds below assume the same Windows counter rate and the
+verified five PAL or six US blank refreshes. Negative means the call
+returned before the marker. These are host API times, not scan-out times.
+
+| Refresh | WebGPU return minus audio marker (ms) |
+| --- | ---: |
+| PAL movie 763 | −30.042 to −6.765 |
+| PAL movie 832 | −47.512 to −24.235 |
+| PAL movie 1546 | −223.890 to −200.613 |
+| PAL Motegi 8337 | +0.660 to +10.254 |
+| PAL Motegi 15764 | −336.700 to −327.107 |
+| US movie 2211 | +0.749 to +23.479 |
+
+**Windows Motegi, default submit path.** A tighter check is possible
+for this recording. Its startup log lists the Windows runner and all
+`PS2_` settings. There was no `PS2_GPU_SUBMIT_THREAD` override. The
+Windows default in `gpu.cpp` is zero, so the WebGPU call returned
+inside `on_present()` before `gs.cpp` incremented `g_presented`. The
+emulation thread could finish posting `f+2` only after return `f`.
+The more conservative `f+3` bounds above also cover a separate submit
+thread.
+
+Two observations suffice to bound the clock offset to a 1.1159 ms
+interval. Return 15764 followed the last audio push of that refresh;
+return 8345 preceded marker 8347. Allowing 1 µs at each boundary, an
+assumed limit of one outstanding post conflicts with those readings
+by at least 50.041 ms. For each post below, subtract its duration
+(allowing 5.001 µs of rounding) from its marker to bound the latest
+possible start. Compare that with the earliest possible return of the
+picture two refreshes earlier.
+
+| Refresh | Time inside `post_present()` (ms) | Earlier picture | Minimum time in the post before that return (ms) |
+| ---: | ---: | ---: | ---: |
+| 8344 | 22.20 | 8342 | 21.006 |
+| 8345 | 41.58 | 8343 | 40.411 |
+| 8346 | 42.16 | 8344 | 41.035 |
+| 8347 | 44.71 | 8345 | 43.589 |
+
+These four posts took 150.65 ms of 176.25 ms across the four refreshes.
+For at least 146.042 ms in total an earlier picture had yet to return.
+This slowdown followed the 5,236.104 ms gap between pushes at 8337.
+Picture 8336 had returned at least 17.060 ms before push seven.
+Picture 8337 returned at least 2.381 ms after push eight. Both pushes
+precede the post of 8337. Waiting for the previous presentation to
+return cannot explain that gap.
+
+The same ordering holds during the other two long pauses between
+pushes within a refresh. Using the two clock observations above:
+
+| Refresh | Previous return before the gap, at least (ms) | Current return after the gap, at least (ms) | Return interval (ms) | Independent `DwmFlush()` completed inside the gap (ms) |
+|---|---:|---:|---:|---:|
+| 1715 | 20.862 | 0.902 | 88.0172 | 4.198 / 7.258 |
+| 9687 | 17.790 | 1.089 | 95.0491 | 2.959 / 5.961 |
+
+Both probes succeeded. This rules out a continuous compositor stop
+covering either entire pause. Neither probe identifies where the
+emulation thread spent the time.
+
+The SPU2 writes each 32-frame batch to `chip.wav` before calling
+the host audio sink. Push eight brought the total to 7,996,320
+stereo frames, 28,320 past the previous 48,000-frame header update.
+The next periodic header update was still 19,680 frames away.
+The ordinary write and other work between pushes were not timed.
+At 15764 the picture had already
+returned at least 336.260 ms before the audio marker. The post timings
+measure elapsed time and include possible scheduling delays. They do
+not isolate time executing GPU commands.
+
+**Which Motegi refreshes reset the clock?** The PAL run used the frame
+timer with no audio pacing override, Quick load or device restart. Use
+19,799–20,200 µs per period including tick truncation. The previous
+target cannot exceed the previous audio marker. A normal step advances
+one period and a reset advances at least two, setting the target to the
+decision time. Allow 1 µs when subtracting two rounded audio times.
+
+* At 8337, the last push was already over five seconds past the previous
+  marker, forcing a reset. From the last push at 871107.918339 s to
+  marker 8338 at 871107.938180 s there are only 19,841 µs. Subtract
+  one minimum period: the reset happened **within 43 µs of the last
+  push**. At least 2,133 µs remained before marker 8337. The pacing
+  code skipped `wait_until()` on this refresh. The earlier 5,236.104 ms
+  gap was over before the clock decision.
+* No further reset fits through 8344. Even the earliest possible second
+  reset by 8344 would put that target at least 10,112 µs past its
+  marker. The 22.20 ms post at 8344 still left the timer on its original
+  sequence. At 8345, 8346 and 8347 the post ended at least **47.806,
+  48.333 and 51.100 ms** after the preceding marker. All three exceed
+  two maximum periods, so each reset the clock. For each lower bound
+  take the later of last push plus `wait_window_ms` and marker minus
+  `wait_sound_ms`, allowing 6 µs for the duration and 1 µs for the
+  timestamp difference.
+* Those three intervals are also lower bounds on the mixer's active
+  time between successive `frame()` calls. The preceding `note_wait()`
+  ended before the preceding marker, and no push interval in these
+  refreshes reached the 250 ms exclusion. The history term in the tempo
+  calculation therefore reached its 40 ms clamp at the update for 8345.
+  A callback before that update could still see the older value.
+* At 15764 the branch remains ambiguous. An ordinary target was due
+  by marker 15763 plus 20.2 ms, at most **18.174 ms** past the last
+  push. Marker 15764 would then be at least 319.202 ms late. Even if
+  15764 reset, marker 15766 at 871256.952161 s bounds the target two
+  minimum periods earlier; marker 15764 at 871256.930033 s still trails
+  it by at least **17.469 ms**. Timer oversleep, late execution and
+  audio dump work are not separated by this bound.
+
+At 1546 the last push was already 116.522 ms after marker 1545.
+Even two maximum PAL periods take only 40.4 ms. The previous target
+had been reached before marker 1545, so the clock path would set a
+new target of `now` without calling `wait_until()`. The last push
+could bring the queue to at most 47.217 ms, well below the 270 ms
+ceiling if the published cursor did not move backwards. At least
+223.978 ms elapsed between the end of the post and the marker. This
+leaves the thread's scheduling, audio processing and diagnostic I/O
+open. The recorded `wait_sound_ms` alone cannot distinguish them.
+
+On the next diagnostic run, record the producer and audio thread IDs
+and compare them with the host sample collection intervals. Bracket
+`WaitForSingleObject` separately from arming the timer and yielding.
+Record the requested delay, return status, timeouts and total elapsed
+time, which can include descheduling. Compare the queue reads and the
+steered period of each refresh with the callback position stores in
+order. A callback can publish between the timestamp and the queue read.
+Keep the measured wait separate from time spent on audio taps, WAV
+header updates and the remaining work before the marker. Time the
+periodic header updates inside each write, excluding file open and
+close. Check each update against the 48,000-frame threshold and count
+its time only once in the active interval.
+
+**Limits of the Windows thread samples.** The US upgrade retry recorded
+707 thread rows in 37 collections across four game processes. Within a
+process, successive collection end times were 831.682–3,568.073 ms
+apart. A subsecond pause can fall entirely between them. The wait reason
+counter was nonzero for all 16 Ready rows and 14 of 18 Running rows.
+Use it only for Waiting rows, with the right process and thread IDs and
+the whole collection interval inside the delay. The older trace lacks
+collection start times. A reader check excluded its unbounded sample
+and separated two contained, three boundary and three unrelated samples
+in a synthetic interval. The next instrumented build also records the
+producer's own CPU cycle counter around the post, pacing and audio dump
+operations. These counts can help distinguish work from a long pause.
+They do not identify a Windows wait reason or measure elapsed time.
+
+On UHD 770 DX12, Laguna passed four virtual pressure transitions,
+36 checkpoints, 18 direct pictures and 432,000 stereo frames. Standard
+Immediate/Fifo ran at 48.92/49.00 FPS (540 returns each); SDL at
+59.93/59.88 (538/537). Worst frame 44.52 ms, gap 44.030 ms and
+no audio loss. Standard stretched nine seconds to about eleven.
+Outside the timed matrix, two concurrent `DwmFlush()` calls stalled
+for 18,402.863 and 18,341.434 ms after the direct run's last frame.
+UHD 770 DX12 Tsukuba reached 5090 with 101 captures and matched
+16 direct images and all 768,000 stereo frames. Standard Immediate/Fifo
+ran at 44.18/44.09 FPS, 800 returns each, with 16 seconds stretched
+to 18.03/18.09. SDL ran at 49.93/48.17 FPS, 797 returns each.
+Worst frame 87.89 ms, worst gap 89.227 ms and no audio loss.
+All eight UHD runs exceeded 40 FPS. Only SDL approached the original rate.
+
+### Windows process exit
+
+I matched 12 capture directories from the same `95a38f4` session to
+process IDs, creation times, thread samples and the host clock. Every run
+reached its frame limit. `routes.py` waits for the process to exit before
+`probe.verify()` reads and hashes the pictures. The first column of times
+includes both shutdown and verification. The second gives the last time
+the sampler still saw a thread, relative to the final write to `boot.log`.
+The third is the span of consecutive samples at the end that reported
+only one thread, always the same ID within each run.
+
+| Headless capture | Log to checksum file (s) | Last thread seen (s) | One thread reported (s) | Ready samples |
+| --- | ---: | ---: | ---: | ---: |
+| RTX Vulkan US quick load | 21.664 | 21.447 | 21.259 | 75/76 |
+| RTX Vulkan PAL quick load | 56.180 | 55.821 | 55.443 | 199/200 |
+| RTX Vulkan PAL Tsukuba | 40.313 | 38.829 | 38.559 | 147/148 |
+| RTX Vulkan PAL direct | 57.986 | 57.829 | 57.643 | 220/221 |
+| RTX Vulkan PAL replay | 132.974 | 132.518 | 132.134 | 459/459 |
+| UHD DX12 US direct | 373.400 | 372.537 | 231.077 | 790/791 |
+| UHD DX12 PAL Tsukuba | 46.431 | 46.068 | 15.307 | 55/57 |
+| UHD DX12 PAL direct | 92.917 | 92.354 | 58.469 | 217/217 |
+
+The file times use the Windows wall clock. During the last row it jumped
+forward 1.166 s, confirmed by two Kernel-General time changes. I removed
+both steps before aligning file times with the median wall-clock offset
+per process. Thread spans use the performance counter directly. Sampling
+can miss a thread that exits during enumeration. Exact exit times were
+unavailable. The gap from the last thread sample to checksum creation was
+0.158–1.484 s across all eight headless runs. In four windowed captures
+(both saves, US rewind and US Laguna), the whole interval from the log
+to checksum creation was 0.598–2.622 s.
+
+In all eight headless runs the last thread had appeared before the final
+log write and differed from the thread with the most CPU time. Together
+the final spans covered 609.891 s. The reported threads gained just
+640.625 ms of CPU time. Of 2,162 Ready samples, 1,006 were at priority 1
+on UHD and 1,084 at priority 7 on RTX. On the US direct run the two
+independent compositor probes completed 2,129 and 2,126 calls during
+the 231.077 s span, with maxima of 27.814 and 41.544 ms. Both earlier
+18 s stalls ended before this span. The PAL direct run also had a
+17.539 s compositor stall after the last log write.
+
+In all eight headless runs the first thread listed was also the busiest.
+Its last observation preceded the final thread sample by 21.584–261.174 s.
+For each span with a single reported thread, I counted consecutive host
+samples with both timestamps inside the span. Across 913 such pairs the
+runner's read and write byte counters never advanced. CPU time increased
+in 17 pairs and the page fault count in five. The host timestamps precede
+the process queries. These readings cannot rule out a blocked operation.
+Available memory during those samples was 1,025–7,014 MiB. Keep these
+results separate from the repeat with at least 12 GiB free.
+
+The sampler can miss a thread during enumeration. For the repeat, retain
+handles for the process and each observed thread. Match names by process
+and thread ID plus both creation times. Check when Windows signals each
+handle, especially `ps2 emulation` and `ps2 live-vu`. Count a delay after
+a thread exits only when a later observation still finds the process
+active. Keep the final card flush and VU drain intact.
+
+### Windows US and development packages
+
+**Windows and Linux `99b1466` and `60aed52`.** Four files per build
+passed SHA-256 and provenance checks against [51982530510](https://github.com/PipeKnight/tourist-trophy/actions/runs/51982530510)
+and [51985017755](https://github.com/PipeKnight/tourist-trophy/actions/runs/51985017755)
+respectively. Both EXEs, both Easy Setup copies, both AppImages and
+both extracted AppRun scripts identified both retail discs. The two
+Windows and two Linux disc tools each passed nine fixture checks per
+region. The Windows icons, ZIP profiles, Linux PNGs and `.DirIcon`
+links matched. Each AppImage's support directory matched its tarball.
+All 242 runtime inputs matched `419b494`. Of the six bundled Python
+tools only `desktop.py` changed in `60aed52`. These checks exclude macOS.
+
+**Hosted checks, reviewed December 27.** Both runs finished on the
+first attempt. The macOS 26 jobs [160722083134](https://github.com/PipeKnight/tourist-trophy/actions/runs/51982530510/job/160722083134)
+and [160729986548](https://github.com/PipeKnight/tourist-trophy/actions/runs/51985017755/job/160729986548)
+verified arm64, mounted the DMG read-only, compared its app with the
+ZIP, checked both signatures and tested both entry points with synthetic
+inputs. Each platform's attestation step succeeded. Both `verify-packages`
+jobs passed the six checksums and the comparisons of the profiles,
+icons, executable formats and embedded runtime inputs. Retail disc
+preparation and gameplay on Apple Silicon remain untested.
+
+**Independent download on December 27.** Two fresh Linux jobs checked out
+the original commits and downloaded the original archives. The jobs for
+[`99b1466`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087071555/job/161056877165)
+and [`60aed52`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087071555/job/161056877485)
+each matched three pinned archive digests and six package checksums.
+Both ZIP profiles, icons and all 242 embedded runtime inputs matched
+within each build. `gh attestation verify` required the original commit,
+the public `main` ref and the hosted `host-tools.yml` signer. All six
+subjects per job resolved to the expected original run. These checks
+ran on GitHub Actions; the local Windows copies still lack the Apple files.
+
 **Windows USA `95a38f4`, RTX 4070 621.47 Vulkan, 1×, 1280×720.**
 The installed runner (`b635174c…`) matched the neutral control after
 both startup load and F8: 8/8 pictures and 96,000 stereo frames each.
@@ -1907,7 +3559,47 @@ matched all 36 checkpoints, 18 direct-sampling images and 432,000
 stereo frames. All four timed passes and the movie had zero underruns,
 drops and frames over 50 ms. Median host CPU was 35.03%, minimum
 available memory 3,983 MiB. The movie matched 36 PCM anchors, drift
-range 16.400 ms.
+range 16.400 ms. The same anchors against absolute audio markers gave
+16.385 ms, within the 16.667 ms limit by 0.282 ms.
+
+The US movie log reports 0.62 s of stretching. All 2,147 output blocks
+(2,198,528 stereo frames) matched both the start of the chip recording
+and the device tap byte for byte. The chip recording continued another
+2,624 stereo frames. From 2160 to 2220 the frame clock advanced
+1,016.070 ms while both audio taps advanced exactly 48,000 frames.
+Refresh 2211 took 33.24 ms, including 26.690 ms between SPU2 pushes
+19 and 20. The corresponding presentation gap was 47.893 ms.
+
+The last push was at least 33.204 ms after marker 2210, allowing 1 µs
+for timestamp rounding. Just before that push the queue read 56.0 ms.
+Adding 32 stereo frames and allowing 0.051 ms for queue rounding gives
+an upper bound of 33.087 ms for two steered periods, assuming no
+backwards jump in the published audio position. Since `wait_until()`
+cannot finish before the previous deadline, this implies the clock
+restarted at 2211. The old trace lacks the actual decision ticks.
+Keep this case separate from the sample shift at PAL 832.
+
+The US queue nevertheless shows short changes of nominal read position.
+I grouped the readings after marker 2214 by cursor advance and intersected
+their rounding intervals. Under the 1,024-frame block model, 29 positions
+in eight groups fell off the plain-copy grid, from block 1721 to 1799.
+They account for 0.619 s at 48 kHz, consistent with the reported 0.62 s.
+The largest estimated lag was 240.8–242.4 stereo frames at block 1764.
+WSOLA can still select the natural continuation in that range. The
+nominal lag did not translate into a shift of the recorded PCM.
+
+As a cross-check, assume a healthy producer, no overdue push and one
+shared maximum active gap. For each of the eight onsets, infer the
+tempo from the first block's lag and enumerate possible queue depths
+in 32-frame steps. The historical limiter then gives a common gap of
+33.2565–33.2645 ms. Seven onsets use the full input available at the
+first changed reading. Block 1760 requires 3,232 frames, one push
+less than the 3,264 available at that reading. The interval between
+markers 2210 and 2211 is at most 33.243 ms including rounding. The
+model therefore needs at least 13.5 µs of active time from the previous
+`frame()` to marker 2210 after subtracting the wait. The trace lacks
+the exact wait and device callback times, so this remains a possible
+explanation. The observed PCM match is independent of these assumptions.
 
 | Route / presenter | FPS | 1% low | Worst frame ms | Returns | Worst return gap ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1985,7 +3677,7 @@ US Laguna frames in about 1,204 s under load but hit the fixed 1,800 s
 timeout on Motegi after compiling five more programs. No receipt was
 published. The development launcher now allows twice the measured
 time per frame for the 6,900-frame route, bounded to 1,800–3,600 s.
-The first track and the independent reload retain the original limit.
+The independent reload retains the original limit.
 Simulating the measured Laguna duration and a 2,100 s Motegi run
 failed on `99b1466` and passed with the change. The PAL control
 uses 2,760 s after a 1,020 s first track. A separate injected timeout
@@ -1995,6 +3687,117 @@ An independent recovery on the original `b607a75` package used RTX
 prepared both tracks and reloaded all 75 programs without a card.
 All five protected hashes survived. This verifies recovery on another
 API; it does not exercise the extended software timeout.
+Under heavier load the first track itself timed out at 1,800 s.
+Eleven successful batches totalled 69 programs, the last at 1,733.9 s.
+No card or receipt appeared. The next change grants the same process
+one extra 1,800 s only when a completed batch was reported in the
+last ten minutes. Tests reject stale, missing and incomplete messages
+and check that the extended wait also terminates.
+An accelerated Windows check used a real child process and the captured
+log. The same process could finish in the second interval, a second
+timeout reported 3,600 s, and a log with all timestamps changed to
+100 s stopped at the first deadline. A separate retail test was
+interrupted at 1,624.91 s, before the extension could be exercised.
+On the next retail run, record the process ID, elapsed time, latest
+completed batch and program count at each return from the wait. Count
+an extension only if the first wait expired and the same process then
+finished. A completion before the deadline leaves this check open.
+
+**A second launch during preparation.** On Windows, `60aed52` gives
+the second launcher 1,800 seconds to acquire `setup.lock`. The first
+launcher holds it across the build, both routes, the reload and any
+subsequent play. The separate tool installer mutex has already been
+released by then. The measured 1,204-second Laguna run and 1,800-second
+Motegi timeout together exceed the old lock deadline. No second process
+was recorded in that run.
+
+The development launcher checks for changes to the size or modification
+time of `warm.log`, `motegi.log` and `reload.log` in setup slots. If a
+log was created or changed during the wait, it allows up to another
+hour at each deadline, with a three-hour total limit. An unchanged cache
+or a player session log alone cannot extend the wait. Only the operating
+system granting the lock lets a second process enter setup.
+
+On hosted Windows, the [comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52082394415/job/161041993112)
+used the source of `desktop.py` from both commits. Only the waiter's
+clock advanced artificially. For the same 1,204 + 2,100 second schedule,
+`60aed52` timed out at 1,800 s and `6cbf91b` acquired the lock at 3,305 s.
+Updating `play.log` alone timed out at 1,800 s. One setup update followed
+by no progress timed out at 5,400 s. Continuous updates timed out at
+10,800 s. Interrupting the owner after a setup update allowed entry at
+1,801 s. A fresh acquisition succeeded after every owner exited. The
+test did not compile a game or measure a real 55-minute wait.
+
+**Interrupted PAL preparation on Windows, `b607a75`.** The previous US
+installation remained in the same profile. All 310 files matched the
+unchanged receipt, including the runner, four DLLs, 12 VU libraries and
+289 generated files (79,181,899 bytes).
+The two cards, bindings and mod matched the original test fixtures. The
+PAL translator reported 288 units and 132,335 dispatch entries. I hashed
+all 290 generated files on disk (79,371,545 bytes). Every file matched
+both its translation manifest and the `95a38f4` PAL receipt. The US files
+also matched their corresponding `95a38f4` hashes. Both copies of the PAL
+executable matched the translation input.
+The first track completed batches of 2, 4 and 24 vector programs. The
+interrupted fourth build left two empty temporary object files. There
+was no PAL ready marker, player session or card in the build directory.
+The remaining check is recovery in this same slot: compare the archived
+cache with the 13 original files, require a fresh 68+8 build and a
+76-program reload, then start USA/PAL/USA/PAL with the original cards.
+
+**Matching the three setup logs.** Three US installations on Windows
+(`f04b0f3`, `b607a75`, `95a38f4`) had identical route, frame, cycle,
+program and library counts. An independent comparison of their logs found
+27 combinations with matching counts. Only three shared the same cache
+path across Laguna, Motegi and reload. The installation checker now
+compares the temporary game and quick-save directories and the worker's
+cache path across all three boots. It also checks static EE execution,
+completion of queued VU work and explicit CPU rendering on reload.
+The Python checks on the saved logs are pending.
+
+The first-track timeout, setup verification and installation checker
+now share the parser for completed batches. Earlier verification
+accepted `error` in the duration field. A warm process must report
+one complete cache load with the expected file and program counts.
+It must precede the worker announcement and the first completed batch.
+When the worker announces its output directory it must match the path
+in the load report. The checker rejects directories and non-hexadecimal
+library prefixes, following the backend's cache discovery rules.
+In 12 saved Windows setup logs (two regions on `f04b0f3` and `95a38f4`),
+all eight warm loads preceded the worker announcement. All reported
+paths matched the installation slot, including the four cold starts.
+
+An independent scan of 43 saved setup logs found 189 completed batch
+reports. All matched the new format, including the duration field.
+The saved `95a38f4` Windows logs contain these counts:
+
+| Region | First track | Motegi additions | Independent reload |
+| --- | ---: | ---: | ---: |
+| US | 69 in 9 batches | 6 in 3 batches | 75 from 12 files |
+| PAL | 68 in 8 batches | 8 in 3 batches | 76 from 11 files |
+
+These are observations from existing logs. The revised Python checks
+and a real run across the first deadline are still pending.
+
+**Direct launches before and after repair.** The previous installation
+check inspected both player logs after repair and accepted any positive
+number of loaded vector programs. Repair can change the number of
+library files. The checker now verifies each launch before changing its
+cache, using the same game directory, regional card, quick-save path,
+cache path and full program count checks as the upgrade and two-disc
+tests. Each successful direct launch must add exactly one session.
+Preparation and refusal to start with damaged files must add none.
+Keep checking sound after both launches so a device interruption on the
+first start still leaves evidence of the repair.
+
+On 27 December an independent PowerShell check compared the first 12
+lines of each of 32 Windows logs with four installations on disk. All
+32 matched the expected game directory, card, quick-save directory,
+program and library counts, and cache path. All 96 substitutions of
+another slot failed. Counts alone would have accepted 18 substitutions:
+both US installations loaded 75 programs from 12 files. This comparison
+covered launch configuration only. The first US upgrade attempt still
+has one recorded underrun.
 
 `0c5cc23` Windows, Linux and macOS jobs `158483693549` / `158483694458`
 / `158494393639`:
@@ -2195,6 +3998,33 @@ was again stereo frame 2,374,801. At frame 4200 the port recording
 showed the moving bike and the PCSX2 recording showed the **Data is
 corrupted** dialog. Both cards retained their hashes. The issue also
 occurs without a Windows GPU or presentation thread.
+
+Comparing the rebuilt cards page by page found differences in only
+three files and one directory entry. The main replay occupies pages
+3040–3053. Page 3056 reports the size of `icon0.ico` (11,210 bytes
+for the port, 11,174 for PCSX2); the icon data differ on 3063–3079.
+The 320-byte `thumbnail` also differs on 3080. `icon.sys` is identical.
+I verified the main file's directory entry on page 3038 and followed
+the allocation table on both cards. Both chains run from cluster 1479
+through 1485, ending there. All 14 pages per card passed ECC, including
+the 256 padding bytes on the last page. For each card the checker
+rejected 112 single-bit changes in memory, one in the data and one in
+the parity bytes of each 128-byte section.
+
+For the next check I computed two additional card digests, exchanging
+only those 14 pages with their spare bytes. An independent pass in
+16-page blocks produced the same two digests. Both differ from the
+originals and from one another. The profile, garage, directory entries,
+icon and thumbnail stay with the receiving card. No original was
+modified. These are fixture checks only.
+
+Use the two existing Linux traces as controls. Group reads of the
+changed pages by refresh, separating the first preview from the final
+confirmation at 2940. For each crossed case compare the menu through
+2880, motion from 3480, the image at 4200 and the full chip audio with
+both controls. If both crossed cases fail, file consistency or a
+dependency on both files remains possible. The Play result alone does
+not identify the cause of the original rejection.
 
 Optional high scales, additional field of view,
 lighting, temporal reconstruction and physical effects require separate

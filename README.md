@@ -28,9 +28,14 @@ or damaged generated files. Use `--data-dir DIR` consistently for a custom profi
 After an update, keep the same profile and run `--prepare` with the new
 package. An interrupted setup can be resumed with that same command.
 If preparation times out, close other CPU-intensive applications and retry.
-The development launcher allows 30–60 minutes for Twin Ring Motegi based
-on the time needed for the first track. It checks the compiled programs
-again before marking setup complete.
+The development launcher allows 30 minutes for the first track. If the
+game finished compiling a batch of vector programs in the last ten minutes,
+it gets another 30 minutes. Twin Ring Motegi gets 30–60 minutes based on
+the first track's duration. Setup checks the compiled programs again before
+marking the installation complete.
+On Windows, a second launch waits up to 30 minutes for the first to finish.
+If the preparation logs show progress, it can wait up to three hours in
+total. Close any running session before starting another one.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with
@@ -179,6 +184,7 @@ The repository and host-tools workflow contain no game data.
   improvements and Tourist Trophy fixes. The development build keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
+  The optional readback log now separates GPU waits from writing screenshots.
   The Motegi save test also checks directory timestamps and implements the
   memory card parity rules documented in Samir Nuri and exoteric33's
   [mcformat.py](https://github.com/exoteric33/ps2-native-recomp/blob/157e1781de61c1b338986a8f6350024838c048f1/scripts/mcformat.py)
