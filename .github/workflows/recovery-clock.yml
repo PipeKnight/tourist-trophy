@@ -14,4 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/RecoveryClock.py local/runtime/host
+      - run: python3 -uB tests/RecoveryClock.py local/runtime/host history reserve

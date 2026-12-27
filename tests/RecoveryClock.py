@@ -5,16 +5,42 @@ import subprocess
 import sys
 import tempfile
 
-from PalTiming import trial
+from PalTiming import replace, trial
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from check_movie import drift_metrics
 
 
+def recovery(source, name):
+    # Keep the short estimate for ordinary frames and sustained slowdowns.
+    # After an isolated long frame, check whether a full second of producer
+    # history still shows headroom. Once six new fields arrive they must
+    # also be keeping up. This changes neither clock deadlines nor samples.
+    if name in ("history", "reserve"):
+        source = replace(source, "    rate_.store(std::max(0.02, std::min(8.0, rate)), std::memory_order_relaxed);", "")
+        source = replace(source, "    frame_gap_.store(longest, std::memory_order_relaxed);", """
+    double observed = rate;
+    if (rate < kHealthy && longest >= .100 && speed_over(1.) > 1.1 && marks_count_ > 6) {
+        const auto& previous = back(6);
+        bool recent_pause = false;
+        for (int i = 0; i < 6; ++i)
+            recent_pause |= back(i).alive - back(i+1).alive >= .100;
+        if (recent_pause || pushed_ - previous.pushed >= kRate * (alive - previous.alive))
+            observed = 1.;
+    }
+    rate_.store(std::clamp(observed, 0.02, 8.0), std::memory_order_relaxed);
+    frame_gap_.store(longest, std::memory_order_relaxed);""")
+    if name == "reserve":
+        source = replace(source, "now >= deadline && !stalled;",
+                         "now >= deadline && (!stalled || now - last < .075);")
+    return source
+
+
 def simulate(host, name):
     pair = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp", "cpp")]
-    if name == "trial":
+    if name != "stock":
         pair = trial(*pair, startup=True)
+    pair = pair[0], recovery(pair[1], name)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "stretch.hpp").write_text(pair[0])
@@ -51,7 +77,7 @@ def simulate(host, name):
         span, crossing = drift_metrics(anchors, 50)
         assert abs(span-(max(errors)-min(errors))/48000) < .00151
         assert shift == end, (key, shift, end)
-        if name == "trial":
+        if name != "stock":
             assert all(round(heard*48) == n*960 for n, _, _, heard in anchors if n <= 1500), key
         table[key] = (dry, silence, span, bool(crossing), len(anchors), end, depth, last_slow)
     assert len(table) == 1152
@@ -75,9 +101,11 @@ def simulate(host, name):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
-    old, new = (simulate(Path(sys.argv[1]), name) for name in ("stock", "trial"))
+    policies = sys.argv[2:] or ["stock", "trial"]
+    assert policies in (["stock", "trial"], ["history", "reserve"])
+    old, new = (simulate(Path(sys.argv[1]), name) for name in policies)
     assert old.keys() == new.keys()
-    for name, table in (("stock", old), ("trial", new)):
+    for name, table in zip(policies, (old, new)):
         base = {k: v for k, v in table.items() if k[5] == 500}
         assert any(v[0] for v in base.values())
         for limit in (600, 800):
@@ -92,4 +120,10 @@ if __name__ == "__main__":
             assert len(triples) == 64 and all(len({v[6] for v in group}) == 1 for group in triples)
             print(name, limit, "different dry, silence, drift, latest normal-speed recovery",
                   *(sum(len({v[i] for v in group}) > 1 for group in triples) for i in (0,1,2,7)))
+    if policies[0] == "history":
+        assert all(old[k] == new[k] for k in old if k[5] == 500)
+        for limit in (600,800):
+            worse = [(k,old[k],new[k]) for k in old if k[5] == limit and
+                     (new[k][0] > old[k][0] or new[k][1] > old[k][1] or (new[k][3] and not old[k][3]))]
+            print("75 ms delay",limit,"regressions",len(worse),worse[:2])
     print("Paired comparisons complete. Injected stalls remain timing failures.")
