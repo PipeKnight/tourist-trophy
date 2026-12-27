@@ -7,11 +7,35 @@ import tempfile
 from LoadChange import adjust, compare, probes, replace, trial
 
 
+def paired(source):
+    # Do not mistake alternating device-sized batches or deadlines for a
+    # rate change. Three two-field windows must each agree with the mean.
+    # Reject pauses followed by catch-up bursts even if their totals match.
+    first = source.index("        const auto frames = pushed_ - back(1).pushed;")
+    last = source.index("        if (steady) {",first)
+    return source[:first]+"""        const double frames = (pushed_ - back(6).pushed) / 6.;
+        bool steady = period > 0. && period < .050 && frames > 0;
+        for (int i = 0; i < 6; ++i) {
+            const double dt = back(i).alive - back(i+1).alive;
+            const double count = back(i).pushed - back(i+1).pushed;
+            steady &= std::abs(dt - period) < .25 * period &&
+                      std::abs(count - frames) <= .125 * frames;
+            if (i%2 == 0) {
+                const double dt2 = back(i).alive - back(i+2).alive;
+                const double count2 = back(i).pushed - back(i+2).pushed;
+                steady &= std::abs(dt2 - 2*period) < .10 * period &&
+                          std::abs(count2 - 2*frames) <= .05 * frames;
+            }
+        }
+""" + source[last:]
+
+
 def simulate(host, policy, limit):
     pair = [(host / ("stretch."+suffix)).read_text() for suffix in ("hpp","cpp")]
     if policy != "stock":
         pair = trial(*pair, startup=True)
-    pair = probes(pair[0], adjust(pair[1],policy), policy)
+    source = adjust(pair[1], "restart" if policy == "pairs" else policy)
+    pair = probes(pair[0], paired(source) if policy == "pairs" else source, policy)
     tests = Path(__file__).parent
     cpp = (tests/"LoadChange.cpp").read_text()
     cpp = replace(cpp, "namespace {", "namespace {\nint spacing, batch;")
@@ -59,7 +83,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
-    stock, candidate = [simulate(host,p,n) for p,n in (("stock",5),("restart",6))]
+    stock, candidate = [simulate(host,p,n) for p,n in (("stock",5),("pairs",6))]
     assert stock.keys() == candidate.keys()
     failures = 0
     for mode in stock:
