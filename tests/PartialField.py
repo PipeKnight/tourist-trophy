@@ -11,13 +11,14 @@ import CheckRefill
 import CheckUnity
 
 
-def simulate(label, pair, limit):
+def simulate(label, pair, limit, *, complete=False):
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         for ext, text in zip(("hpp","cpp"), pair, strict=True):
             (work/("stretch."+ext)).write_text(text)
         exe = work/"partial"
         subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG",
+                        *(["-DCOMPLETED_FIELD"] if complete else []),
                         f"-DTEST_LIMIT={limit}","-I",work,work/"stretch.cpp",
                         Path(__file__).with_suffix(".cpp"),"-o",exe],check=True)
         data = {}
@@ -27,7 +28,7 @@ def simulate(label, pair, limit):
             assert len(values)==14 and key not in data
             data[key] = v = tuple(map(float,values[7:]))
             assert (v[3]>0) == (v[4]>0)
-        assert len(data)==5832
+        assert len(data)==(19440 if complete else 5832)
         print(label,"reached target",sum(k[4]==v[1] for k,v in data.items()),
               "dry",sum(int(v[3]) for v in data.values()),"missing",sum(int(v[4]) for v in data.values()),
               "exact",sum(v[5]<0 for v in data.values()))
@@ -46,6 +47,7 @@ def compare(after, controls):
             bad = [k for k,v in after.items() if check(before[k],v)]
             print("vs",label,reason,len(bad),"fields",Counter(k[2] for k in bad),
                   "target",Counter(k[4] for k in bad),"pause",Counter(k[-1] for k in bad))
+            print("By request tick",Counter(k[5] for k in bad))
             for k in bad[:3]:
                 print(k,before[k],after[k])
             failures += len(bad)

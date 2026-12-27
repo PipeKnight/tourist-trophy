@@ -2,7 +2,7 @@ name: Compare pauses after a partial audio field
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/PartialField.py, tests/PartialField.cpp]
+    paths: [tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/CheckField.py local/runtime/host
+      - run: python3 -uB tests/CompletedField.py local/runtime/host
