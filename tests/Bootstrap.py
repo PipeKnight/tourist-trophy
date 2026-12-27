@@ -1,6 +1,7 @@
 """Race the compiled EnsureTools methods in two unmodified package copies."""
 from contextlib import ExitStack
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -17,10 +18,11 @@ from launcher_zip import open_zip
 def check(root, packages):
     standalone = packages / "TouristTrophy-Windows-x64.exe"
     easy = packages / "TouristTrophy-Easy-Setup-Windows-x64.zip"
-    assert hashlib.sha256(standalone.read_bytes()).hexdigest() == "39d9c74c0ecd868f4bd90ca16d62a07f9402959a88001f80a367bd599c94cf46"
-    assert hashlib.sha256(easy.read_bytes()).hexdigest() == "0eb3ddc1e722d854ff1fd1825b1840ce68da173c05535fbb7703c0c509fda437"
+    assert hashlib.sha256(standalone.read_bytes()).hexdigest() == "f309f4ac67b3d68fee5b428df8dd51f147f119a4b35fc26c2fd778ddc11c02dd"
+    assert hashlib.sha256(easy.read_bytes()).hexdigest() == "2f0b50c4c74989008aeed5962f1c3ad91ccd3adc7ad39ce1f066840a9d85c5bf"
     with zipfile.ZipFile(easy) as archive:
         installed = Path(archive.extract(standalone.name, root))
+        declaration = Path(archive.extract("recomplauncher.json", root))
     assert installed.read_bytes() == standalone.read_bytes()
     tools = root / "player [PAL]" / "cache" / "portable"
     keys = tools.parents[1] / "keys.ini"
@@ -75,7 +77,21 @@ def check(root, packages):
         else:
             assert not p.returncode and b"Installer interval " in p.stdout, p
 
-    assert not tools.exists()
+    profile = json.loads(declaration.read_bytes())
+    assert profile["start"]["opens"] == "game"
+    blank = root/"blank [QA].iso"
+    blank.write_bytes(bytes(17*2048))
+    for exe in (standalone, installed):
+        for action in ("prepare","start"):
+            spec = profile[action]
+            assert spec["program"].count(exe.name) == 1
+            args = [s.replace("{input:game}",str(blank)).replace("{data}",str(keys.parent))
+                    for s in spec["args"]]
+            p = subprocess.run([exe,*args], cwd=root, stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=30)
+            assert p.returncode and b"sector 16 has no CD001" in p.stderr, p
+            assert not (keys.parent/"cache").exists() and list(keys.parent.iterdir()) == [keys]
+    print("Both EXEs rejected the blank ISO via both profile actions before creating any cache.")
     race(4)
     direct(0)
     (tools/"ninja"/"extra.txt").write_bytes(b"unexpected tool file")
@@ -87,6 +103,9 @@ def check(root, packages):
     direct(0)
     direct(1)
     print("Both EXEs verified the repaired tools. Damaged tree preserved, bindings intact.")
+    subprocess.run([tools/"python/python.exe", "-I", "-B", Path(__file__).with_name("PackageSettings.py"),
+                    root/"support-1", declaration, blank], check=True, timeout=240)
+    direct(1)
 
 
 if __name__ == "__main__":

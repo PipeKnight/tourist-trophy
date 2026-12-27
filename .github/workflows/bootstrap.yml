@@ -2,9 +2,10 @@ name: Windows package bootstrap contention
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/Bootstrap.*', .github/workflows/bootstrap.yml]
+    paths: ['tests/Bootstrap.*', tests/PackageSettings.py, .github/workflows/bootstrap.yml]
 permissions:
   actions: read
+  attestations: read
   contents: read
 jobs:
   tools:
@@ -14,14 +15,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Fetch the exact Windows archive from the desktop QA run
+      - name: Fetch the Windows archive from main and verify both attestations
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17964087931/zip" > downloads.zip
-          echo '5d895d34911a7c94949bc23673a14ff136540710d2491f9a1173c448f582dee5  downloads.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17967807391/zip" > downloads.zip
+          echo '3012573f8ef0060f6d2e29d24d4a1f4753be52ee4651659a3f687d8b7abcec11  downloads.zip' | sha256sum -c -
           python -m zipfile -e downloads.zip packages
           cd packages
           sha256sum -c SHA256SUMS
+          for file in *.exe *.zip; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
+              --source-digest 5458df5aea04fa9312e35c1e5cb7e55e823f163b --source-ref refs/heads/main
+          done
       - run: python -uB tests/Bootstrap.py packages
