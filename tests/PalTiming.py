@@ -18,6 +18,7 @@ def trial(header, source, startup=False):
     # the usual time, even if the producer seems to have recovered sooner.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
     std::int64_t copied = -1;
+    std::uint64_t delayed_head = 0;
     double plain_waiting() const { return double(head()) - copied; }
     bool stretching() const""")
     # Keep cont_ on the stock search path. If copying must stop, splice
@@ -58,10 +59,15 @@ def trial(header, source, startup=False):
             const double age = now - last_push_.load(std::memory_order_relaxed);
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
+            const auto head = stretcher_.head();
+            if (!pending) stretcher_.delayed_head = age > std::max(.022, gap+.002) ? head : 0;
+            const auto start = stretcher_.delayed_head;
+            const bool supplied = !pending || !start || (head == start && age < .050) ||
+                                  head - start >= frames;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
-                     """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
+                     """            stretcher_.preview = healthy && supplied && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
     if startup:
