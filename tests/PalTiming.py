@@ -87,7 +87,7 @@ def trial(header, source, startup=False):
 
 
 def compile_and_run(folder, name, test, warm):
-    exe = folder / test
+    exe = folder / (test + ".exe" if sys.platform == "win32" else test)
     src = Path(__file__).with_name(test + ".cpp")
     if test == "FirstRefill":
         src = folder / "first.cpp"

@@ -32,11 +32,11 @@ private:
         folder = Path(name)
         (folder / "stretch.hpp").write_text("#include <algorithm>\n"+header)
         (folder / "stretch.cpp").write_text(source)
-        exe = folder / "limits"
+        exe = folder / ("limits.exe" if sys.platform == "win32" else "limits")
         subprocess.run(["clang++", "-std=c++20", "-O3", "-ffp-contract=off", "-DNDEBUG",
                         "-I", folder, folder / "stretch.cpp", Path(__file__).with_suffix(".cpp"),
                         "-o", exe], check=True)
-        out = subprocess.run(["stdbuf", "-oL", exe], text=True, stdout=subprocess.PIPE, timeout=120)
+        out = subprocess.run([exe], text=True, stdout=subprocess.PIPE, timeout=180)
         if out.returncode:
             print(out.stdout.splitlines()[-4:])
             out.check_returncode()

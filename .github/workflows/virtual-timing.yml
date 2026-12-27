@@ -6,16 +6,39 @@ permissions:
   contents: read
 jobs:
   pal:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: [windows-2022, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/AudioLimits.py local/runtime/host
-      - run: python3 -uB tests/DoublePause.py local/runtime/host
-      - if: ${{ !cancelled() }}
-        run: python3 -uB tests/PalTiming.py local/runtime/host 32
-      - if: ${{ !cancelled() }}
-        run: python3 -uB tests/PalTiming.py local/runtime/host 64
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python tools/backend.py local/runtime --source-only
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = 'llvm-mingw-20260908-ucrt-x86_64'
+          $digest = '1bcf74d06b724aeecaa6412ca85f5b26fb1da770e7cdcefa9263c9c5c3ad34b6'
+          $installer = Get-Content -Raw local/runtime/scripts/portable.ps1
+          if (!$installer.Contains("$name.zip") -or !$installer.Contains($digest)) { throw 'Compiler pin changed' }
+          curl.exe -fsSL --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/$name.zip" -o local/compiler.zip
+          if ($LASTEXITCODE -or (Get-FileHash local/compiler.zip).Hash -ne $digest) { throw 'Compiler archive' }
+          tar.exe -xf local/compiler.zip -C local
+          if ($LASTEXITCODE) { throw 'Compiler extraction' }
+          $bin = (Resolve-Path "local/$name/bin").Path
+          if ((Get-FileHash "$bin/clang++.exe").Hash -ne '93303edd5791e4b60682f819267a34c349e5f52d052d067e006e76d21cc82ea4') { throw 'Compiler binary' }
+          $bin >> $env:GITHUB_PATH
+      - if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
+      - run: clang++ --version
+      - run: python -uB tests/AudioLimits.py local/runtime/host
+      - run: python -uB tests/DoublePause.py local/runtime/host
+      - run: python -uB tests/PalTiming.py local/runtime/host 32
+      - run: python -uB tests/PalTiming.py local/runtime/host 64

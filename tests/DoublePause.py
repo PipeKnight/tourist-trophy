@@ -16,11 +16,11 @@ def verify(host, candidate):
         folder = Path(name)
         (folder / "stretch.hpp").write_text(header)
         (folder / "stretch.cpp").write_text(source)
-        exe = folder / "pair"
+        exe = folder / ("pair.exe" if sys.platform == "win32" else "pair")
         subprocess.run(["clang++", "-std=c++20", "-O3", "-ffp-contract=off", "-DNDEBUG",
                         "-I", folder, folder / "stretch.cpp", Path(__file__).with_suffix(".cpp"),
                         "-o", exe], check=True)
-        out = subprocess.run(["stdbuf", "-oL", exe], text=True, stdout=subprocess.PIPE, timeout=30)
+        out = subprocess.run([exe], text=True, stdout=subprocess.PIPE, timeout=60)
         if out.returncode:
             print(out.stdout.splitlines()[-6:])
             out.check_returncode()
