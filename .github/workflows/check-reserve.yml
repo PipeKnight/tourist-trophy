@@ -1,0 +1,19 @@
+name: Check the paired mixer at the low-depth recovery boundary
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/CheckReserve.py, .github/workflows/check-reserve.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/CheckReserve.py local/runtime/host clocks
+      - if: ${{ !cancelled() }}
+        run: python3 -uB tests/CheckReserve.py local/runtime/host uneven
