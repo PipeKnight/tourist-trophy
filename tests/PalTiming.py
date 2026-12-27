@@ -12,10 +12,10 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def trial(header, source, reserve=False):
-    # Keep the ordinary nominal cursor as protection against an extended
-    # stall. For at most two calls let the listener hear the continuation.
-    # If production has resumed, the existing pull(1) restores cont_.
+def trial(header, source):
+    # Keep the stock tempo, input cursor, smoothing and reserve decisions.
+    # Only the selected audio changes. Let pull(1) release the reserve at
+    # the usual time, even if the producer seems to have recovered sooner.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
     double plain_waiting() const { return double(head()) - cont_; }
     bool stretching() const""")
@@ -29,16 +29,13 @@ def trial(header, source, reserve=False):
             const double age = now - last_push_.load(std::memory_order_relaxed);
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
-            const bool recovered_copy = pending && healthy && age < .022 &&
-                actual >= 1856 + gap * kRate && tempo == 1.0;
-            stretcher_.preview = healthy && frames == 1024 &&
-                (!stretcher_.stretching() || pending) && tempo < .995 &&
-                age > std::max(.022, gap+.002) && age < .050 &&
-                actual >= frames + Stretcher::lookahead();
-            if (!recovered_copy && tempo > before && stretcher_.stretching()) {""")
-    if reserve:
-        source = replace(source, "actual >= 1856 + gap * kRate",
-                         "actual >= 1856 + frames + std::max(gap, .020) * kRate")
+            const bool start_copy = !stretcher_.stretching() && tempo < .995 &&
+                age > std::max(.022, gap+.002) && age < .050;
+            if (tempo > before && stretcher_.stretching()) {""")
+    source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
+                     """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
+                (pending || start_copy) && actual >= frames + Stretcher::lookahead();
+            made = stretcher_.pull(out, frames, tempo);""")
     return header, source
 
 
@@ -69,12 +66,15 @@ def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
     results = {}
-    for name, pair in (("stock", (header, source)), ("reserve", trial(header, source, True))):
+    for name, pair in (("stock", (header, source)), ("natural", trial(header, source))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
             results[name] = compile_and_run(folder, name, "PalRefill")
+            if name == "natural":
+                cases = compile_and_run(folder, name, "PalTiming")
+                compile_and_run(folder, name, "Test-AudioResume")
     stock = results.pop("stock")
     for name, table in results.items():
         assert stock.keys() == table.keys()
@@ -87,8 +87,8 @@ def main(host):
             print(duration, "ms: total, dry before/after, exact before/after",
                   len(part), *(sum(t[k][0] for k in part) for t in (stock,table)),
                   *(sum(t[k][4] < 0 for k in part) for t in (stock,table)))
-        if name == "reserve":
-            assert not worse and not slower
+        assert not worse and not slower
+        assert all(row[1:] == (0,0,0,0,0) for row in cases)
 
 
 if __name__ == "__main__":
