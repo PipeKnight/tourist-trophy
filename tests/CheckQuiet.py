@@ -17,8 +17,9 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
-    floor = {"normal": "5.", "emergency": "config_.max_ratio"}[mode]
-    return replace(source, "            const bool start_copy =",
+    floor = {"normal": "5.", "emergency": "config_.max_ratio",
+             "resume": "config_.max_ratio", "one": "config_.max_ratio"}[mode]
+    source = replace(source, "            const bool start_copy =",
                    """            // No new samples since the previous callback. At most three
             // blocks remain, including the search window. Preserve the
             // outgoing PCM through preview while waiting for the producer.
@@ -27,6 +28,16 @@ def variant(source, mode):
                 waiting_ms * 48 <= 3 * frames)
                 tempo = std::min(tempo, 1. / """ + floor + """);
             const bool start_copy =""")
+    if mode in ("normal","emergency"):
+        return source
+    # When the input returns promptly, use the actual unplayed samples
+    # to decide whether the provisional WSOLA cursor is still needed.
+    gate = "actual >= (kFloorMs + gap * 1000.) * 48" if mode == "resume" else "actual >= Stretcher::lookahead()"
+    return replace(source, "            if (!caught_up && tempo > before && stretcher_.stretching()) {",
+                   """            const bool cancel = pending && healthy && frames == 1024 &&
+                age >= 0. && age < dt && age < .022 && !start && """ + gate + """;
+            if (cancel) tempo = 1.;
+            if (!cancel && !caught_up && tempo > before && stretcher_.stretching()) {""")
 
 
 def jitter(work):
@@ -82,7 +93,7 @@ def check(host):
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
         (work/"stretch.hpp").write_text("#define QA_PAIRED_PLAYBACK\n"+header)
-        for mode in ("unity","normal","emergency"):
+        for mode in ("unity","resume","one"):
             cpp = variant(base,mode)
             print(mode,hashlib.sha256((header+"\0"+cpp).encode()).hexdigest())
             (work/"stretch.cpp").write_text(cpp)
@@ -93,6 +104,7 @@ def check(host):
             if mode == "unity":
                 ref, before = samples, table
                 assert len(lost) == 56 and sum(v[1] for v in table.values()) == 244736
+                assert sum(v[0]<0 for v in samples.values()) == 1976
             worse = [k for k,v in table.items() if v[1] > before[k][1] or v[2] < min(.999,before[k][2])]
             changed = [k for k,v in samples.items() if v[0] >= 0 and ref[k][0] < 0]
             slower = [k for k,v in samples.items() if v[1] < min(.999,ref[k][1])]
@@ -102,6 +114,8 @@ def check(host):
                   "slower",len(slower),"peak queue",max(v[2] for v in samples.values()))
             for k in changed[:3]:
                 print("Changed PCM", k,ref[k],samples[k])
+            for k in slower[:3]:
+                print("Slower", k,ref[k],samples[k])
             print(mode,"rejected" if lost or worse or changed or slower else "passed both checks")
 
 
