@@ -9,13 +9,14 @@ import CheckUnity
 import PartialField
 
 
-def check(host, candidate):
+def check(host, candidate, *, arriving=False):
     stock = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     with patch.object(CheckRefill,"recovered",CheckUnity.recovered):
         unity = CheckUnity.candidate(*stock, True)
-    controls = {"stock":PartialField.simulate("stock",stock,5,complete=True),
-                "unity":PartialField.simulate("unity",unity,7,complete=True)}
-    after = PartialField.simulate("trial",candidate(*stock,True),7,complete=True)
+    options = dict(complete=not arriving, arriving=arriving)
+    controls = {"stock":PartialField.simulate("stock",stock,5,**options),
+                "unity":PartialField.simulate("unity",unity,7,**options)}
+    after = PartialField.simulate("trial",candidate(*stock,True),7,**options)
     assert not PartialField.compare(after, controls)
 
 

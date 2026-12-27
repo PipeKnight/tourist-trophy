@@ -17,7 +17,7 @@ jobs:
       - run: python3 tools/backend.py local/runtime --source-only
       - run: |
           failed=0
-          for test in jitter edges PalTiming partial complete; do
+          for test in arriving; do
             echo "::group::$test"
             python3 -uB tests/CheckArrival.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"

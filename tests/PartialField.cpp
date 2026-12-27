@@ -1,10 +1,35 @@
-// Stop after the first SPU2 batch of a field. The producer's six-field
-// estimate can still report full speed throughout the interruption.
+// Pause before or during a field, or just after publishing it. The producer
+// can still report full speed throughout the interruption.
 #define REFILL_TEST
 #include "PalTiming.cpp"
 
 int main() {
     for (bool inverse : {false,true}) for (int warmup : {32,64})
+#ifdef ARRIVING_FIELD
+    // A PAL field every device period consumes 64 frames of headroom per
+    // request. The device sees new data, but the queue is shrinking.
+    for (int fields : {12,20,24}) for (int gap : {10,21,23})
+    for (int depth : {3712,3840,4096,4736})
+    for (int phase : {1,384,959}) for (int batch : {128,480,928,960})
+    for (int pause : {0,100,150,224}) {
+        const int start = fields*block, first = start+phase, key = phase;
+        const int resume = start+48*pause+(batch==field ? field : 0);
+        const int target = depth;
+        Test x(inverse,depth,gap,phase,warmup,TEST_LIMIT);
+        for (int i=0; i<fields; ++i) {
+            const int t = i*block;
+            if (i) x.push(field,t);
+            x.pipe.frame(x.clock(t));
+            x.pipe.note_wait((block-480)/double(rate));
+            x.render(t+phase);
+        }
+        x.push(batch,start);
+        if (batch==field) {
+            x.pipe.frame(x.clock(start));
+            x.pipe.note_wait(.010);
+        }
+        require(!x.pipe.stats().dry,"prelude dry");
+#else
     for (int fields : {5,6,7}) for (int gap : {10,21,23})
     for (int target : {2144,2176,2208,2656,2688,2720,3040,3072,3104})
 #ifdef COMPLETED_FIELD
@@ -30,13 +55,14 @@ int main() {
         const int start = (fields+1)*field, resume = start+48*pause;
         if (batch) x.push(batch,start);
         require(fields*block+phase < std::min(first,start) && !x.pipe.stats().dry, "prelude clock or dry");
+#endif
         const double before = x.pipe.queued_ms()*48;
         const int early = x.mismatch;
         int next = resume;
         double tempo = -1;
         for (int t = first; t < resume+rate; t += block) {
             while (next <= t) {
-                x.push(next == resume ? field-batch : field,next);
+                x.push(next == resume && batch < field ? field-batch : field,next);
                 x.pipe.frame(x.clock(next));
                 x.pipe.note_wait(.010);
                 next += field;
@@ -47,8 +73,8 @@ int main() {
         x.taps();
         const auto s = x.pipe.stats();
         require(!s.dropped && s.slowest >= 1./TEST_LIMIT-1e-8, "overflow or cap");
-        std::printf("%d %d %d %d %d %d %d %d %.6f %.9f %llu %llu %d %.9f\n",
-                    inverse,warmup,fields,gap,target,key,pause,early,before,tempo,
+        std::printf("%d %d %d %d %d %d %d %d %d %.6f %.9f %llu %llu %d %.9f\n",
+                    inverse,warmup,fields,gap,target,key,batch,pause,early,before,tempo,
                     (unsigned long long)s.dry,(unsigned long long)s.silence,x.mismatch,x.pipe.tempo());
     }
 }

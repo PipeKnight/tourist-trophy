@@ -27,8 +27,8 @@ if __name__ == "__main__":
         raise SystemExit("Require assertions")
     host, suite = Path(sys.argv[1]),sys.argv[2]
     with patch.object(CheckHop,"candidate",candidate):
-        if suite == "complete":
-            CompletedField.check(host,candidate)
+        if suite in ("complete","arriving"):
+            CompletedField.check(host,candidate,arriving=suite=="arriving")
         elif suite == "partial":
             with patch.object(CheckField,"candidate",candidate):
                 CheckField.partial(host)

@@ -11,25 +11,29 @@ import CheckRefill
 import CheckUnity
 
 
-def simulate(label, pair, limit, *, complete=False):
+def simulate(label, pair, limit, *, complete=False, arriving=False):
+    assert not (complete and arriving)
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         for ext, text in zip(("hpp","cpp"), pair, strict=True):
             (work/("stretch."+ext)).write_text(text)
-        exe = work/"partial"
+        exe = work/("partial.exe" if sys.platform=="win32" else "partial")
         subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG",
                         *(["-DCOMPLETED_FIELD"] if complete else []),
+                        *(["-DARRIVING_FIELD"] if arriving else []),
                         f"-DTEST_LIMIT={limit}","-I",work,work/"stretch.cpp",
                         Path(__file__).with_suffix(".cpp"),"-o",exe],check=True)
         data = {}
         for row in subprocess.check_output([exe],text=True,timeout=240).splitlines():
             values = row.split()
-            key = tuple(map(int,values[:7]))
-            assert len(values)==14 and key not in data
-            data[key] = v = tuple(map(float,values[7:]))
+            key = tuple(map(int,values[:8]))
+            assert len(values)==15 and key not in data
+            data[key] = v = tuple(map(float,values[8:]))
             assert (v[3]>0) == (v[4]>0)
-        assert len(data)==(19440 if complete else 5832)
-        print(label,"reached target",sum(k[4]==v[1] for k,v in data.items()),
+        assert len(data)==(6912 if arriving else 19440 if complete else 5832)
+        if not arriving:
+            assert all(k[4]==v[1] for k,v in data.items())
+        print(label,"schedules",len(data),"starting queues",min(v[1] for v in data.values()),max(v[1] for v in data.values()),
               "dry",sum(int(v[3]) for v in data.values()),"missing",sum(int(v[4]) for v in data.values()),
               "exact",sum(v[5]<0 for v in data.values()))
         print("Dry by pause",Counter(k[-1] for k,v in data.items() if v[3]))
@@ -48,6 +52,7 @@ def compare(after, controls):
             print("vs",label,reason,len(bad),"fields",Counter(k[2] for k in bad),
                   "target",Counter(k[4] for k in bad),"pause",Counter(k[-1] for k in bad))
             print("By request tick",Counter(k[5] for k in bad))
+            print("By batch",Counter(k[6] for k in bad))
             for k in bad[:3]:
                 print(k,before[k],after[k])
             failures += len(bad)
