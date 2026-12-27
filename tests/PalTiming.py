@@ -31,11 +31,15 @@ def trial(header, source):
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
             const auto head = stretcher_.head();
-            if (!pending) stretcher_.before_pause = head;
+            // A historical gap can also limit tempo while fresh input
+            // continues at 960 frames per field. In that case there was
+            // no overdue producer from which to demand a catch-up burst.
+            if (!pending) stretcher_.before_pause = age > std::max(.022, gap+.002) ? head : 0;
             // After a stall, one partial field is not evidence that the
             // producer can replenish a full device request. Allow the
             // initial short gap and require a catch-up burst afterwards.
-            const bool sufficient = !pending || (head == stretcher_.before_pause && age < .050) ||
+            const bool sufficient = !pending || !stretcher_.before_pause ||
+                (head == stretcher_.before_pause && age < .050) ||
                 head - stretcher_.before_pause >= frames;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
@@ -112,12 +116,15 @@ def main(host):
         print(name, "slower recovery:", len(slower), slower[:3])
         for duration in (12,60,100,150,224):
             part = [k for k in stock if k[4] == duration]
+            assert len(part) == 432, (duration, len(part))
             print(duration, "ms: total, dry before/after, exact before/after",
                   len(part), *(sum(t[k][0] for k in part) for t in (stock,table)),
                   *(sum(t[k][4] < 0 for k in part) for t in (stock,table)))
             if duration == 12:
-                misses = [(k, table[k]) for k in part if table[k][4] >= 0]
+                misses = [(k, table[k]) for k in part if table[k][4] != -1]
                 print("Short retry mismatches", len(misses), misses[:5])
+                assert not misses, "Incomplete sample recovery after the 12 ms retry"
+                print("12 ms retry: 432/432 exact PCM matches")
         assert not worse and not slower and not differences
         assert all(row[1:] == (0,0,0,0,0) for row in cases)
 
