@@ -1,0 +1,17 @@
+name: PAL reserve at the first refill
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/RefillBoundary.*', .github/workflows/refill-boundary.yml]
+permissions:
+  contents: read
+jobs:
+  reserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/RefillBoundary.py local/runtime/host
