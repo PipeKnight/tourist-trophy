@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup
+from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup, verify_session
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
@@ -18,6 +18,39 @@ from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
 
 
 class PackageEntries(unittest.TestCase):
+    def test_mounted_card_matches_player_and_region(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            data = Path(tmp).resolve() / "player"
+            log = data / "logs/session.log"
+            log.parent.mkdir(parents=True)
+            for program, card, mode, cycles, pictures, seconds in (
+                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 2949134438, 594, "9.86"),
+                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960588, 595, "11.86")):
+                mounted = f"[mc] card in slot 1: {data / card}\n"
+                reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                        f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
+                        f"{mounted}[pace] {pictures} new pictures in 600 refreshes\n"
+                        f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached\n"
+                        f"{reads}[audio] the device got {seconds} s of sound in {seconds} s; "
+                        "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
+                        f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
+                log.write_text(text, encoding="utf-8")
+                verify_session(log, program)
+                other = "TouristTrophy.ps2" if program == desktop.EUROPE else "TouristTrophy-PAL.ps2"
+                for bad in ("", mounted*2, mounted.replace(card, other),
+                            mounted.replace(str(data), str(data.parent / "other")),
+                            mounted.replace(".ps2", ".fresh.ps2"), mounted.rstrip()+" (new, unformatted)\n"):
+                    log.write_text(text.replace(mounted, bad), encoding="utf-8")
+                    with self.subTest(program=program, mount=bad), self.assertRaisesRegex(RuntimeError, "mounted card"):
+                        verify_session(log, program)
+                for usage in ("", reads*2, reads.replace("391", "0"),
+                              reads+reads.replace("0 page writes", "1 page writes"),
+                              reads.replace("0 block erases", "1 block erases")+reads):
+                    log.write_text(text.replace(reads, usage), encoding="utf-8")
+                    with self.subTest(program=program, usage=usage), self.assertRaisesRegex(RuntimeError, "read-only"):
+                        verify_session(log, program)
+
     def test_windows_install_commands(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"
         exe = "TouristTrophy-Windows-x64.exe"

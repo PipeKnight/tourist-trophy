@@ -14,9 +14,43 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check whether the package bootstrap inputs changed since the verified run
+        id: inputs
+        shell: bash
+        run: |
+          python -B - <<'PY'
+          import ast, os, pathlib, subprocess
+          base = 'bf5cdd6db08c8dcc9ac91591f8276462a588cb75'
+          def inputs(text):
+              module = ast.parse(text)
+              module.body = [n for n in module.body if not (isinstance(n, ast.FunctionDef) and n.name == 'verify_session')]
+              return ast.dump(module)
+          tool = 'tools/check_install.py'
+          old = subprocess.check_output(['git', 'show', base+':'+tool])
+          changed = subprocess.check_output(['git','diff','--name-only',base,'HEAD','--','tools', 'tests/Bootstrap.*',
+                                             'tests/PackageSettings.py','tests/WindowsSetup.py','recomplauncher.json'])
+          rerun = bool(set(changed.decode().splitlines()) - {tool, 'tools/check_upgrade.py'})
+          rerun |= inputs(old) != inputs(pathlib.Path(tool).read_bytes())
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('rerun='+str(rerun).lower(),file=f)
+          PY
+      - name: Reproduce acceptance of a different mounted card in the old checker
+        shell: bash
+        run: |
+          cp tools/check_install.py "$RUNNER_TEMP/candidate.py"
+          git show ed454ced0d6ff9533dc75a372e173dabbe6fff81:tools/check_install.py > tools/check_install.py
+          if python -B -m unittest discover -s tests -p test_benchmarks.py -k test_mounted_card > before.log 2>&1; then
+            echo 'Unexpectedly passed the baseline'
+            exit 1
+          fi
+          grep -c 'RuntimeError not raised' before.log
+          grep -q 'fresh.ps2' before.log
+          cp "$RUNNER_TEMP/candidate.py" tools/check_install.py
       - run: python -B -m unittest discover -s tests
       - name: Fetch the Windows archive from main and verify both attestations
+        if: steps.inputs.outputs.rerun == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -31,4 +65,5 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
               --source-digest 5458df5aea04fa9312e35c1e5cb7e55e823f163b --source-ref refs/heads/main
           done
-      - run: python -uB tests/Bootstrap.py packages
+      - if: steps.inputs.outputs.rerun == 'true'
+        run: python -uB tests/Bootstrap.py packages

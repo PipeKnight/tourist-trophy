@@ -110,9 +110,16 @@ def check_launch_cache(log, slot, program, count):
 
 def verify_session(log, program=USA):
     """Check the 600-refresh installed-player smoke run, including the output device."""
-    text = log.read_text(errors="replace")
-    if ("[mc] card in slot 1" not in text or not re.search(
-            r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text)):
+    text = log.read_text(encoding="utf-8", errors="replace")
+    # The command line only reports the basename. A damaged card can
+    # also cause the guest to open a different file during startup.
+    card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+    expected = log.resolve().parent.parent / card
+    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", text, re.M)
+    if len(mounts) != 1 or Path(mounts[0]) != expected:
+        raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
+    usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
+    if len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0]):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
