@@ -1,8 +1,8 @@
-name: Compare pauses before and after the next audio batch
+name: Check audio pauses near the full-speed threshold
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckSupply.py, tests/CheckArrival.py, tests/PartialField.py, tests/PartialField.cpp, tests/CompletedField.py]
+    paths: [tests/PacedField.py, tests/PartialField.py, tests/PartialField.cpp, .github/workflows/check-quiet.yml]
 permissions:
   contents: read
 jobs:
@@ -15,11 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: |
-          failed=0
-          for test in arriving jitter edges PalTiming partial complete; do
-            echo "::group::$test"
-            python3 -uB tests/CheckSupply.py local/runtime/host "$test" || failed=1
-            echo "::endgroup::"
-          done
-          exit "$failed"
+      - run: python3 -uB tests/PacedField.py local/runtime/host

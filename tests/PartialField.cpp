@@ -5,7 +5,38 @@
 
 int main() {
     for (bool inverse : {false,true}) for (int warmup : {32,64})
-#ifdef ARRIVING_FIELD
+#ifdef PACED_FIELD
+    // Keep the device clock fixed. Vary the rate of complete PAL fields
+    // either side of 98%, or resume normal speed near the sixth field.
+    for (int fields : {24,42,60}) for (int gap : {10,21,23})
+    for (int depth : {3712,4096,4736})
+    for (int phase : {1,384,959}) for (int batch : {128,480,928,960})
+    for (int pause : {0,100,150,224}) {
+        const auto stamp = [](int i, int total) {
+            const int slow = std::min(i, total - PACED_RECENT);
+            return slow*PACED_FIELD + (i-slow)*field;
+        };
+        const int start = stamp(fields,fields), target = depth, key = phase;
+        const int resume = start+48*pause+(batch==field ? field : 0);
+        Test x(inverse,depth,gap,phase,warmup,TEST_LIMIT);
+        int first = phase;
+        for (int i=0; i<fields; ++i) {
+            const int t = stamp(i,fields);
+            if (i) x.push(field,t);
+            x.pipe.frame(x.clock(t));
+            x.pipe.note_wait((stamp(i+1,fields)-t-480)/double(rate));
+            while (first<stamp(i+1,fields)) {
+                x.render(first);
+                first += block;
+            }
+        }
+        require(first>=start && first<start+block && !x.pipe.stats().dry,"paced prelude");
+        x.push(batch,start);
+        if (batch==field) {
+            x.pipe.frame(x.clock(start));
+            x.pipe.note_wait(.010);
+        }
+#elif defined(ARRIVING_FIELD)
     // A PAL field every device period consumes 64 frames of headroom per
     // request. The device sees new data, but the queue is shrinking.
     for (int fields : {12,20,24}) for (int gap : {10,21,23})

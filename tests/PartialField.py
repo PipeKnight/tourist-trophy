@@ -11,8 +11,8 @@ import CheckRefill
 import CheckUnity
 
 
-def simulate(label, pair, limit, *, complete=False, arriving=False):
-    assert not (complete and arriving)
+def simulate(label, pair, limit, *, complete=False, arriving=False, paced=None):
+    assert sum(map(bool,(complete,arriving,paced))) <= 1
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         for ext, text in zip(("hpp","cpp"), pair, strict=True):
@@ -21,6 +21,7 @@ def simulate(label, pair, limit, *, complete=False, arriving=False):
         subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG",
                         *(["-DCOMPLETED_FIELD"] if complete else []),
                         *(["-DARRIVING_FIELD"] if arriving else []),
+                        *([f"-DPACED_FIELD={paced[0]}",f"-DPACED_RECENT={paced[1]}"] if paced else []),
                         f"-DTEST_LIMIT={limit}","-I",work,work/"stretch.cpp",
                         Path(__file__).with_suffix(".cpp"),"-o",exe],check=True)
         data = {}
@@ -30,8 +31,8 @@ def simulate(label, pair, limit, *, complete=False, arriving=False):
             assert len(values)==15 and key not in data
             data[key] = v = tuple(map(float,values[8:]))
             assert (v[3]>0) == (v[4]>0)
-        assert len(data)==(6912 if arriving else 19440 if complete else 5832)
-        if not arriving:
+        assert len(data)==(5184 if paced else 6912 if arriving else 19440 if complete else 5832)
+        if not (arriving or paced):
             assert all(k[4]==v[1] for k,v in data.items())
         print(label,"schedules",len(data),"starting queues",min(v[1] for v in data.values()),max(v[1] for v in data.values()),
               "dry",sum(int(v[3]) for v in data.values()),"missing",sum(int(v[4]) for v in data.values()),
