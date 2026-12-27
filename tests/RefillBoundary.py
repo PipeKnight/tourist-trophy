@@ -1,4 +1,5 @@
 """Compare the two reserve hypotheses against the untouched mixer."""
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -47,5 +48,7 @@ if __name__ == "__main__":
         print(label,"regressions:",len(failures),failures[:4])
         for at in sorted({k[-1] for k,_,_ in failures}):
             print("last request",at,"failures",sum(k[-1] == at for k,_,_ in failures))
+        print("Cases by depth, partial, recovery, spacing, final tempo and exact samples:",
+              Counter((k[3:7],round(v[2],4),v[3]<0) for k,_,v in failures))
         if version is trial:
             assert not failures

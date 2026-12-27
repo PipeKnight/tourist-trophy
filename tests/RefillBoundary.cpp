@@ -9,6 +9,9 @@ static void check(bool anti, int gap, int phase, int depth, int partial, int res
     x.pipe.note_wait(.048);
     const int first = 49*48, second = first+48*resume;
     int step = 0, next = first, last = -1;
+    const bool trace = !anti && gap == 21 && resume == 20 && spacing == 960 && phase == 511 &&
+                       ((depth == 3712 && partial == 928) || (depth == 4736 && partial == 960));
+    double prior = 1;
     for (int t = phase; t <= second+rate; t += (t < second ? spacing : block)) {
         while (next <= t) {
             if (!step) {
@@ -24,7 +27,14 @@ static void check(bool anti, int gap, int phase, int depth, int partial, int res
             ++step;
         }
         if (t < first) last = t;
+        const auto queue = x.pipe.queued_ms()*48;
         x.render(t);
+        const double now = x.pipe.tempo();
+        if (trace && (t < 8000 || t > second+rate-3000 || (prior == 1) != (now == 1))) {
+            std::fprintf(stderr,"depth=%d t=%d q=%.2f tempo=%.6f->%.6f shift=%.2f first_diff=%d\n",
+                depth,t,queue,prior,now,x.output-x.pipe.stats().consumed,x.mismatch);
+        }
+        prior = now;
     }
     x.taps();
     const auto s = x.pipe.stats();
