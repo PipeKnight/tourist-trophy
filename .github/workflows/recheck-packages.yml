@@ -46,6 +46,7 @@ jobs:
             '.head_sha == $rev and .head_branch == "main" and .conclusion == "success" and .run_attempt == 1'
           gh api "$api/runs/$RUN/artifacts" > manifest.json
           jq -e '.total_count == 3' manifest.json
+          mkdir -p local/artifacts
           for os in macOS-ARM64 Linux-X64 Windows-X64; do
             case "$os" in
               macOS-ARM64) expected="$APPLE";;
