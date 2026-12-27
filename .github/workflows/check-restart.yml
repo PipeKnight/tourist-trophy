@@ -43,7 +43,7 @@ jobs:
       - shell: bash
         run: |
           failed=0
-          tests="DoublePause RefillBoundary PalTiming repeated Transition Feedback LongClock AudioLimits clocks SlowPause Fixed7 Steer7 uneven jitter"
+          tests="Fixed7 Steer7 SlowPause uneven DoublePause RefillBoundary PalTiming repeated Transition Feedback LongClock AudioLimits clocks jitter"
           for test in $tests; do
             echo "::group::$test"
             python -uB tests/CheckHop.py local/runtime/host "$test" || failed=1

@@ -43,6 +43,12 @@ def load(host, suite):
     adjust = module.adjust
     seen = []
 
+    def prepared(header, source, *, startup):
+        # CheckUnity also uses LoadChange.trial. Re-entering the generator
+        # inside the patched module would recursively call this same hook.
+        assert startup and [header, source] == stock
+        return pair
+
     def checked(source, policy):
         if policy == "stock":
             assert source == stock[1]
@@ -51,7 +57,7 @@ def load(host, suite):
         seen.append(policy)
         return source
 
-    with patch.object(module, "trial", candidate), patch.object(module, "adjust", checked):
+    with patch.object(module, "trial", prepared), patch.object(module, "adjust", checked):
         if suite == "uneven":
             with patch.object(module, "paired", lambda source: source):
                 CheckReserve.uneven(host)
