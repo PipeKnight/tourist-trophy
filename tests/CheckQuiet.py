@@ -17,7 +17,7 @@ from PalTiming import replace
 def variant(source, mode):
     if mode == "unity":
         return source
-    if mode in ("early","confirmed","partial","burst","deadline","plain"):
+    if mode in ("early","confirmed","partial","burst","deadline","plain","guard"):
         return reserve(source,mode)
     floor = {"normal": "5.", "emergency": "config_.max_ratio",
              "resume": "config_.max_ratio", "one": "config_.max_ratio"}[mode]
@@ -51,6 +51,7 @@ def reserve(source,mode):
         "early":"age < .024",
         "deadline":"(age <= std::clamp(gap+.002,.022,.040) || age >= .032)",
         "plain":"(age <= std::clamp(gap+.002,.022,.040) || tempo == 1.)",
+        "guard":"(age <= std::clamp(gap+.002,.022,.040) || (age >= .032 && tempo == 1.))",
     }.get(mode,"(age < .024 || age >= .032)")
     amount = "head >= quiet_head + Stretcher::kHop" if mode == "partial" else "head > quiet_head"
     source = replace(source,"            const bool start_copy =", """
@@ -68,7 +69,7 @@ def reserve(source,mode):
             stretcher_.quiet_last = recent;
             if (anticipate) tempo = 1. / config_.max_ratio;
             const bool start_copy =""")
-    if mode in ("burst","deadline","plain"):
+    if mode in ("burst","deadline","plain","guard"):
         # A burst of two short fields can lift the historical gap above
         # 25 ms. A full device block and a healthy queue provide a second
         # way to release the provisional reserve.
@@ -88,7 +89,7 @@ def extra(header):
     bool preview = false;""")
 
 
-def jitter(work):
+def jitter(work, *, nearby=False, warm=64):
     # One normal field followed by a late field, then a second of regular
     # production. Compare with the exact same clock on the unmodified trial.
     cpp = work/"jitter.cpp"
@@ -120,15 +121,22 @@ int main() {
     }
 }
 """)
-    exe = work/"jitter"
+    if nearby:
+        body = cpp.read_text()
+        for a,b in (("3712,3840,4096,4128,4736,5120","3744,3872,4000,4064,4992,5088"),
+                    ("864,960,1024","848,880,928,1008"), ("1,48,192,512","24,72,160,368"),
+                    ("0,32,96,256,512,960,1440,1920","0,16,128,384,720,928,992,1536")):
+            body = replace(body,a,b)
+        cpp.write_text(body)
+    exe = work/("jitter.exe" if sys.platform=="win32" else "jitter")
     subprocess.run(["clang++", "-std=c++20", "-ffp-contract=off", "-O3", "-DNDEBUG",
-                    "-I", work, work/"stretch.cpp", cpp, "-o", exe], check=True)
+                    f"-DPRIME_BLOCKS={warm}", "-I", work, work/"stretch.cpp", cpp, "-o", exe], check=True)
     rows = subprocess.check_output([exe], text=True, timeout=120).splitlines()
     data = {}
     for line in rows:
         *k,diff,tempo,queue = line.split()
         data[tuple(map(int,k))] = (int(diff),float(tempo),float(queue))
-    assert len(data) == len(rows) == 3456
+    assert len(data) == len(rows) == (4608 if nearby else 3456)
     return data
 
 
@@ -140,32 +148,37 @@ def check(host):
         work = Path(name)
         CheckSeven.stage(Path(__file__).parent,work,"PalTiming")
         compile_test = runpy.run_path(str(work/"PalTiming.py"))["compile_and_run"]
-        for mode in ("unity","burst","deadline","plain"):
-            h = header if mode == "unity" else extra(header)
-            (work/"stretch.hpp").write_text("#define QA_PAIRED_PLAYBACK\n"+h)
-            cpp = variant(base,mode)
+        controls = {}
+        for mode in ("stock","unity","guard"):
+            h = files[0] if mode=="stock" else header if mode == "unity" else extra(header)
+            (work/"stretch.hpp").write_text(("" if mode=="stock" else "#define QA_PAIRED_PLAYBACK\n")+h)
+            cpp = files[1] if mode=="stock" else variant(base,mode)
             print(mode,hashlib.sha256((h+"\0"+cpp).encode()).hexdigest())
             (work/"stretch.cpp").write_text(cpp)
-            table = compile_test(work,mode,"FirstRefill",64)
-            lost = [k for k,v in table.items() if v[0]]
-            print("By gap, depth, partial, spacing",Counter((k[1],k[2],k[3],k[5]) for k in lost))
-            samples = jitter(work)
-            if mode == "unity":
-                ref, before = samples, table
-                assert len(lost) == 56 and sum(v[1] for v in table.values()) == 244736
-                assert sum(v[0]<0 for v in samples.values()) == 1976
-            worse = [k for k,v in table.items() if v[1] > before[k][1] or v[2] < min(.999,before[k][2])]
-            changed = [k for k,v in samples.items() if v[0] >= 0 and ref[k][0] < 0]
-            slower = [k for k,v in samples.items() if v[1] < min(.999,ref[k][1])]
-            print("First refill regressions",len(worse),worse[:3])
-            print("Jitter exact",sum(v[0]<0 for v in samples.values()),"of",len(samples),
-                  "new mismatches by delay",Counter(k[-1] for k in changed),
-                  "slower",len(slower),"peak queue",max(v[2] for v in samples.values()))
-            for k in changed[:3]:
-                print("Changed PCM", k,ref[k],samples[k])
-            for k in slower[:3]:
-                print("Slower", k,ref[k],samples[k])
-            print(mode,"rejected" if lost or worse or changed or slower else "passed both checks")
+            for warm in (64,32):
+                table = compile_test(work,mode,"FirstRefill",warm)
+                lost = [k for k,v in table.items() if v[0]]
+                if mode=="unity":
+                    assert len(lost)==56 and sum(v[1] for v in table.values())==244736
+                for nearby in (False,True):
+                    samples = jitter(work,nearby=nearby,warm=warm)
+                    print(mode,warm,"Jitter exact",sum(v[0]<0 for v in samples.values()),"of",len(samples),
+                          "peak queue",max(v[2] for v in samples.values()))
+                    if mode=="unity" and not nearby and warm==64:
+                        assert sum(v[0]<0 for v in samples.values())==1976
+                    for label in ("stock","unity"):
+                        if (label,warm,nearby) not in controls:
+                            continue
+                        ref,before = controls[label,warm,nearby]
+                        assert ref.keys()==samples.keys() and before.keys()==table.keys()
+                        worse = [k for k,v in table.items() if v[1] > before[k][1] or v[2] < min(.999,before[k][2])]
+                        changed = [k for k,v in samples.items() if v[0] >= 0 and ref[k][0] < 0]
+                        slower = [k for k,v in samples.items() if v[1] < min(.999,ref[k][1])]
+                        print(mode,"vs",label,"refill regressions",len(worse),"changed",len(changed),
+                              "slower",len(slower),"new mismatches by delay",Counter(k[-1] for k in changed))
+                        for k in changed[:2]+slower[:2]:
+                            print("Difference",k,ref[k],samples[k])
+                    controls[mode,warm,nearby] = samples,table
 
 
 if __name__ == "__main__":
