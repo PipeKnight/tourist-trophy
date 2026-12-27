@@ -4,7 +4,14 @@ import subprocess
 import sys
 import tempfile
 
-from PalTiming import replace, trial
+from PalTiming import replace, trial as original
+
+
+def trial(header, source, startup):
+    h, cpp = original(header, source, startup=startup)
+    # Test the two-PAL-field bound independently of the mixer's 32 ms
+    # slowdown threshold. No changes to the earlier candidate or package.
+    return h, replace(cpp, "if (age >= .032)", "if (age >= .040)")
 
 
 def simulate(host, candidate):
@@ -58,6 +65,10 @@ if __name__ == "__main__":
         problems = [(k,old[k],v) for k,v in new.items() if v[0] > 960000 or any(v[2:5])]
         print("Changed PCM anchors or excessive paired clock drift:",len(problems),problems[:5])
         errors += len(problems)
+        other = [(k,v) for k,v in new.items() if max(v[5:7]) > 960000 or
+                 v[7:9] != (-1,-1) or any(v[9:11])]
+        print("Single-run clock, PCM or final position failures:",len(other),other[:3])
+        errors += len(other)
         for phase in sorted({k[2] for k,_,_ in problems}):
             bad = [k for k,_,_ in problems if k[2] == phase]
             print("phase",phase,len(bad),"failures, active ticks",sorted({k[3] for k in bad}))

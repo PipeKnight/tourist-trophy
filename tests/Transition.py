@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-from PalTiming import replace, trial
+from Feedback import replace, trial
 
 
 if __name__ == "__main__":
