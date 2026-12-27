@@ -1,0 +1,17 @@
+name: PAL 46-second virtual clock
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/LongClock.*', tests/PalTiming.py, tests/PalTiming.cpp, .github/workflows/long-clock.yml]
+permissions:
+  contents: read
+jobs:
+  clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/LongClock.py local/runtime/host
