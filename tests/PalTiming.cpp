@@ -129,6 +129,7 @@ int outage(bool anti, int depth, int phase, std::vector<int> calls) {
 }
 }
 
+#ifndef REFILL_TEST
 int main() {
     for (bool anti : {false,true}) {
         int clean = 0, delayed = 0, edge = 0, burst = 0;
@@ -152,3 +153,4 @@ int main() {
                     anti, clean, delayed, edge, burst, fast);
     }
 }
+#endif

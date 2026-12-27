@@ -12,7 +12,7 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def trial(header, source):
+def trial(header, source, reserve=False):
     # Keep the ordinary nominal cursor as protection against an extended
     # stall. For at most two calls let the listener hear the continuation.
     # If production has resumed, the existing pull(1) restores cont_.
@@ -36,6 +36,9 @@ def trial(header, source):
                 age > std::max(.022, gap+.002) && age < .050 &&
                 actual >= frames + Stretcher::lookahead();
             if (!recovered_copy && tempo > before && stretcher_.stretching()) {""")
+    if reserve:
+        source = replace(source, "actual >= 1856 + gap * kRate",
+                         "actual >= 1856 + frames + std::max(gap, .020) * kRate")
     return header, source
 
 
@@ -44,7 +47,14 @@ def compile_and_run(folder, name, test):
     subprocess.run(["clang++", "-std=c++20", "-ffp-contract=off", "-O3", "-DNDEBUG",
                     "-I", folder, folder / "stretch.cpp", Path(__file__).with_name(test + ".cpp"),
                     "-o", exe], check=True)
-    text = subprocess.check_output([exe], text=True, timeout=30)
+    text = subprocess.check_output([exe], text=True, timeout=120)
+    if test == "PalRefill":
+        rows = [r.split() for r in text.splitlines()]
+        results = {tuple(map(int, r[:6])): (int(r[6]), int(r[7]), float(r[8]), float(r[9])) for r in rows}
+        assert len(rows) == len(results) == 1800
+        print(name, "refill cases", len(results), "dry", sum(v[0] for v in results.values()),
+              "missing", sum(v[1] for v in results.values()))
+        return results
     if test == "Test-AudioResume":
         print(name, "existing audio resume, quick load, outage and NTSC jitter passed")
         return
@@ -58,29 +68,27 @@ def compile_and_run(folder, name, test):
 def main(host):
     header = (host / "stretch.hpp").read_text()
     source = (host / "stretch.cpp").read_text()
-    early = replace(source, "    const bool overdue_push = ", """    if (rate > 1.0 && gap <= .022 && !stretcher_.stretching() &&
-        now - last < .050 && waiting_ms >= block + lookahead) return 1.0;
-    const bool overdue_push = """)
-    late = replace(source, "    const bool stalled = ", """    if (overdue_push && rate > 1.0 && gap <= .025 && !stretcher_.stretching() &&
-        now - last < .050 && waiting_ms >= block + lookahead) return 1.0;
-    const bool stalled = """)
     results = {}
-    for name, pair in (("stock", (header, source)), ("early", (header, early)),
-                       ("late", (header, late)), ("continuation", trial(header, source))):
+    for name, pair in (("stock", (header, source)), ("continuation", trial(header, source)),
+                       ("reserve", trial(header, source, True))):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / "stretch.hpp").write_text(pair[0])
             (folder / "stretch.cpp").write_text(pair[1])
-            results[name] = compile_and_run(folder, name, "PalTiming")
-            if name in ("stock", "continuation"):
+            results[name] = compile_and_run(folder, name, "PalRefill")
+            if name == "reserve":
+                cases = compile_and_run(folder, name, "PalTiming")
+                assert all(row[1:] == (0,0,0,0,0) for row in cases)
                 compile_and_run(folder, name, "Test-AudioResume")
-    for signal in range(2):
-        old, first, second, current = [rows[signal] for rows in results.values()]
-        assert old[1] == 0 and old[2] > 0 and old[3:] == (0, 0, 0)
-        assert first[1] == 0 and first[3:] == (4, 2, 1)
-        assert second[1:] == (0, 0, 0, 2, 1)
-        assert current[1:] == (0, 0, 0, 0, 0)
-    print("392 synthetic cases checked, including both rejected changes.")
+    stock = results.pop("stock")
+    for name, table in results.items():
+        assert stock.keys() == table.keys()
+        worse = [(k, stock[k], v) for k, v in table.items() if v[0] > stock[k][0] or v[1] > stock[k][1]]
+        slower = [(k, stock[k], v) for k, v in table.items() if v[2] < .999 and v[2] < stock[k][2]]
+        print(name, "worse dry or silence:", len(worse), worse[:3])
+        print(name, "slower recovery:", len(slower), slower[:3])
+        if name == "reserve":
+            assert not worse and not slower
 
 
 if __name__ == "__main__":

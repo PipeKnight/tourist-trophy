@@ -1,0 +1,19 @@
+name: Windows setup lock in virtual time
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/WindowsLock.py, tools/desktop.py]
+permissions:
+  contents: read
+jobs:
+  byte-lock:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -uB tests/WindowsLock.py
