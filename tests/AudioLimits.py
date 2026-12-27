@@ -15,12 +15,13 @@ def build(host, candidate):
     header = replace(header, "    bool step(double tempo);", """
 public:
     bool copying() const { return """ + ("preview" if candidate else "false") + """; }
-    std::int64_t next_source() const { return stretching_ ? cont_ : read_; }
+    std::int64_t next_source() const { return """ + ("copied >= 0 ? copied : " if candidate else "") + """stretching_ ? cont_ : read_; }
     bool bounds() const {
         const auto oldest = (std::int64_t)keep_.load();
         const auto end = (std::int64_t)head();
         return oldest >= 0 && end-oldest <= kCapacity && next_source() >= oldest &&
                next_source() <= end && position() >= oldest && position() <= end &&
+               (!stretching_ || (cont_ >= oldest && cont_ <= end)) &&
                (!stretching_ || oldest <= std::max<std::int64_t>(0, (std::int64_t)nom_-kSeek));
     }
 private:

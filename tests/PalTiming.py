@@ -17,13 +17,40 @@ def trial(header, source, startup=False):
     # Only the selected audio changes. Let pull(1) release the reserve at
     # the usual time, even if the producer seems to have recovered sooner.
     header = replace(header, "    bool stretching() const", """    bool preview = false;
-    std::uint64_t before_pause = 0;
-    std::uint64_t last_input = 0;
-    double plain_waiting() const { return double(head()) - cont_; }
+    std::int64_t copied = -1;
+    double plain_waiting() const { return double(head()) - copied; }
     bool stretching() const""")
-    source = replace(source, "    if (best == cont_) {", """    if (preview) best = cont_;
+    # Keep cont_ on the stock search path. If copying must stop, splice
+    # the outgoing samples to the stock choice, with their own correlation.
+    source = replace(source, "    if (best == cont_) {", """    if (preview) {
+        if (copied < 0) copied = cont_;
+        if (copied + 2*kHop > head) return false;
+        for (int n = 0; n < kHop; ++n) {
+            pend_[2*n] = at(copied+n,0);
+            pend_[2*n+1] = at(copied+n,1);
+        }
+        copied += kHop;
+    } else {
+    if (copied >= 0) {
+        if (copied + kHop > head) return false;
+        cont_ = copied;
+        copied = -1;
+        double aa = 0, ab = 0, bb = 0;
+        for (int n = 0; n < kHop; ++n) {
+            const double a = at(cont_+n,0) + at(cont_+n,1);
+            const double b = at(best+n,0) + at(best+n,1);
+            aa += a*a;
+            ab += a*b;
+            bb += b*b;
+        }
+        best_ncc = static_cast<float>(ab/std::sqrt(aa*bb+1e-9));
+    }
     if (best == cont_) {""")
+    source = replace(source, "    pend_pos_ = 0;", "    }\n    pend_pos_ = 0;")
+    source = replace(source, "            read_ = cont_;", """            read_ = copied >= 0 ? copied : cont_;
+            copied = -1;""")
     source = replace(source, "    earliest_ = read_;", """    preview = false;
+    copied = -1;
     earliest_ = read_;""")
     anchor = "            if (tempo > before && stretcher_.stretching()) {"
     source = replace(source, anchor, """            const bool pending = stretcher_.preview;
@@ -31,22 +58,10 @@ def trial(header, source, startup=False):
             const double age = now - last_push_.load(std::memory_order_relaxed);
             const double gap = frame_gap_.load(std::memory_order_relaxed);
             const bool healthy = rate_.load(std::memory_order_relaxed) > 1.0 && gap <= .025;
-            const auto head = stretcher_.head();
-            // A historical gap can also limit tempo while fresh input
-            // continues at 960 frames per field. In that case there was
-            // no overdue producer from which to demand a catch-up burst.
-            if (!pending) stretcher_.before_pause = age > std::max(.022, gap+.002) ? head : 0;
-            // After a stall, one partial field is not evidence that the
-            // producer can replenish a full device request. Allow the
-            // initial short gap and require a catch-up burst afterwards.
-            const bool sufficient = !pending || !stretcher_.before_pause ||
-                (head == stretcher_.before_pause && age < .050) ||
-                (head - stretcher_.before_pause >= frames && head > stretcher_.last_input);
-            stretcher_.last_input = head;
             const bool start_copy = !stretcher_.stretching() && tempo < .995 && age >= 0 && age < .050;
             if (tempo > before && stretcher_.stretching()) {""")
     source = replace(source, "            made = stretcher_.pull(out, frames, tempo);",
-                     """            stretcher_.preview = healthy && sufficient && frames == 1024 && tempo < 1.0 &&
+                     """            stretcher_.preview = healthy && frames == 1024 && tempo < 1.0 &&
                 (pending || start_copy) && actual >= frames + Stretcher::lookahead();
             made = stretcher_.pull(out, frames, tempo);""")
     if startup:

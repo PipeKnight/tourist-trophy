@@ -13,6 +13,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/AudioLimits.py local/runtime/host
       - run: python3 -uB tests/DoublePause.py local/runtime/host
       - if: ${{ !cancelled() }}
         run: python3 -uB tests/PalTiming.py local/runtime/host 32
