@@ -79,7 +79,7 @@ def image(program, *, changed=False, version="1.00", wrong=False):
 
 
 def check(stage, build):
-    assert build in ("previous","candidate","accounting")
+    assert build in ("previous","candidate","accounting","progress")
     data = stage/"player"
     setup = data/"cache/setup"
     (data/"mods").mkdir(parents=True)

@@ -15,7 +15,7 @@ from probe import check_compiler
 
 builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
 # Only the two builds above participate in the upgrade/rollback fixture.
-revisions = {**builds, "accounting":"f7491aae1178"}
+revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d"}
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
 
@@ -35,7 +35,8 @@ def verify_slot(slot, build, program):
     check_setup_logs(*logs)
     for log,frames in zip(logs,(5100 if program==app.EUROPE else 4500,6900,1),strict=True):
         cycles = frames*PAL_FIELD if program==app.EUROPE else ntsc_cycles(frames)
-        assert f"{frames} frames, {cycles} cycles: frame limit reached" in log
+        assert re.findall(r"^\[ee\] stopped after (.+)$",log,re.M)==[
+            f"{frames} frames, {cycles} cycles: frame limit reached"]
         assert "--memcard" not in log and "--load-state" not in log
     check_compiler(logs[-1],slot/"vu",False,2)
     assert not list(slot.rglob("*.ps2"))

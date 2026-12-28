@@ -13,7 +13,7 @@ import check_install as install
 
 def check(stage, program):
     build = os.environ.get("TEST_BUILD","previous")
-    assert build in ("previous","candidate","accounting")
+    assert build in ("previous","candidate","accounting","progress")
     packages = root/"local"/build
     portable, = packages.glob("*.exe")
     archive, = packages.glob("*.zip")
