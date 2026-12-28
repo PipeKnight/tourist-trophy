@@ -356,7 +356,7 @@ def check_setup(work, stage, jobs, entries):
         (slot / "game" / desktop.PROGRAM).write_bytes(fixture())
         (slot / "game" / desktop.DEPENDENCIES).write_text("Synthetic EE fixture; no IOP dependencies\n")
         desktop.compile_runner(source, backend.ROOT / "gt4", slot, compiler, jobs)
-        desktop.warm(slot, disc, compiler, "software")
+        desktop.warm(slot, disc, compiler, "software", jobs)
         desktop.publish(slot)
     game = slot / "game"
     if (game / "entries.txt").read_bytes():
@@ -376,7 +376,39 @@ def check_setup(work, stage, jobs, entries):
     return source, slot / "build"
 
 
-def check(work, jobs, entries=None):
+def check_linux_display(build, stage, program, env, script):
+    """Verify X11 geometry and the no-hardware notice on a software-only Vulkan driver."""
+    run("cmake", "--build", build, "-j", "1", "--target", "ps2fullscreentest")
+    subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1200x24 -nolisten tcp",
+                    "bash", script, build / "ps2fullscreentest", stage / "geometry.log"],
+                   timeout=90, check=True)
+    icd, = Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")
+    for api in ("auto", "vulkan", "cpu"):
+        settings = dict(env, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
+                        PS2_SDL_RENDERER="1", PS2_PREWARM_STANDARD="0", VK_DRIVER_FILES=str(icd),
+                        VK_ICD_FILENAMES=str(icd))
+        if api != "cpu":
+            settings.pop("PS2_GS")
+        if api == "vulkan":
+            settings["PS2_GPU_BACKEND"] = api
+        result = subprocess.run([build / "ps2run", program.name, "--window", "--ntsc", "--no-record",
+                                 "--frames", "90", "--game-dir", stage, "--quick-dir", stage],
+                                cwd=stage, env=settings, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace", timeout=60)
+        log = result.stdout
+        fallback = api != "cpu"
+        if (result.returncode or f"[ee] stopped after 90 frames, {ntsc_cycles(90)} cycles:" not in log or
+                "[window] presenting through SDL" not in log or
+                ("has only a software adapter" in log) != fallback or
+                ("not used (PS2_GPU_SOFTWARE_ADAPTER=1 allows it)" in log) != fallback or
+                ("[gs] WebGPU unavailable, using the software renderer" in log) != fallback or
+                log.count("[window] the player is told that no graphics card could be used") != int(fallback) or
+                log.count("[window] the player is told: F1: menu and quit") != int(not fallback)):
+            raise RuntimeError(f"Unexpected {api} software display or notices: {log[-5000:]}")
+        print(f"Linux {api}: software display, no-card warning={fallback}, F1 hint={not fallback}")
+
+
+def check(work, jobs, entries=None, x11=None):
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=work) as tmp:
         stage = Path(tmp)
@@ -421,6 +453,8 @@ def check(work, jobs, entries=None):
         for auto in (False, True):
             check_picture(runner, stage, program, env, "--ntsc", 448, auto)
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
+        if x11:
+            check_linux_display(build, stage, program, env, x11)
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env)
         check_resume_input(runner, stage, program, env)
@@ -450,9 +484,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--x11", type=Path, help="run the Linux Xvfb and software adapter checks with this script")
     parser.add_argument("--entries", type=Path, nargs=2, metavar=("IMAGE", "UNPACKED"),
                         help="exercise POSIX package launchers with a synthetic disc reader")
     args = parser.parse_args()
     if args.entries and (os.name == "nt" or not backend.BUNDLE.is_file()):
         parser.error("--entries requires a packaged Linux or macOS runtime")
-    check(args.work.resolve(), args.jobs, [p.resolve(strict=True) for p in args.entries] if args.entries else None)
+    check(args.work.resolve(), args.jobs, [p.resolve(strict=True) for p in args.entries] if args.entries else None,
+          args.x11.resolve(strict=True) if args.x11 else None)

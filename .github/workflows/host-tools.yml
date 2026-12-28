@@ -21,10 +21,10 @@ jobs:
   native:
     strategy:
       fail-fast: false
-      # At most five compiler workers; leave one for a serial QA build.
-      max-parallel: 2
+      # Use at most two workers during the parallel installer trials.
+      max-parallel: ${{ github.ref == 'refs/heads/qa/disc-contents' && 1 || 2 }}
       matrix:
-        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner || 'macos-15' }}"]
+        os: [ubuntu-24.04, windows-2022, "${{ inputs.macos_runner || 'macos-15' }}"]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
@@ -51,14 +51,14 @@ jobs:
             echo "CMAKE_PREFIX_PATH=$(brew --prefix sdl2)" >> "$GITHUB_ENV"
           else
             sudo apt-get update
-            sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin
+            sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin xvfb xauth x11-utils openbox mesa-vulkan-drivers
           fi
       - name: Build Windows x64 tools
         if: runner.os == 'Windows'
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          python tools/build.py --tools-only --jobs 3
+          python tools/build.py --tools-only --jobs 2
       - name: Build Linux x64 and macOS arm64 tools
         if: runner.os != 'Windows'
         run: |
@@ -106,7 +106,9 @@ jobs:
           cp tools/check_runtime.py local/support/tools/
           mkdir local/support/tests
           cp tests/Test-AudioResume.cpp local/support/tests/
-          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --jobs 2 --entries "${entries[@]}"
+          extra=()
+          if [ "$RUNNER_OS" = Linux ]; then extra=(--x11 tests/x11.sh); fi
+          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --jobs 2 --entries "${entries[@]}" "${extra[@]}"
       - name: Test the packaged Windows runtime with the portable toolchain
         if: runner.os == 'Windows'
         shell: pwsh
@@ -130,7 +132,7 @@ jobs:
           if ([ToolIntegrity]::Matches($probe, 'ninja')) { throw 'Corrupt tool accepted' }
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
           $env:CXX = 'clang++'
-          python local/support/tools/check_runtime.py local/desktop
+          python local/support/tools/check_runtime.py local/desktop --jobs 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$tools/python/python.exe" -I -B tests/WindowsSetup.py local/support
       - name: Attest public main builds

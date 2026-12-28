@@ -160,7 +160,7 @@ def volume(image):
                 record = block[at:at + block[at]]
                 if len(record) < 34 or len(record) != record[0] or 33 + record[32] > len(record):
                     raise RuntimeError("Invalid ISO root directory record")
-                if not record[25] & 2 and record[33:33 + record[32]].upper() in (b"TT.VOL;1", b"TT.VOL"):
+                if not record[25] & 2 and record[33:33 + record[32]].upper() == b"TT.VOL;1":
                     return extent(record)
                 at += len(record)
     raise RuntimeError("No TT.VOL file in the ISO root directory")
@@ -377,7 +377,7 @@ def remember_api(slot, log, requested):
         preference.write_text("dx12")
 
 
-def warm(slot, disc, compiler, api):
+def warm(slot, disc, compiler, api, jobs=2):
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         stage = Path(temp)
         program = program_in(slot / "game")
@@ -390,7 +390,7 @@ def warm(slot, disc, compiler, api):
             # occurs before frame one, so the final reload needs no GPU startup.
             requested = api if inputs else "software"
             settings = environment(slot, compiler, requested)
-            settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
+            settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS=str(min(jobs, 2)), PS2_PREWARM_STANDARD="0")
             log = slot / name
             try:
                 result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
@@ -444,6 +444,10 @@ def setup_locked(args):
         deps = Path(temp) / DEPENDENCIES
         if not deps.is_file():
             raise RuntimeError("Rebuild tt-disc with dependency tracking before setup")
+        # A failed comparison (I/O error, malformed directory or unwritable
+        # cache) must never leave a newly published installation. A readable
+        # volume with different contents is still allowed.
+        args.known_disc = known_disc(base, args.disc, program, not args.direct)
         key = hashlib.sha256()
         key.update(elf.read_bytes())
         key.update(deps.read_bytes())
@@ -472,7 +476,7 @@ def setup_locked(args):
         # Never load partially written or corrupt libraries while repairing.
         if (slot / "vu").exists():
             (slot / "vu").rename(slot / ("vu-incomplete-" + uuid.uuid4().hex))
-        warm(slot, args.disc, compiler, args.api)
+        warm(slot, args.disc, compiler, args.api, args.jobs)
         publish(slot)
         return slot, compiler
 
@@ -562,7 +566,6 @@ def main():
     # launch must not remove the first one's pending jobs or relink its runner.
     with locked(args.setup_dir):
         slot, compiler = setup_locked(args)
-        args.known_disc = known_disc(args.setup_dir, args.disc, program_in(slot / "game"), not args.direct)
         if args.known_disc is False:
             print(DAMAGED, flush=True)
         elif args.known_disc:

@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -75,13 +76,14 @@ class Installation(unittest.TestCase):
 
             def guest(slot, cmd, log, requested, env, cwd, preparing):
                 frames = int(cmd[cmd.index("--frames") + 1])
+                self.assertEqual(env["PS2_VU_LIVE_JOBS"], "1" if program == app.USA else "2")
                 calls.append((frames, preparing))
                 log.write_text(f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
                 return subprocess.CompletedProcess(cmd, 0)
 
             with (patch.object(app, "run_guest", guest),
                   patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (0, None)])):
-                app.warm(self.slot, "test.iso", "clang++", "software")
+                app.warm(self.slot, "test.iso", "clang++", "software", 1 if program == app.USA else 6)
             self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, True), (6900, True), (1, True)])
             self.assertFalse((self.slot / "ready.json").exists())
 
@@ -160,6 +162,9 @@ class Installation(unittest.TestCase):
         image.write_bytes(disc)
         with self.assertRaisesRegex(RuntimeError, "No TT.VOL"):
             app.volume(image)
+        # The packaged reader asks for TT.VOL;1 even when a separate
+        # unversioned file comes first.
+        disc[at+32:at+42] = b"\x06TT.VOL\0\0\0"
         disc[19*2048:19*2048] = bytes(2048)
         struct.pack_into("<I", disc, 16*2048 + 156 + 10, 4096)
         struct.pack_into("<I", entry, 2, 20)
@@ -171,6 +176,30 @@ class Installation(unittest.TestCase):
         image.write_bytes(disc)
         with self.assertRaisesRegex(RuntimeError, "Invalid ISO root"):
             app.volume(image)
+
+    def test_disc_read_failure_precedes_build_and_publication(self):
+        setup = self.slot / "setup"
+        setup.mkdir()
+        tool = self.slot / "reader"
+        tool.touch()
+        image = self.slot / "test.iso"
+        image.write_bytes(fixture_disc())
+        args = SimpleNamespace(setup_dir=setup, gt4=None, disc_tool=tool, direct=False, disc=image)
+
+        def reader(cmd, disc, output):
+            self.assertEqual((cmd, disc), (tool, image))
+            (Path(output) / app.USA).write_bytes(b"fixture")
+            (Path(output) / app.DEPENDENCIES).write_text("fixture")
+
+        with (patch.object(app, "run", reader),
+              patch.object(app.shutil, "which", return_value="clang++"),
+              patch.object(app, "volume", side_effect=OSError("test read error")),
+              patch.object(app, "compile_runner") as build, patch.object(app, "publish") as publish):
+            with self.assertRaisesRegex(OSError, "test read error"):
+                app.setup_locked(args)
+            build.assert_not_called()
+            publish.assert_not_called()
+        self.assertEqual(list(setup.iterdir()), [])
 
     def test_play_has_no_limit(self):
         with patch.object(app.subprocess, "run") as launch:
