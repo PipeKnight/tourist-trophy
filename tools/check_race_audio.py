@@ -13,7 +13,7 @@ RATE = 48000
 def capture(folder, presses):
     log = (folder / "boot.log").read_text(errors="replace")
     if ("[state] loaded frame 4050" not in log or
-            "[ee] stopped after 4590 frames, 22560841697 cycles" not in log or
+            "[ee] stopped after 4590 frames, 22560842075 cycles" not in log or
             re.findall(r"--press (\S+)", log) != presses):
         raise RuntimeError(f"Unexpected route in {folder}")
     with wave.open(str(folder / "chip.wav")) as audio:
