@@ -8,13 +8,17 @@ import CheckSupply
 from PalTiming import replace
 
 
-def check(host, candidate, *, partial_reserve=False):
-    pair = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
-    h, cpp = candidate(*pair, startup=True)
-    h = replace(h, "    PipeStats stats() const;", """    PipeStats stats() const;
+def accessors(h):
+    return replace(h, "    PipeStats stats() const;", """    PipeStats stats() const;
     const Stretcher& reader() const { return stretcher_; }
     std::uint64_t mark() const { return recent_head_.load(std::memory_order_acquire); }
     bool regular() const { return mark() && mark()==reader().head(); }""")
+
+
+def check(host, candidate, *, partial_reserve=False):
+    pair = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
+    h, cpp = candidate(*pair, startup=True)
+    h = accessors(h)
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         (work/"stretch.hpp").write_text(h)

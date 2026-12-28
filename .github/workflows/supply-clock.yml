@@ -1,0 +1,17 @@
+name: Compare one-sample deadlines on shifted audio clocks
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/SupplyClock.py, tests/SupplyClock.cpp, .github/workflows/supply-clock.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/SupplyClock.py local/runtime/host
