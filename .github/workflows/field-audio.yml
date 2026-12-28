@@ -2,7 +2,7 @@ name: Measure SPU2 batches through fractional NTSC and PAL Quick rewinds
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/FieldAudio.py, tools/field_audio.py, .github/workflows/field-audio.yml]
+    paths: [tests/FieldAudio.py, tests/RaceFields.py, tools/field_audio.py, .github/workflows/field-audio.yml]
 permissions:
   actions: read
   contents: read
@@ -31,4 +31,7 @@ jobs:
           cd local/extended
           sha256sum -c SHA256SUMS
           tar -xzf *.tar.gz
+      - run: python3 -uB tests/RaceFields.py
+        if: contains(github.event.head_commit.message, '[race-fields]')
       - run: python3 -uB tests/FieldAudio.py
+        if: ${{ !contains(github.event.head_commit.message, '[race-fields]') }}
