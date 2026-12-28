@@ -1,0 +1,32 @@
+name: Compare restored sound-chip output with uninterrupted playback
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/ChipContinuity.*', .github/workflows/chip-continuity.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  chip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+      - name: Verify the original ps2nr package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17928642067/zip" > migration.zip
+          echo '94799f0c946d0d7e86b6fc12089abce1370b1a3352f3b607a36dad3b0a82ab09  migration.zip' | sha256sum -c -
+          mkdir -p local/migration
+          unzip -q migration.zip -d local/migration
+          (cd local/migration && sha256sum -c SHA256SUMS && tar -xzf *.tar.gz)
+      - run: python3 -uB tests/ChipContinuity.py

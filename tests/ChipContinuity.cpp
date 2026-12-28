@@ -1,0 +1,87 @@
+// Added to a temporary copy of ps2nr's random SPU2 test by ChipContinuity.py.
+// Measure the first divergence from uninterrupted output, including the chip
+// memory after the run. A second reload tests determinism independently.
+namespace {
+struct Buffer : ps2::state::Stream {
+    std::vector<std::uint8_t> &data;
+    std::size_t cursor = 0;
+    Buffer(std::vector<std::uint8_t>& bytes, bool saving, bool memory, unsigned version)
+        : Stream(saving, memory), data(bytes) { set_version(version); }
+    void bytes(void *p, std::size_t size) override {
+        if (!size) return;
+        auto *ptr = static_cast<std::uint8_t *>(p);
+        if (saving()) data.insert(data.end(), ptr, ptr+size);
+        else {
+            if (size > data.size()-cursor) throw std::runtime_error("short chip snapshot");
+            std::memcpy(ptr, data.data()+cursor, size);
+        }
+        cursor += size;
+    }
+};
+
+struct Output {
+    std::vector<std::int16_t> pcm;
+    std::vector<std::uint16_t> ram;
+    bool operator==(const Output&) const = default;
+};
+
+Output produce() {
+    Output result;
+    spu2::set_sink([&](const std::int16_t *p, std::size_t n) {
+        result.pcm.insert(result.pcm.end(), p, p+2*n);
+    });
+    iop::run(6144*1024);
+    spu2::set_sink(nullptr);
+    if (result.pcm.size()!=2048) throw std::runtime_error("wrong chip duration");
+    result.ram.assign(spu2::ram(),spu2::ram()+(1<<20));
+    return result;
+}
+
+void check_chip(unsigned seed) {
+    iop::reset();
+    Rng rng{seed+1};
+    fill_ram(rng);
+    for (unsigned c=0;c<2;++c) {
+        core_setup(rng,c);
+        reg(0x400*c+0x19a,0x8080);
+        for (unsigned v=0;v<24;++v) voice_setup(rng,c,v);
+        reg(0x400*c+0x1a0,0xffff);
+        reg(0x400*c+0x1a2,0xff);
+    }
+    iop::run(800000+seed*10007);
+    // 0 is an in-process checkpoint. 14 and 15 are test-only stream
+    // selectors. No machine-state files are produced or accepted here.
+    constexpr unsigned modes[] = {0,13,14,15};
+    std::vector<std::uint8_t> saved[4];
+    for (unsigned i=0;i<4;i++) {
+        Buffer writer(saved[i],true,!i,i ? modes[i] : 13);
+        iop::state(writer);
+    }
+    auto expected = produce();
+    for (unsigned i=0;i<4;i++) {
+        auto load = [&] {
+            Buffer reader(saved[i],false,!i,i ? modes[i] : 13);
+            iop::state(reader);
+            if (reader.cursor!=saved[i].size()) throw std::runtime_error("trailing data");
+            return produce();
+        };
+        auto actual = load();
+        if (load()!=actual) throw std::runtime_error("reload changed result");
+        unsigned first=1024, last=0, changed=0, ram=0;
+        for (unsigned f=0;f<1024;++f) {
+            if (actual.pcm[2*f]!=expected.pcm[2*f] || actual.pcm[2*f+1]!=expected.pcm[2*f+1]) {
+                if (!changed) first=f;
+                ++changed;
+                last=f;
+            }
+        }
+        for (unsigned p=0;p<(1<<20);++p) ram+=actual.ram[p]!=expected.ram[p];
+        std::printf("chip %u %u %zu %u %u %u %u\n",seed,modes[i],saved[i].size(),first,last,changed,ram);
+    }
+}
+}
+
+int main() {
+    if (original_random_mix(1,nullptr)) return 1;
+    for (unsigned seed=0;seed<120;++seed) check_chip(seed);
+}
