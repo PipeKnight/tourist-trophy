@@ -119,6 +119,9 @@ void guarded(int batch) {
             for (int j=0; j<2*request; ++j)
                 output_hash=(output_hash^std::uint16_t(output[j]))*1099511628211ull;
             const double after=p.queued_ms()*48.;
+            const auto stats=p.stats();
+            if (after>=0) check(stats.consumed+stats.discarded<=stats.pushed+.00001);
+            else check(stats.consumed+stats.discarded>stats.pushed);
             if (after<0) {
                 if (!negative) std::fprintf(stderr,"first negative %d i=%d size=%d tempo %.9f -> %.9f queue %.9f -> %.9f\n",
                                             batch,i,request,tempo,p.tempo(),before,after);

@@ -47,13 +47,13 @@ def compare(folder, label, pair):
         print(label,row)
         key,step,first,expired = row.split()
         assert key=="alternate"
-        if label in ("history","bounded","relative"):
+        if label in ("history","bounded","reported","relative"):
             assert first=="-1" and expired=="0"
     for i,row in enumerate(rows[48:56]):
         print(label,row)
         key,paused,resets,first,expired = row.split()
         assert (key,paused,resets)==("variable" if i<4 else "aligned","160","8")
-        if label in ("history","bounded","relative"):
+        if label in ("history","bounded","reported","relative"):
             assert expired=="0"
             if i>=4 or label=="relative":
                 assert first=="-1"
@@ -62,7 +62,7 @@ def compare(folder, label, pair):
     for n,row in zip((800,960),rows[56:],strict=True):
         print(label,row)
         assert row.startswith(f"guarded {n} ") and row.endswith(" 0")
-        if label in ("bounded","relative"):
+        if label in ("bounded","reported","relative"):
             assert row.split()[-2]=="0"
         elif label=="stock" and n==800:
             assert int(row.split()[-2])>0
@@ -111,18 +111,39 @@ if __name__=="__main__":
                                   "const double before = position_.load(std::memory_order_relaxed);")
         changed,capped = compare(work,"bounded",PushBoundary.paired(h,bounded))
         assert not changed
-        for before,after in zip(actual,capped,strict=True):
+        # Clamping the producer's position changes the drop decision on
+        # refill after the negative observation. Keep that failed control.
+        assert actual[0].split()[3:5]==["1669312","173888"]
+        assert capped[0].split()[3:5]==["1669472","173728"]
+        assert actual[0].split()[-3]!=capped[0].split()[-3] and actual[1]==capped[1]
+        reported_h = replace(h,
+            "double queued_ms() const { return (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0); }",
+            """double queued_ms() const {
+        const double depth = static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed);
+        return depth > 0.0 ? depth / (kRate / 1000.0) : 0.0;
+    }""")
+        # Keep the nominal cursor for the drop guard. On a timeline change
+        # charge all audio after the last reported consumption as discarded.
+        reported = replace(bounded,"position_.store(consumed, std::memory_order_relaxed);",
+                           "position_.store(stretcher_.position(), std::memory_order_relaxed);")
+        assert reported.count("stats_.discarded += stretcher_.position() - before;")==2
+        reported = reported.replace("stats_.discarded += stretcher_.position() - before;",
+                                    "stats_.discarded = stretcher_.position() - stats_.consumed;")
+        reported = reported.replace("    const double before = position_.load(std::memory_order_relaxed);\n","")
+        changed,public = compare(work,"reported",PushBoundary.paired(reported_h,reported))
+        assert not changed
+        for before,after in zip(actual,public,strict=True):
             assert before.split()[:-2]==after.split()[:-2]
         # Isolate the different frame origins after a flush. Change the
         # accumulator only; the physical ring still uses absolute indices.
-        local_h = replace(h,"stretching_ ? nom_ :", "stretching_ ? earliest_ + nom_ :")
-        local_cpp = replace(bounded,"nom_ = static_cast<double>(read_);",
+        local_h = replace(reported_h,"stretching_ ? nom_ :", "stretching_ ? earliest_ + nom_ :")
+        local_cpp = replace(reported,"nom_ = static_cast<double>(read_);",
                             "nom_ = static_cast<double>(read_ - earliest_);")
         assert local_cpp.count("static_cast<std::int64_t>(std::floor(nom_))")==2
         local_cpp = local_cpp.replace("static_cast<std::int64_t>(std::floor(nom_))",
                                       "earliest_ + static_cast<std::int64_t>(std::floor(nom_))")
         shifted,relative = compare(work,"relative",PushBoundary.paired(local_h,local_cpp))
         assert not shifted
-        print("guarded rows changed with relative positions",sum(x!=y for x,y in zip(capped,relative)))
+        print("guarded rows changed with relative positions",sum(x!=y for x,y in zip(public,relative)))
         AcceptedAudio.test(work,"retain",(h,revised),None)
         AcceptedAudio.test(work,"history",(h,history),None)
