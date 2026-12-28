@@ -47,11 +47,11 @@ def api(path):
     return subprocess.check_output(["gh", "api", "repos/PipeKnight/tourist-trophy/actions/"+path])
 
 
-def verify(root, rev):
+def verify(root, rev, *, attempt=1, inputs=242):
     run, branch, pins = archives[rev]
     meta = json.loads(api(f"runs/{run}"))
     assert (meta["head_sha"], meta["head_branch"], meta["conclusion"], meta["run_attempt"]) == (
-        rev, branch, "success", 1)
+        rev, branch, "success", attempt)
     items = json.loads(api(f"runs/{run}/artifacts"))
     assert items["total_count"] == 3
     source = root/rev
@@ -69,12 +69,12 @@ def verify(root, rev):
             archive.extractall(folder/name)
     # Only public main has attestations. Keep its verification in the pinned checkout.
     command = [sys.executable, "-uB", "tools/check_artifacts.py", folder]
-    if rev == main:
+    if branch == "main":
         command.extend(["--commit", rev])
     log = subprocess.check_output(command, cwd=source, text=True)
     print(log)
-    assert "Both ZIP profiles match; 242 matching Windows/Linux/macOS runtime files" in log
-    if rev == main:
+    assert f"Both ZIP profiles match; {inputs} matching Windows/Linux/macOS runtime files" in log
+    if branch == "main":
         assert f"Verified 6 packages from {rev}: https://github.com/PipeKnight/tourist-trophy/actions/runs/{run}\n" in log
     return source
 
