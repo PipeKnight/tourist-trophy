@@ -134,7 +134,7 @@ def check(stage, build):
             disc.write_bytes(image(program))
         print(program, "both readers", hashes[program], "wrong video mode and truncation rejected")
     assert len(set(hashes.values()))==2 and not (data/"cache").exists()
-    common = ["--jobs","2","--api","software","--presentation","sdl"]
+    common = ["--jobs","1","--api","software","--presentation","sdl"]
     for program, disc in discs.items():
         prepare, direct = commands[program]
         before = set((data/"logs").glob("*.log"))

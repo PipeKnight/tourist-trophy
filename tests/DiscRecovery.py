@@ -70,7 +70,7 @@ def check(stage, program):
         seen.append("session")
 
     args = ["check_install.py", portable, archive, disc, card, work, "--api", "software",
-            "--jobs", "2", "--interrupt", "--concurrent"]
+            "--jobs", "1", "--interrupt", "--concurrent"]
     if pal:
         args.append("--pal")
     # Keep both packages, the reader and every guest process unchanged.

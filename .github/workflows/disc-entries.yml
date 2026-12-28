@@ -18,7 +18,8 @@ jobs:
     timeout-minutes: 55
     env:
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
-      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+      CARGO_BUILD_JOBS: '1'
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       APPIMAGE_EXTRACT_AND_RUN: '1'
       SDL_VIDEODRIVER: dummy
