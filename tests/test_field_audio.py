@@ -9,6 +9,7 @@ from unittest.mock import patch
 from tools import desktop  # make standalone imports available
 from tools import check_movie
 from tools.check_video import check_gain, menu_audio
+from tools.routes import verify_music
 from tools.check_quick_saves import verify_chip
 from tools.field_audio import active_tail, check_span, field_offsets, movie_positions, race_reference, resume_tail, verify_race
 
@@ -42,6 +43,31 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_music_windows(self):
+        for pal in (False, True):
+            with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                fields = recording(pal, stop=4560)
+                size = sum(len(sound) for sound, _ in fields.values())
+                start = sum(len(fields[i][0]) for i in range(1,3361))
+                quiet_end = sum(len(fields[i][0]) for i in range(1,4381)) + 192000
+                events = "".join(log for _, log in fields.values())
+                del fields
+                # DC levels only. Make the final 32 frames of the last quiet
+                # window and the boundary of the last active second observable.
+                data = bytearray(size)
+                data[start:start+12*192000] = b"\x00\x04\x00\x02" * (12*48000)
+                write(root, data, events)
+                verify_music(root,4560,pal=pal)
+                data[start+11*192000:start+12*192000] = bytes(192000)
+                write(root, data)
+                with self.assertRaisesRegex(RuntimeError, "second 12"):
+                    verify_music(root,4560,pal=pal)
+                data[quiet_end-128:quiet_end] = b"\xff\x01\x00\x00"*32
+                write(root, data)
+                with self.assertRaisesRegex(RuntimeError, "quiet music player"):
+                    verify_music(root,4560,pal=pal)
+
     def test_menu_audio(self):
         for pal, first in ((False,4050), (True,4290)):
             with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:

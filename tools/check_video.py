@@ -9,7 +9,7 @@ import tempfile
 
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, device_loss, environment, program_in, remember_api, video_mode
-from field_audio import active_tail, chip, field_offsets
+from field_audio import chip, measured_audio
 from routes import set_vsync, timing
 from probe import verify
 
@@ -19,12 +19,9 @@ V13_SWITCH_PCM = {}
 
 def menu_audio(folder, first, pal, version):
     """Measure all 390 fields of the ride, excluding time spent inside F1."""
-    data = chip(folder)
     if version == 13:
-        with (folder / "pushes.txt").open() as events:
-            offsets = field_offsets(events, data, first=first, last=first+390)
-        active_tail(data, offsets, start=first, last=first+390, pal=pal)
-        return data, offsets
+        return measured_audio(folder, first=first, last=first+390, pal=pal)
+    data = chip(folder)
     if len(data) != 4*390*(960 if pal else 800):
         raise RuntimeError("Expected 390 refreshes of stereo audio")
     return data, None

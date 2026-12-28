@@ -96,7 +96,7 @@ def verify(root):
                  if p.isfile() and p.name.startswith(prefix)}
         if archive.extractfile("TouristTrophy/AppRun").read() != (ROOT / "packaging/AppRun").read_bytes():
             raise RuntimeError("Wrong Linux entry point")
-    tools = {f"tools/{name}.py" for name in ("backend", "build", "desktop", "probe", "routes", "translate")}
+    tools = {f"tools/{name}.py" for name in ("backend", "build", "desktop", "field_audio", "probe", "routes", "translate")}
     common = tools | {"LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runtime.zip",
                       "gt4/scripts/ee_entry_ledger.py", "gt4/scripts/ee_symbols.py", "gt4/scripts/spec2_entry_seeds.py"}
     if set(win) != common | {"portable.ps1", "tt-disc.exe"} or set(linux) != common | {"tt-disc"}:

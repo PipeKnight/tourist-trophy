@@ -73,6 +73,15 @@ def chip(folder, name="chip"):
         return data
 
 
+def measured_audio(folder, *, first, last, pal, active_from=None):
+    """Validate a windowed capture; a cold boot can start the oscillator late."""
+    data = chip(folder)
+    with (folder / "pushes.txt").open() as events:
+        offsets = field_offsets(events, data, first=first, last=last)
+    active_tail(data, offsets, start=first if active_from is None else active_from, last=last, pal=pal)
+    return data, offsets
+
+
 def stopped(log, last):
     results = re.findall(r"^\[ee\] stopped after (.+)$", log, re.M)
     if len(results) != 1:

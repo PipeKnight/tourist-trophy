@@ -114,7 +114,7 @@ def support(dest, work, gt4, tool):
     runtime_bundle(dest, work)
     for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE",
                  *(ROOT / "tools" / (name + ".py") for name in
-                                       ("desktop", "backend", "build", "routes", "probe", "translate"))]:
+                                       ("desktop", "backend", "build", "routes", "field_audio", "probe", "translate"))]:
         target = dest / path.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(source_bytes(path))
