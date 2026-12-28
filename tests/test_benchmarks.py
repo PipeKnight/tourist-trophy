@@ -15,7 +15,7 @@ from tools.check_install import (check_concurrent_logs, check_route, check_setup
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
-from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
+from tools.routes import audio_gaps, diagnostic_frames, presentation, timing, verify_route_card, verify_save
 
 
 class PackageEntries(unittest.TestCase):
@@ -253,6 +253,51 @@ class PackageEntries(unittest.TestCase):
 
 
 class ReplayCard(unittest.TestCase):
+    def test_route_card_is_the_only_card_used(self):
+        start = "[run] started with: ps2run SCUS_975.02 --memcard qa.ps2 --no-record\n"
+        mount = "[mc] card in slot 1: qa.ps2\n"
+        saved = "[mc] card file written: qa.ps2\n"
+        for counts in ((391, 0, 0), (435, 0, 0), (433, 0, 0), (731, 1526, 133), (733, 1526, 133)):
+            reads, writes, erases = counts
+            report = f"[mc] card use so far: {reads} page reads, {writes} page writes, {erases} block erases\n"
+            persistence = saved if writes else ""
+            text = start + mount + persistence + report
+            verify_route_card(text, saving=bool(writes), expected=counts)
+            for bad in ("", start*2, start.replace("qa.ps2", "other.ps2"), start.rstrip()+" --memcard\n",
+                        start.rstrip()+" --memcard other.ps2\n"):
+                with self.subTest(command=bad), self.assertRaises(RuntimeError):
+                    verify_route_card(text.replace(start, bad), saving=bool(writes))
+            for bad in ("", mount*2, mount.replace("qa.ps2", "other.ps2"), mount.rstrip()+" (new, unformatted)\n"):
+                with self.subTest(mount=bad), self.assertRaises(RuntimeError):
+                    verify_route_card(text.replace(mount, bad), saving=bool(writes))
+            for bad in ("", report*2, report.rstrip()+"0\n", report.replace(str(reads), str(reads+1)),
+                        report + "[mc] card use so far: 1 page reads, 1 page writes, 1 block erases\n"):
+                with self.subTest(usage=bad), self.assertRaises(RuntimeError):
+                    verify_route_card(text.replace(report, bad), saving=bool(writes), expected=counts)
+            with self.assertRaises(RuntimeError):
+                verify_route_card(text, saving=not writes)
+            with self.assertRaises(RuntimeError):
+                verify_route_card(text + saved.replace("qa.ps2", "other.ps2"), saving=bool(writes))
+
+    def test_save_rejects_another_mounted_file_with_valid_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            card = folder / "input.ps2"
+            card.write_bytes(bytes(16384 * 528))
+            (folder / "qa.backups").mkdir()
+            (folder / "qa.backups/before.ps2").write_bytes(card.read_bytes())
+            (folder / "qa.ps2").write_bytes(b"x" * (16384 * 528))
+            log = folder / "boot.log"
+            text = ("[run] started with: ps2run --memcard qa.ps2\n"
+                    "[mc] card in slot 1: qa.ps2\n"
+                    "[mc] card file written: qa.ps2\n"
+                    "[mc] card use so far: 733 page reads, 1526 page writes, 133 block erases\n")
+            log.write_text(text)
+            verify_save(folder, card)
+            log.write_text(text.replace("slot 1: qa.ps2", "slot 1: qa.fresh.ps2"))
+            with self.assertRaisesRegex(RuntimeError, "mounted"):
+                verify_save(folder, card)
+
     def test_masked_dates_and_ecc_must_be_valid_before_comparison(self):
         page = bytearray(528)
         page[0] = 1

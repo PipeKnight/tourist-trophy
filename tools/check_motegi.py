@@ -11,7 +11,7 @@ import wave
 
 from check_timing import interruptions, presentation_fault
 from probe import verify
-from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay
+from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
 
 
@@ -86,10 +86,10 @@ def check_playback(folder, playback):
         pcm_hash = "805fcc5c2dc3a788669464abaa917960ddd3dc0f714dc9f83173fb00628fa67a"
     verify(playback, 5220)
     log = (playback / "boot.log").read_text(errors="replace")
+    verify_route_card(log, expected=(reads, 0, 0))
     if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
             "--load-state" in log or re.findall(r"--press (\S+)", log) != list(PLAY_REPLAY) or
             f"[ee] stopped after 5220 frames, {cycles} cycles:" not in log or
-            f"[mc] card use so far: {reads} page reads, 0 page writes, 0 block erases" not in log or
             (playback / "qa.ps2").read_bytes() != (folder / "qa.ps2").read_bytes()):
         raise RuntimeError("Expected read-only playback from the card saved by this race")
     verify_replay(playback)
@@ -119,12 +119,12 @@ def check(folder, warm=False, playback=None, captures=False):
         gs_hash = "53c2143b5989b5b2147ab5fb80be32d2fd05168afdce0c0e1028d5d173310508"
         pcm_hash = "0af6c9a01907752a8fe4444f462643b2b23bcf810c81f13a09a703695045cdc3"
     verify(folder, frames, captures=captures)
+    verify_route_card(log, saving=True, expected=(reads, 1526, 133))
     if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
             "--load-state" in log or re.findall(r"--press (\S+)", log) != list(route) or
             f"[ee] stopped after {frames} frames, {cycles} cycles:" not in log or
             f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
-            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log or
-            f"[mc] card use so far: {reads} page reads, 1526 page writes, 133 block erases" not in log):
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log):
         raise RuntimeError("Expected the complete power-on, race and save sequence")
     check_card(folder, log)
     if playback:
