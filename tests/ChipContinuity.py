@@ -20,7 +20,7 @@ def main():
         "845a44465c6ee96c78f5bd24e994d37d83611e3fa1968f2358c67a0b785ad6d8-linux")
     test = src/"tests/spu2_mix_random.cpp"
     original = test.read_text()
-    extra = Path(__file__).with_suffix(".cpp").read_text()
+    extra = "#include <algorithm>\n" + Path(__file__).with_suffix(".cpp").read_text()
     test.write_text(edit(original,"int main(","int original_random_mix(")+"\n"+extra)
     subprocess.run(["cmake","-G","Ninja","-S",src,"-B",build,"-DCMAKE_BUILD_TYPE=Release",
                     "-DCMAKE_CXX_FLAGS=-ffp-contract=off","-DPS2_GENERATED="],check=True)
@@ -36,13 +36,14 @@ def main():
             seed,mode,size,first,last,changed,ram = map(int,line.split()[1:])
             assert (seed,mode) not in data
             data[seed,mode] = size,first,last,changed,ram
-        assert len(data)==480
-        for mode in (0,13,14,15):
-            rows = [data[i,mode] for i in range(120)]
-            changed = [r for r in rows if r[3]]
-            print(label,mode,"PCM failures",len(changed),"RAM failures",sum(bool(r[4]) for r in rows),
-                  "stereo frames changed",sum(r[3] for r in changed),
-                  "first/last",min((r[1] for r in changed),default=None),max((r[2] for r in changed),default=None))
+        assert len(data)==1440
+        for start,kind in ((0,"ordinary"),(120,"overwrite core 0"),(240,"overwrite core 1")):
+            for mode in (0,13,14,15):
+                rows = [data[i,mode] for i in range(start,start+120)]
+                changed = [r for r in rows if r[3]]
+                print(label,kind,mode,"PCM failures",len(changed),"RAM failures",sum(bool(r[4]) for r in rows),
+                      "stereo frames changed",sum(r[3] for r in changed),
+                      "first/last",min((r[1] for r in changed),default=None),max((r[2] for r in changed),default=None))
         return data
 
     before = run("original")
@@ -53,13 +54,17 @@ def main():
     chip.write_text(edit(modified,"if (!s.transient() && s.loading())",
                         "if (!s.transient() && s.version() < 15 && s.loading())"))
     after = run("extended")
-    for i in range(120):
+    for i in range(360):
         assert before[i,0]==after[i,0] and before[i,0][3:]==(0,0)
         assert before[i,13]==before[i,14]==before[i,15]==after[i,13]
         for mode,delta in ((14,464),(15,560)):
             assert after[i,mode][0]==before[i,13][0]+delta
         assert after[i,15][3:]==(0,0)
-    assert any(before[i,13][3] for i in range(120))
+    assert sum(bool(before[i,13][3]) for i in range(120))==107
+    assert sum(before[i,13][3] for i in range(120))==3284
+    assert all(after[i,14][3:]==(0,0) for i in range(120))
+    for start in (120,240):
+        assert any(after[i,14][3] for i in range(start,start+120))
     print("Both reloads agreed for every stream. No machine save was changed.")
 
 
