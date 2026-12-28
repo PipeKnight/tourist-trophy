@@ -1,8 +1,8 @@
-name: Compare PAL phase recovery after an audible splice
+name: Compare production against the device over the full wall-time gap window
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/AfterSplice.py, .github/workflows/supply-clock.yml]
+    paths: [tests/WallReserve.py, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
@@ -15,8 +15,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/AfterSplice.py local/runtime/host jitter
+      - run: python3 -uB tests/WallReserve.py local/runtime/host state
+      - run: python3 -uB tests/WallReserve.py local/runtime/host jitter
       - if: ${{ !cancelled() }}
-        run: python3 -uB tests/AfterSplice.py local/runtime/host transition
-      - run: python3 -uB tests/AfterSplice.py local/runtime/host longer
-      - run: python3 -uB tests/AfterSplice.py local/runtime/host edges
+        run: python3 -uB tests/WallReserve.py local/runtime/host transition
+      - run: python3 -uB tests/WallReserve.py local/runtime/host longer
+      - run: python3 -uB tests/WallReserve.py local/runtime/host edges
+      - run: python3 -uB tests/WallReserve.py local/runtime/host earlier

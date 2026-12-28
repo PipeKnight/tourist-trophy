@@ -4,11 +4,19 @@
 #include "PalTiming.cpp"
 
 int main() {
+#ifdef PACED_FIELD
+    static_assert(PACED_RECENT < 40);
+#endif
     for (bool inverse : {false,true}) for (int warmup : {32,64})
 #ifdef PACED_FIELD
     // Keep the device clock fixed. Vary the rate of complete PAL fields
     // either side of 98%, or resume normal speed near the sixth field.
+#if PACED_RECENT > 24
+    // Leave room for a slow prelude even with a full wall-time history.
+    for (int fields : {40,42,60}) for (int gap : {10,21,23})
+#else
     for (int fields : {24,42,60}) for (int gap : {10,21,23})
+#endif
     for (int depth : {3712,4096,4736})
     for (int phase : {1,384,959}) for (int batch : {128,480,928,960})
     for (int pause : {0,100,150,224}) {
