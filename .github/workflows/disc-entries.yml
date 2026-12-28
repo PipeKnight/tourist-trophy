@@ -14,7 +14,9 @@ jobs:
       max-parallel: 1
       matrix:
         host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
-    runs-on: ${{ matrix.host }}
+    # Keep macOS 15 as the deployment floor. An Apple-only retry can also
+    # exercise the very same archives on a newer arm64 host.
+    runs-on: ${{ matrix.host == 'macos-15' && contains(github.event.head_commit.message, '[macos-26]') && 'macos-26' || matrix.host }}
     timeout-minutes: 55
     env:
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
@@ -99,6 +101,7 @@ jobs:
           fi
           if [ "$RUNNER_OS" = macOS ]; then
             uname -m | grep -x arm64
+            sw_vers -productVersion
             command -v ninja || brew install ninja
             brew list sdl2 >/dev/null 2>&1 || brew install sdl2
             export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
