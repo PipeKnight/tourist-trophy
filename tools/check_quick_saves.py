@@ -22,7 +22,11 @@ def pcm(folder, name="chip"):
     with wave.open(str(folder / f"{name}.wav")) as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
             raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
-        return audio.readframes(audio.getnframes())
+        frames = audio.getnframes()
+        samples = audio.readframes(frames)
+        if len(samples) != frames * 4:
+            raise RuntimeError(f"Truncated audio: {folder}/{name}.wav")
+        return samples
 
 
 def check_taps(folder, log, *, require_handoff=False):

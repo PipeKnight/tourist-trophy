@@ -1,8 +1,12 @@
+from hashlib import sha256
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+import wave
 
 from tools import desktop
-from tools.check_state_exchange import check_log
+from tools.check_state_exchange import BOOT, CARDS, check, check_log
 
 
 class StateExchange(unittest.TestCase):
@@ -45,8 +49,75 @@ class StateExchange(unittest.TestCase):
                                         text.replace("new pictures", "no pictures"),
                                         text.replace(command, "--replay test.inputs"),
                                         text.replace(str(card), "other.ps2"),
+                                        text + f"[mc] card in slot 2: {card}\n",
                                         text + f"[state] {marker}\n", text + "[mc] card file written: bad.ps2\n",
                                         text + "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n",
                                         text.replace("PS2_GS=cpu", "PS2_GS=cpu PS2_TEST_KEYS=479:load")):
                                 with self.assertRaises(RuntimeError):
                                     verify(bad)
+
+    def test_rollback_rejects_substituted_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reference, folder = root / "boot", root / "restore"
+            reference.mkdir()
+            states = folder / "player/states"
+            states.mkdir(parents=True)
+            original = root / "quick_test_f000320.state"
+            original.write_bytes(b"PS2STATE\x0c\0\0\0exampleiop" + bytes(5))
+            state = states / original.name
+            state.write_bytes(original.read_bytes()[:-8] + b"hop" + bytes(5))
+            inputs = state.with_suffix(".state.inputs")
+            for path in (inputs, original.with_suffix(".state.inputs")):
+                path.write_bytes(b"buttons")
+            card = folder / "player/TouristTrophy.ps2"
+            cards = [card, reference / "qa.ps2", state.with_suffix(".state.ps2"), original.with_suffix(".state.ps2")]
+            for path in cards:
+                path.write_bytes(b"card")
+            samples = b"\x00\x01\x02\x03" * 24
+            for directory in (reference, folder):
+                with wave.open(str(directory / "chip.wav"), "wb") as stream:
+                    stream.setparams((2, 2, 48000, 0, "NONE", "NONE"))
+                    stream.writeframes(samples)
+            manifest = b""
+            for frame in range(60, 601, 60):
+                filename = f"frame_{frame:05d}.ppm"
+                image = b"P6\n1 1\n255\n" + bytes([frame // 60, 0, 0])
+                for directory in (reference, folder):
+                    (directory / filename).write_bytes(image)
+                manifest += f"{sha256(image).hexdigest()}  {filename}\n".encode()
+            (folder / "boot.log").write_text(
+                "[run] started with: ps2run SCUS_975.02 --disc test.iso --ntsc --game-dir player "
+                "--quick-dir player --no-record --memcard TouristTrophy.ps2 --frames 600 --frame-every 60 "
+                "--frames-dir . --misses misses.txt --window\n"
+                "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_GS=cpu PS2_TEST_KEYS=480:load\n"
+                f"[mc] card in slot 1: {card}\n[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
+                "[state] quick load failed: state section mismatch at iop\n"
+                "[pace] 594 new pictures in 600 refreshes\n"
+                "[ee] stopped after 600 frames, 2949134780 cycles: frame limit reached\n", encoding="utf-8")
+
+            def audit():
+                check(reference, original, folder, "rollback", desktop.USA, old_save=True, old_runner=False)
+
+            fixture = (320, 800, card.name, sha256(samples).hexdigest(), sha256(manifest).hexdigest())
+            with patch.dict(BOOT, {desktop.USA: fixture}), patch.dict(CARDS, {desktop.USA: sha256(b"card").hexdigest()}):
+                audit()
+                for path in (state, inputs, *cards, folder / "chip.wav", reference / "chip.wav",
+                             folder / filename, reference / filename):
+                    with self.subTest(path=path):
+                        data = path.read_bytes()
+                        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+                        with self.assertRaises(RuntimeError):
+                            audit()
+                        path.write_bytes(data)
+                audio = folder / "chip.wav"
+                data = audio.read_bytes()
+                # Claim one extra stereo frame without changing any PCM bytes.
+                audio.write_bytes(data[:40] + (len(samples) + 4).to_bytes(4, "little") + data[44:])
+                with self.assertRaisesRegex(RuntimeError, "Truncated audio"):
+                    audit()
+                audio.write_bytes(data)
+                for path in cards:
+                    path.write_bytes(b"same different card")
+                with self.assertRaisesRegex(RuntimeError, "Changed card"):
+                    audit()

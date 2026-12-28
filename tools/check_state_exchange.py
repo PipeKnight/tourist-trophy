@@ -20,6 +20,10 @@ BOOT = {
              "bbae1581db7b417d60fe2167000ad5ca99775c37e669132cc123dead804dc2d4",
              "c5d89a1cf1695c14783f0e1c572bdec83d723ddc0813716698f384f14e5a4790"),
 }
+CARDS = {
+    USA: "6de2574e3b8537094dd466e9aa069b4deeed9fd219fb1b8e48f05f2ff10352cc",
+    EUROPE: "0af2a8035641e027ab3fedbec5c7cb68e0f83a2792d5f8f2d1711f8bd6d5aaec",
+}
 
 
 def check_log(text, program, action, card, state, *, old_save, old_runner):
@@ -51,7 +55,7 @@ def check_log(text, program, action, card, state, *, old_save, old_runner):
             "PS2_PAD_SCRIPT=" in text or "could not be undone" in text):
         raise RuntimeError(f"Unexpected {program} {action} launch")
     usage = [f"{reads} page reads, 0 page writes, 0 block erases"] if reads else []
-    if (lines("[mc] card in slot 1: ") != [str(card)] or lines("[mc] card use so far: ") != usage or
+    if (lines("[mc] card in slot ") != [f"1: {card}"] or lines("[mc] card use so far: ") != usage or
             "[mc] card file written:" in text):
         raise RuntimeError(f"Unexpected {program} {action} card activity")
     if (lines("[state] ") != [marker] or
@@ -81,8 +85,8 @@ def check(reference, original, folder, action, program, *, old_save, old_runner)
         raise RuntimeError(f"Different state or unexpected damage: {state}")
     inputs = Path(str(original) + ".inputs")
     if (not inputs.stat().st_size or fingerprint(inputs) != fingerprint(Path(str(state) + ".inputs")) or
-            len({fingerprint(p) for p in (card, reference / "qa.ps2", Path(str(original) + ".ps2"),
-                                          Path(str(state) + ".ps2"))}) != 1):
+            any(fingerprint(p) != CARDS[program] for p in (card, reference / "qa.ps2", Path(str(original) + ".ps2"),
+                                                           Path(str(state) + ".ps2")))):
         raise RuntimeError(f"Changed card or input file: {folder}")
     text = (folder / "boot.log").read_text(encoding="utf-8", errors="replace")
     cycles = check_log(text, program, action, card, state, old_save=old_save, old_runner=old_runner)
