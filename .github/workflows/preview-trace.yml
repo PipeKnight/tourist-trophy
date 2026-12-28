@@ -1,0 +1,17 @@
+name: Compare search position and contiguous samples in three delayed requests
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/PreviewTrace.py, tests/PreviewTrace.cpp, .github/workflows/preview-trace.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/PreviewTrace.py local/runtime/host

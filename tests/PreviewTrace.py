@@ -1,0 +1,72 @@
+"""Reproduce the three late tempo changes with the original input and another 16 requests."""
+from hashlib import sha256
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+
+import CheckRefill
+import CheckUnity
+import DeadlineMatrix
+import LoadChange
+from PalTiming import replace
+import PreviewReserve
+
+
+def simulate(work,label,pair):
+    h, cpp = LoadChange.probes(*pair,label)
+    h = replace(h,"    double request = 1.;","""    bool copying() const { return stretcher_.preview; }
+    bool active() const { return stretcher_.stretching(); }
+    double request = 1.;""")
+    (work/"stretch.hpp").write_text(h)
+    (work/"stretch.cpp").write_text(cpp)
+    tests = Path(__file__).parent
+    test = replace((tests/"PalTiming.cpp").read_text(),
+                   "        pipe.render(out.data(), block, clock(t));",
+                   r"""        const auto initial = pipe.queued_ms()*48;
+        const auto available = input-pipe.audible();
+        pipe.render(out.data(), block, clock(t));
+        if (t>=0) std::printf("%d %d %.5f %lld %.6f %.6f %d %d %lld\n",
+            t,input,initial,(long long)available,pipe.request,pipe.tempo(),
+            int(pipe.copying()),int(pipe.active()),(long long)(pipe.audible()-output-block));""")
+    (work/"PalTiming.cpp").write_text(test)
+    (work/"trace.cpp").write_bytes((tests/"PreviewTrace.cpp").read_bytes())
+    exe = work/"trace"
+    subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG","-I",work,
+                    work/"stretch.cpp",work/"trace.cpp","-o",exe],check=True)
+    raw = subprocess.check_output([exe],text=True,timeout=40).split("start\n")
+    assert len(raw)==4 and not raw[0]
+    return [[tuple(map(float,line.split())) for line in group.splitlines()] for group in raw[1:]]
+
+
+def main(host):
+    stock = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
+    with patch.object(CheckRefill,"recovered",CheckUnity.recovered):
+        unity = CheckUnity.candidate(*stock, True)
+    trial = PreviewReserve.candidate(*stock,True)
+    assert sha256("\0".join(trial).encode()).hexdigest()=="92027b7d9ce80f2e7bcedcd068472e24b5ef0c9f3abfb1d1b0340d9c52c80788"
+    with tempfile.TemporaryDirectory() as name:
+        runs = [simulate(Path(name),label,pair) for label,pair in
+                (("unity",unity),("deadline",DeadlineMatrix.pinned(*stock,True)),("preview",trial))]
+    for i,tempo in enumerate((.925926,.922559,.948230)):
+        traces = [r[i] for r in runs]
+        assert all([v[:2] for v in group]==[v[:2] for v in traces[0]] for group in traces)
+        assert traces[2][-17][5]==tempo
+        print("Case",i,"end index",len(traces[0])-17)
+        print("Each: queue, audible, choice, tempo, preview, WSOLA, next source minus emitted frames")
+        for label,trace in zip(("unity","deadline","preview"),traces,strict=True):
+            last = trace[-17]
+            print(label,"end",last,"later",trace[-1])
+        diff = [j for j,(a,b,c) in enumerate(zip(*traces,strict=True)) if b[5:]!=c[5:]]
+        if diff:
+            print("First difference with deadline",diff[0])
+        for j,group in enumerate(zip(*traces,strict=True)):
+            if (diff and abs(j-diff[0])<=1) or -21 <= j-len(traces[0]) <= -15:
+                print(j,group[0][:2],*[row[2:] for row in group])
+
+
+if __name__=="__main__":
+    if not __debug__:
+        raise SystemExit("Require assertions")
+    main(Path(sys.argv[1]))
