@@ -113,15 +113,19 @@ def check_route(text, program, frames, cycles, pictures, route):
         raise RuntimeError(f"Unexpected {program} setup route at {frames} frames")
 
 
-def verify_preparation(slot):
+def verify_preparation(slot, *, legacy=False):
     """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
     program = program_in(slot / "game")
+    # EE rounding changes both race stops. A valid upgrade must use
+    # the same generation for both logs. The one-frame reload is unchanged.
     if program == EUROPE:
-        first = (5100, 30081093167, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
-        motegi, reload_cycles, count, total = (6900, 40697980254, 6895), 5898243, 68, 76
+        first = (5100, 30081093167 if legacy else 30081093938, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
+        motegi = (6900, 40697980254 if legacy else 40697981110, 6895)
+        reload_cycles, count, total = 5898243, 68, 76
     else:
-        first = (4500, 22118473697, 4494, LAGUNA)
-        motegi, reload_cycles, count, total = (6900, 33914983086, 6894), 4915201, 69, 75
+        first = (4500, 22118473697 if legacy else 22118474075, 4494, LAGUNA)
+        motegi = (6900, 33914983086 if legacy else 33914983671, 6894)
+        reload_cycles, count, total = 4915201, 69, 75
 
     def boot(name, frames, cycles, pictures, route):
         text = (slot / name).read_text(encoding="utf-8", errors="replace")

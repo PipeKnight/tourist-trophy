@@ -2500,6 +2500,23 @@ reload 4,915,201 (unchanged). The new runner loaded 69, then 75 VU
 programs. These private builds establish neither packaged setup nor
 real-time performance.
 
+On December 28 a separate Linux preparation loaded the same European
+runner with an empty VU cache on an RTX 4000 SFF Ada (Vulkan). It matched
+the first PAL run exactly: Tsukuba 5,095 pictures in 5,100 refreshes
+at 30,081,093,938 cycles; Motegi 6,895 in 6,900 at 40,697,981,110.
+The first track added 68 VU programs in seven files, the second added
+eight in three more files and an independent one-frame CPU run loaded
+all 76 at 5,898,243 cycles. The installation receipt and library hashes
+passed. The two preparations used separate caches.
+
+The US AppRun preparation with `9ab1e10` produced a second runner and
+matched the earlier US cycles above. It showed 4,494 and 6,894 pictures,
+then reloaded 75 programs from ten files. The extracted runtime archive
+matched the independently rebuilt 247-file archive byte for byte. The
+AppImage hash and the packaged `desktop.py`, `probe.py` and `routes.py`
+matched the main build. This check supersedes an unsuccessful directory
+comparison that had expected an unpacked `patches` folder in the app.
+
 ### Regional boot comparison
 
 On December 28 I compared the installed Linux `v0.1.1` runners with

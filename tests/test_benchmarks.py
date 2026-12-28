@@ -11,14 +11,64 @@ from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
 from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, disc_record, easy_setup,
-                                 preserve_preparation, verify_libraries, verify_session)
+                                 preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
-from tools.routes import LAGUNA, audio_gaps, diagnostic_frames, presentation, timing, verify_route_card, verify_save
+from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
+                          presentation, timing, verify_route_card, verify_save)
 
 
 class PackageEntries(unittest.TestCase):
+    def test_setup_clocks_cannot_mix_across_an_upgrade(self):
+        for program, first, inputs, count, total, old, current in (
+                (desktop.USA, 4500, LAGUNA, 69, 75, (22118473697, 33914983086, 4915201),
+                 (22118474075, 33914983671, 4915201)),
+                (desktop.EUROPE, 5100, (*PAL_TSUKUBA, *PAL_DRIVE), 68, 76,
+                 (30081093167, 40697980254, 5898243), (30081093938, 40697981110, 5898243))):
+            with self.subTest(program=program), tempfile.TemporaryDirectory() as tmp:
+                slot = Path(tmp).resolve()
+                (slot / "game").mkdir()
+                (slot / "game" / program).touch()
+                vu = slot / "vu"
+                vu.mkdir()
+                for n in (1, 2):
+                    (vu / f"0000000{n}-batch{desktop.LIB}").write_bytes(b"fixture")
+                (slot / "ready.json").write_text(json.dumps({
+                    "vu/" + p.name: desktop.fingerprint(p) for p in vu.iterdir()}))
+
+                def write_logs(clocks):
+                    for (name, frames, route, loaded, built), cycles in zip((
+                            ("warm.log", first, inputs, 0, count),
+                            ("motegi.log", 6900, cardless_motegi(program), count, total-count),
+                            ("reload.log", 1, (), total, 0)), clocks, strict=True):
+                        cmd = f"ps2run {program} --disc test.iso {desktop.video_mode(program)} --frames {frames}"
+                        cmd += " --game-dir tmp123 --quick-dir tmp123 --no-record"
+                        text = f"[run] started with: {cmd}" + "".join(f" --press {x}" for x in route) + "\n"
+                        text += "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_VU_LIVE_DRAIN=1 PS2_VU_LIVE=vu PS2_GS=cpu\n"
+                        if loaded:
+                            text += (f"[vu-live +0.2s] loaded {loaded} compiled vector programs "
+                                     f"from {1 if built else 2} files in {vu}\n")
+                        text += f"[vu-live +0.2s] compiling vector programs with clang, into {vu}\n"
+                        if built:
+                            pictures = frames - (6 if program == desktop.USA else 5)
+                            text += (f"[vu-live +0.3s] {built} new vector programs compiled in 0.1 s, switched in\n"
+                                     f"[pace] {pictures} new pictures in {frames} refreshes\n")
+                        text += f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached\n"
+                        (slot / name).write_text(text, encoding="utf-8")
+
+                for legacy, clocks in ((True, old), (False, current), (True, old)):
+                    write_logs(clocks)
+                    verify_preparation(slot, legacy=legacy)
+                    with self.assertRaisesRegex(RuntimeError, "setup route"):
+                        verify_preparation(slot, legacy=not legacy)
+                    for index, value in enumerate(clocks):
+                        other = (current if legacy else old)[index]
+                        for wrong in {other, value-1, value+1} - {value}:
+                            write_logs((*clocks[:index], wrong, *clocks[index+1:]))
+                            with self.assertRaisesRegex(RuntimeError, "setup route"):
+                                verify_preparation(slot, legacy=legacy)
+
     def test_disc_record_and_repair_evidence(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             setup = Path(tmp).resolve()
