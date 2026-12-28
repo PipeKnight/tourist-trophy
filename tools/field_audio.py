@@ -1,5 +1,8 @@
 """Locate the exact 32-frame SPU2 batches at each VBlank in a continuous recording."""
 import math
+import re
+import wave
+from hashlib import sha256
 
 
 def field_lengths(events, fields):
@@ -58,6 +61,64 @@ def active_tail(reference, offsets, *, start, last, pal):
             if diff % 128 or abs(5*diff - 4*(frame-origin)*fifths) > 4*5*32:
                 raise ValueError(f"Unexpected SPU2 clock at field {frame}")
     return tail
+
+
+def chip(folder, name="chip"):
+    with wave.open(str(folder / f"{name}.wav")) as audio:
+        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
+            raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
+        data = audio.readframes(audio.getnframes())
+        if len(data) != 4 * audio.getnframes():
+            raise RuntimeError(f"Truncated audio: {folder}/{name}.wav")
+        return data
+
+
+def stopped(log, last):
+    results = re.findall(r"^\[ee\] stopped after (.+)$", log, re.M)
+    if len(results) != 1:
+        raise ValueError("Expected one guest stop")
+    match = re.fullmatch(rf"{last} frames, ([1-9]\d*) cycles: frame limit reached", results[0])
+    if not match:
+        raise ValueError(f"Unexpected stop: {results[0]}")
+    return int(match[1])
+
+
+def race_reference(folder, first, last, pal):
+    """Measure an uninterrupted run, independent of the restore and its selected renderer."""
+    log = (folder / "boot.log").read_text(errors="replace")
+    if ("[state] loaded frame" in log or "[state] quick load" in log or
+            re.findall(r"^\[state\] saved frame (.+)$", log, re.M) != [f"{first} to checkpoint.state"]):
+        raise ValueError("Expected a single checkpoint during uninterrupted play")
+    samples = chip(folder)
+    with (folder / "pushes.txt").open() as events:
+        offsets = field_offsets(events, samples, first=0, last=last)
+    if not offsets[first]:
+        raise ValueError("Missing pre-checkpoint audio")
+    tail = active_tail(samples, offsets, start=first, last=last, pal=pal)
+    lengths = [offsets[n]-offsets[n-1] for n in range(first+1, last+1)]
+    return stopped(log, last), tail, lengths
+
+
+def verify_race(folder, reference, first, last, *, window):
+    cycles, tail, lengths = reference
+    log = (folder / "boot.log").read_text(errors="replace")
+    if ("[state] quick load" in log or re.findall(r"^\[state\] loaded frame (.+)$", log, re.M) != [str(first)] or
+            stopped(log, last) != cycles or chip(folder) != tail):
+        raise ValueError(f"Restore differs from continuous ride: {folder}")
+    if window:
+        with (folder / "pushes.txt").open() as events:
+            if [size for _, size in field_lengths(events, range(first+1, last+1))] != lengths:
+                raise ValueError(f"Different SPU2 batches after restore: {folder}")
+    return sha256(tail).hexdigest()
+
+
+def movie_positions(events, samples, *, pal):
+    """Keep 36 picture landmarks; base their exact sample positions on the chip trace."""
+    step = 50 if pal else 60
+    last = 46*step
+    offsets = field_offsets(events, samples, first=0, last=last)
+    active_tail(samples, offsets, start=10*step, last=last, pal=pal)
+    return {frame: offsets[frame] for frame in range(10*step, last, step)}
 
 
 def resume_tail(rewind, prefix, *, first, save, load, last, pal):

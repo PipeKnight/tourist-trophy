@@ -7,10 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-from check_quick_saves import pcm
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
-from field_audio import check_span, resume_tail
+from field_audio import chip as pcm, check_span, resume_tail
 from probe import check_compiler, verify
 
 

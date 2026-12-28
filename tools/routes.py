@@ -585,6 +585,8 @@ def main():
         command.extend(["--frame-every", str(args.every), "--frames-dir", "."])
         if args.capture_audio or args.route == "music":
             env["PS2_DUMP_AUDIO"] = "chip.wav"
+            if args.window:
+                env["PS2_AUDIO_PUSHLOG"] = "pushes.txt"
     with (out / "boot.log").open("wb") as log:
         subprocess.run(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)

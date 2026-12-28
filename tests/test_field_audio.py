@@ -5,7 +5,7 @@ from pathlib import Path
 
 from tools import desktop  # make standalone imports available
 from tools.check_quick_saves import verify_chip
-from tools.field_audio import active_tail, check_span, field_offsets, resume_tail
+from tools.field_audio import active_tail, check_span, field_offsets, movie_positions, race_reference, resume_tail, verify_race
 
 
 def recording(pal, start=0, stop=600):
@@ -37,6 +37,60 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_movie_positions(self):
+        for pal, step in ((False, 60), (True, 50)):
+            last = step*46
+            fields = recording(pal, stop=last)
+            samples, events = play(fields, fields)
+            offsets = movie_positions(events.splitlines(), samples, pal=pal)
+            self.assertEqual(len(offsets), 36)
+            for frame, at in offsets.items():
+                self.assertEqual(int.from_bytes(samples[at:at+4], "little"), frame+1)
+                legacy = len(samples) - (last-frame)*(48000//step)*4
+                self.assertEqual(at == legacy, pal)
+            with self.assertRaises(ValueError):
+                movie_positions(events.splitlines(), samples, pal=not pal)
+
+    def test_restored_race(self):
+        for pal, first, last in ((False, 4050, 4590), (True, 4290, 5090)):
+            with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source, restored = root/"continuous", root/"load"
+                fields = recording(pal, stop=last)
+                tail, rows = play(fields, range(first+1, last+1))
+                write(source, *play(fields, fields))
+                stop = f"[ee] stopped after {last} frames, 123456 cycles: frame limit reached\n"
+                saved = f"[state] saved frame {first} to checkpoint.state\n"
+                load = f"[state] loaded frame {first}\n"
+                (source/"boot.log").write_text(saved+stop)
+                ref = race_reference(source, first, last, pal)
+                self.assertEqual(ref[:2], (123456, tail))
+                self.assertEqual(len(ref[2]), last-first)
+                write(restored, tail)
+                log = restored/"boot.log"
+                log.write_text(load+stop)
+                digest = verify_race(restored, ref, first, last, window=False)
+                write(restored, tail, rows)
+                self.assertEqual(verify_race(restored, ref, first, last, window=True), digest)
+                for bad in (load+load+stop, load+stop+stop, load+stop.replace("123456", "123455"),
+                            load+stop.replace(str(last), str(last+1)), load+stop+"[state] quick load other\n"):
+                    log.write_text(bad)
+                    with self.assertRaises(ValueError):
+                        verify_race(restored, ref, first, last, window=True)
+                log.write_text(load+stop)
+                # Preserve both total length and waveform but move a batch to the next field.
+                moved = rows.replace(f"1 32 0 {first}\n", "", 1).replace(
+                    f"1 32 0 {first+1}\n", f"1 32 0 {first+1}\n"*2, 1)
+                write(restored, tail, moved)
+                with self.assertRaises(ValueError):
+                    verify_race(restored, ref, first, last, window=True)
+                write(restored, tail[128:]+tail[:128], rows)
+                with self.assertRaises(ValueError):
+                    verify_race(restored, ref, first, last, window=False)
+                (source/"boot.log").write_text(load+saved+stop)
+                with self.assertRaises(ValueError):
+                    race_reference(source, first, last, pal)
+
     def test_quick(self):
         for pal, save in ((False, 300), (True, 360)):
             with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:

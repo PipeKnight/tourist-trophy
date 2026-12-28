@@ -7,12 +7,17 @@ import re
 import wave
 
 from check_timing import interruptions, presentation_fault
+from field_audio import movie_positions
 from probe import verify
 from routes import timing
 from translate import EUROPE, USA, video_mode
 
 
-def movie(folder):
+# The public v12 hashes are only for explicit comparison of archived captures.
+V13_MOVIES = {}
+
+
+def movie(folder, *, legacy=False):
     log = (folder / "boot.log").read_text(errors="replace")
     pal = f" {EUROPE} --disc " in log
     program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
@@ -44,11 +49,14 @@ def movie(folder):
         with wave.open(str(folder / f"{tap}.wav")) as wav:
             taps.append(wav.readframes(wav.getnframes()))
     chip, mixed, heard = taps
-    # 800 stereo frames per NTSC refresh, 960 for PAL. The SPU2 starts after boot and
-    # emits batches of 32. Use differences, not an absolute scan-out time.
+    if legacy:
+        positions = {n: len(chip) - (frames-n)*(48000//hz)*4 for n in range(10*hz, frames, hz)}
+    else:
+        with (folder / "pushes.txt").open() as events:
+            positions = movie_positions(events, chip, pal=pal)
+        expected = V13_MOVIES.get(program)
     anchors = []
-    for frame in range(10 * hz, frames, hz):
-        offset = len(chip) - (frames - frame) * (48000 // hz) * 4
+    for frame, offset in positions.items():
         snippet = chip[offset:offset+512*4]
         if len(snippet) != 512*4 or len(set(snippet)) < 32:
             continue
@@ -63,8 +71,12 @@ def movie(folder):
     span = round(max(errors) - min(errors), 3)
     print(f"{len(anchors)} exact PCM anchors, frame {anchors[0][0]} to {anchors[-1][0]}, "
           f"device vs frame-clock drift range {span:.3f} ms")
-    report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats}
+    report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats,
+              "field_rate": hz if legacy or pal else 60000/1001,
+              "chip_offset_bytes": positions, "expected_chip_sha256": expected}
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
+    if expected is None:
+        raise RuntimeError(f"Unverified v13 opening movie for {program}: {stats['chip_sha256']}; see movie.json")
     if (max(errors) - min(errors) > 1000 / hz or interruptions(stats) or
             stats["chip_sha256"] != expected):
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
@@ -73,4 +85,5 @@ def movie(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    movie(parser.parse_args().folder)
+    parser.add_argument("--legacy", action="store_true", help="check an archived public v12 capture")
+    movie(**vars(parser.parse_args()))

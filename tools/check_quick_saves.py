@@ -11,19 +11,9 @@ import wave
 
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, quick_directory, valid, video_mode
-from field_audio import field_offsets, quick_pcm, verify_quick
+from field_audio import chip as pcm, field_offsets, quick_pcm, verify_quick
 from probe import check_compiler, verify
 from routes import matches_device
-
-
-def pcm(folder, name="chip"):
-    with wave.open(str(folder / f"{name}.wav")) as audio:
-        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
-            raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
-        data = audio.readframes(audio.getnframes())
-        if len(data) != 4 * audio.getnframes():
-            raise RuntimeError(f"Truncated audio: {folder}/{name}.wav")
-        return data
 
 
 def verify_chip(folder, action, start, pal):
