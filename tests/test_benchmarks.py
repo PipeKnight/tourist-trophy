@@ -11,11 +11,68 @@ from tools import desktop  # make the standalone tool imports available
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
-from check_install import verify_session
-from retail_clocks import V13_CYCLES
+from check_install import verify_preparation, verify_session
+from retail_clocks import Observations, V13_CYCLES, check_cycles
+from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
 class PackageEntries(unittest.TestCase):
+    def test_clock_observations(self):
+        for program, first, inputs, count, total in (
+                (desktop.USA, 4500, LAGUNA, 69, 75),
+                (desktop.EUROPE, 5100, (*PAL_TSUKUBA, *PAL_DRIVE), 68, 76)):
+            with self.subTest(program=program), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(V13_CYCLES, {}, clear=True):
+                slot = Path(tmp)
+                (slot / "game").mkdir()
+                (slot / "game" / program).touch()
+                vu = slot / "vu"
+                vu.mkdir()
+                for n in (1, 2):
+                    (vu / f"0000000{n}-batch{desktop.LIB}").write_bytes(b"fixture")
+                for name, frames, route, loaded, built in (
+                        ("warm.log", first, inputs, 0, count),
+                        ("motegi.log", 6900, cardless_motegi(program), count, total-count),
+                        ("reload.log", 1, (), total, 0)):
+                    cmd = f"ps2run {program} --disc test.iso {desktop.video_mode(program)} --frames {frames}"
+                    text = f"[run] started with: {cmd}" + "".join(f" --press {x}" for x in route) + "\n"
+                    if loaded:
+                        text += (f"[vu-live +0.2s] loaded {loaded} compiled vector programs "
+                                 f"from {1 if built else 2} files in {vu}\n")
+                    if built:
+                        text += (f"[vu-live +0.3s] {built} new vector programs compiled in 0.1 s, switched in\n"
+                                 f"[pace] {frames-(6 if program==desktop.USA else 5)} new pictures in {frames} refreshes\n")
+                    text += f"[ee] stopped after {frames} frames, {frames*7} cycles: frame limit reached\n"
+                    (slot / name).write_text(text)
+                capture = Observations()
+                expected = {("warm.log", first):2, ("motegi.log", 6900):2, ("reload.log", 1):2}
+                verify_preparation(slot, observations=capture)
+                with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                    capture.finish(program, expected)
+                verify_preparation(slot, observations=capture)
+                with self.assertRaises(SystemExit) as end:
+                    capture.finish(program, expected)
+                self.assertEqual(end.exception.code, 3)
+                self.assertFalse(V13_CYCLES)
+                with self.assertRaisesRegex(RuntimeError, "Unverified"):
+                    verify_preparation(slot)
+                capture.rows[-1]["cycles"] += 1
+                with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                    capture.finish(program, expected)
+                with self.assertRaisesRegex(ValueError, "legacy"):
+                    check_cycles(text, program, "reload.log", 1, legacy_cycles=7, observations=capture)
+                V13_CYCLES[program,"reload.log",1] = 8
+                with self.assertRaisesRegex(RuntimeError, "Unexpected"):
+                    verify_preparation(slot, observations=Observations())
+                V13_CYCLES.clear()
+                for bad in (text*2, text.replace("--frames 1","--frames 2"),
+                            text.replace("--disc","--disc test.iso --disc"),
+                            text.replace("--disc","--load-state newest --disc"),
+                            text.replace("frame limit reached","dispatch miss")):
+                    (slot / "reload.log").write_text(bad)
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        verify_preparation(slot, observations=Observations())
+
     def test_installed_session(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp, patch.dict(V13_CYCLES, {}, clear=True):
             data = Path(tmp).resolve() / "player"
@@ -83,6 +140,17 @@ class PackageEntries(unittest.TestCase):
                     verify.assert_called_once_with(log, program, legacy=True)
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    for bad in (command.replace(card, "other.ps2") + loaded,
+                                command.replace("--quick-dir " + quick, "--quick-dir wrong") + loaded,
+                                command.replace("--game-dir player", "--game-dir wrong") + loaded,
+                                command.rstrip() + " --memcard other.ps2\n" + loaded,
+                                command * 2 + loaded, command + loaded * 2,
+                                command + loaded.replace(str(cache), "elsewhere"),
+                                command + loaded.replace(f"loaded {count}", "loaded 68")):
+                        log.write_text(bad, encoding="utf-8")
+                        with self.assertRaises(RuntimeError):
+                            check_upgrade.verify_launch(log, slot, program)
+                    log.write_text(command + loaded, encoding="utf-8")
                     if count == 69:
                         with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
                             check_upgrade.verify_launch(log, slot, program, shared_v13=True)
@@ -101,14 +169,6 @@ class PackageEntries(unittest.TestCase):
                     library.write_bytes(b"fixture")
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program)
-                    for bad in (command.replace(card, "other.ps2") + loaded,
-                                command.replace(quick, "wrong") + loaded,
-                                command.rstrip() + " --memcard other.ps2\n" + loaded,
-                                command + loaded * 2, command + loaded.replace(str(cache), "elsewhere"),
-                                command + loaded.replace(f"loaded {count}", "loaded 68")):
-                        log.write_text(bad, encoding="utf-8")
-                        with self.assertRaises(RuntimeError):
-                            check_upgrade.verify_launch(log, slot, program)
 
     def test_archive_launch_arguments(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"

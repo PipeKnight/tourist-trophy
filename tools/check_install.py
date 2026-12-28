@@ -13,7 +13,7 @@ import zipfile
 
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
 from probe import check_compiler
-from retail_clocks import check_cycles
+from retail_clocks import Observations, check_cycles
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
@@ -25,7 +25,7 @@ def player_hashes(data):
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
 
 
-def verify_preparation(slot):
+def verify_preparation(slot, *, observations=None):
     """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
     program = program_in(slot / "game")
     if program == EUROPE:
@@ -37,12 +37,17 @@ def verify_preparation(slot):
 
     def boot(name, frames, pictures, route):
         text = (slot / name).read_text(errors="replace")
-        if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
+        starts = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
+        args = starts[0].split() if len(starts) == 1 else []
+        if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+                [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+                args.count("--frames") != 1 or args[-1] == "--frames" or
+                args[args.index("--frames")+1] != str(frames) or
                 "--memcard" in text or "--load-state" in text or
                 re.findall(r"--press (\S+)", text) != list(route) or
                 (pictures and f"[pace] {pictures} new pictures in {frames} refreshes" not in text)):
             raise RuntimeError(f"Unexpected {program} setup route: {slot / name}")
-        check_cycles(text, program, name, frames)
+        check_cycles(text, program, name, frames, observations=observations)
         return text
 
     start = boot("warm.log", *first)
@@ -88,7 +93,7 @@ def check_launch_cache(log, slot, program, count, *, isolated=True):
     return text
 
 
-def verify_session(log, program=USA, *, legacy=False):
+def verify_session(log, program=USA, *, legacy=False, observations=None):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
@@ -103,7 +108,8 @@ def verify_session(log, program=USA, *, legacy=False):
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
     old_cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
-    check_cycles(text, program, "card", 600, legacy_cycles=old_cycles if legacy else None)
+    check_cycles(text, program, "card", 600, legacy_cycles=old_cycles if legacy else None,
+                 observations=observations)
     starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
@@ -162,7 +168,10 @@ def main():
     parser.add_argument("--interrupt", action="store_true",
                         help="stop the first compilation and require recovery in the same profile")
     parser.add_argument("--concurrent", action="store_true", help="race the two Windows first-run installers")
+    parser.add_argument("--observe-clocks", action="store_true",
+                        help="report v13 stop counts during installation and repair; always exit nonzero")
     args = parser.parse_args()
+    observations = Observations() if args.observe_clocks else None
     root = Path(tempfile.mkdtemp(prefix="TT [QA] ", dir=args.work.resolve()))
     print(root, flush=True)
     data = root / "player"
@@ -257,7 +266,7 @@ def main():
     program = EUROPE if args.pal else USA
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
-    verify_preparation(slot)
+    verify_preparation(slot, observations=observations)
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
@@ -279,7 +288,7 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
-    verify_preparation(slot)
+    verify_preparation(slot, observations=observations)
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     logs = sorted((data / "logs").glob("*.log"))
     if len(logs) != 2:
@@ -288,7 +297,10 @@ def main():
     if "PS2_PREWARM_STANDARD=0" not in first or "[gpu] prepared 2x programs" in first:
         raise RuntimeError("The installed player ignored --quick-start")
     for log in logs:
-        verify_session(log, program)
+        verify_session(log, program, observations=observations)
+    if observations is not None:
+        observations.finish(program, {("warm.log", 5100 if args.pal else 4500): 2,
+                                      ("motegi.log", 6900): 2, ("reload.log", 1): 2, ("card", 600): 2})
 
 
 if __name__ == "__main__":

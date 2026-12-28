@@ -213,6 +213,15 @@ earlier `48a3b99` migration build, which used v13 clocks and the public
 save directories. The public v12 boot counts apply only
 to the earlier launcher in a cross-version comparison.
 
+To collect the initial stops, add `--observe-clocks` to `check_install.py`
+or `check_resume_input.py`. The installer records warm-up, Motegi, CPU
+reload and card boot twice each, including repair. The input check records
+the four final ride stops. Each line contains a digest of the decoded log
+with normalized line endings. A complete, consistent collection exits
+with code 3 and leaves the reference table untouched. Retain the logs,
+package digest and disc revision privately and compare an independent run
+before adding a reference. Run again without the flag for acceptance.
+
 **Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.
 After accepting the explanation, Down → Honda → FTR '05 → Tricolore
 opened Autumn Ring Mini (three laps, Yamaha TW225E '05 opponent).

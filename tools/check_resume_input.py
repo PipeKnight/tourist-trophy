@@ -11,7 +11,7 @@ from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
 from field_audio import chip as pcm, check_span, resume_tail
 from probe import check_compiler, verify
-from retail_clocks import check_cycles
+from retail_clocks import Observations, check_cycles
 
 
 def main():
@@ -23,7 +23,10 @@ def main():
     parser.add_argument("--api", choices=("vulkan", "dx12", "metal", "software"), required=True)
     parser.add_argument("--adapter", help="expected hardware name substring, required for GPU runs")
     parser.add_argument("--low-power", action="store_true")
+    parser.add_argument("--observe-clocks", action="store_true",
+                        help="report the four v13 stop counts; always exit nonzero")
     args = parser.parse_args()
+    observations = Observations() if args.observe_clocks else None
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     slot, disc, initial, work = (p.resolve(strict=True) for p in (args.slot, args.disc, args.state, args.work))
     if not compiler or not valid(slot) or work.is_relative_to(slot) or checkpoint_version(initial) != 13:
@@ -76,7 +79,7 @@ def main():
         if name == "prefix":
             check_span(audio, first=start, last=load, pal=pal)
             return audio
-        check_cycles(log, program, "resume-input", end)
+        check_cycles(log, program, "resume-input", end, observations=observations)
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
             if log.count(f"[state] quick load {saved} (frame {save})") != 1:
@@ -112,6 +115,8 @@ def main():
             failures.append(f"{action}: " + ("retained saved throttle" if result == held else "unexpected output"))
     if failures:
         raise RuntimeError("; ".join(failures))
+    if observations is not None:
+        observations.finish(program, {("resume-input", end): 4})
 
 
 if __name__ == "__main__":
