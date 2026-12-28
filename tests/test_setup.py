@@ -196,6 +196,12 @@ class Installation(unittest.TestCase):
     def test_disc_volume_follows_records_across_sector_padding(self):
         image = self.slot / "layout.iso"
         disc = bytearray(fixture_disc())
+        # Match the real reader's refusal of a missing game volume. Synthetic
+        # package tests now include an actual entry, even with a stub reader.
+        image.write_bytes(disc.replace(b"TT.VOL;1", b"TT.VOX;1"))
+        with self.assertRaisesRegex(RuntimeError, "No TT.VOL"):
+            app.known_disc(self.slot, image, app.USA, True)
+        self.assertFalse(list(self.slot.glob("disc-contents-*")))
         at = 18 * 2048 + 68
         entry = disc[at:at+42]
         disc[at+32:at+42] = b"\x09XTT.VOL;1"

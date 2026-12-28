@@ -38,7 +38,7 @@ computes a checksum afterwards but ignores it, takes the length of the ride from
 memory, until another thread stumbles. [ee-last-bits.patch](../patches/ee-last-bits.patch) follows the console's multiplier and
 divider digit by digit. The checksum in the file is right with it, and the test opens. `ps2floattest` checks the last bits without
 a disc. It has to be exact everywhere: with the old rounding outside the cipher the demonstration ride of the third test takes
-another course. A quotient takes about 125 ns instead of 15 on a slow core, but a ride has only about 850 divisions per picture,
+another course. A quotient takes about 147 ns instead of 18 on a slow core, but a ride has only about 850 divisions per picture,
 0.3 % of the time of the game's thread. The behaviour of the hardware is a finding of
 TellowKrinkle and others for PCSX2.
 
@@ -56,8 +56,10 @@ a description of the behaviour. The new sound level rests on my own measurements
 [`de44c37`](https://github.com/exoteric33/ps2-native-recomp/commit/de44c37bf00121d02d042b7f55510b292801ccb5) (MIT): the chip starts a
 voice within one sample. AI sessions that had not been shown the earlier versions wrote both.
 
-**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
-progress and warns about a difference; it does not refuse the image. The session log says what it found.
+**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition, shows its
+progress and warns if the contents differ. A readable replacement volume is allowed. As in `tt-disc`, a missing,
+empty or truncated volume prevents setup. The comparison is cached separately for each region by image path,
+size, modification time and expected sum. The session log says whether the comparison matched, differed or is pending.
 
 **Setup without a fixed time limit.** A preparation run ends early only after an hour without a new log line, compiler output
 or vector program.
