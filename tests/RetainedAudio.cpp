@@ -96,7 +96,7 @@ void guarded(int batch) {
                                  batch,i,k,before,queued,p.tempo());
                     check(false);
                 }
-                peak=std::max(peak,std::uint64_t(queued+.5));
+                if (queued>0.) peak=std::max(peak,std::uint64_t(queued+.5));
             }
             p.frame(now());
         }
