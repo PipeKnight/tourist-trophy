@@ -58,9 +58,13 @@ provides the DMG only on macOS.
 Keep your cards, their backups, `keys.ini` and
 `wheel.ini` when upgrading. Session logs are under `logs/`. The `cache/`
 directory is for tools, generated code and warmed programs.
-Prepare each disc once. Both editions can use the same profile.
+Both editions can use the same profile. After a runtime update, run
+`--prepare` once with each disc you use.
 Setup runs the opening course and Motegi without a memory card, then checks
 that a fresh process can load the compiled programs before enabling play.
+The [installation checks](docs/ACCEPTANCE.md#package-and-apple-silicon-checks)
+use disposable copies of both regional saves and verify the card opened
+and the compiled vector libraries after each test launch.
 
 ### Riding
 
