@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 work = Path(__file__).resolve().parents[1]/"local"
 cards = {"SCUS_975.02":"TouristTrophy.ps2","SCES_533.72":"TouristTrophy-PAL.ps2"}
+companions = (".inputs",".prev.inputs",".inputs.ps2",".prev.inputs.ps2")
+oldest = {"quick_00.state"+s for s in ("",".ps2",*companions)}
 
 
 def play(name, program, data, keys, trial):
@@ -75,15 +77,15 @@ def check(source, target, program, trial):
         session(name,"3:save,7:load",True)
         home = folder(name)
         state, = home.glob("quick_*.state")
-        assert state.with_suffix(".ps2").read_bytes()==(data/cards[program]).read_bytes()
+        assert state.with_suffix(".state.ps2").read_bytes()==(data/cards[program]).read_bytes()
         assert int.from_bytes(state.read_bytes()[8:12],"little")==exchange.versions[name]
         # Use 20 distinct names with the same valid payload and card. Their equal
         # modification times exercise the deterministic filename tie-breaker.
         for i in range(19):
-            for suffix in (".state",".ps2"):
+            for suffix in (".state",".state.ps2"):
                 os.link(state.with_suffix(suffix),home/f"quick_{i:02d}{suffix}")
-        for suffix in (".inputs",".prev.inputs",".inputs.ps2",".prev.inputs.ps2"):
-            (home/("quick_00"+suffix)).write_bytes(b"synthetic companion")
+        for suffix in companions:
+            (home/("quick_00.state"+suffix)).write_bytes(b"synthetic companion")
         assert len(list(home.glob("*.state")))==20
         return snap(home.iterdir())
 
@@ -92,7 +94,7 @@ def check(source, target, program, trial):
         assert folder(source)==folder(target)
         session(target,"3:save,7:load",True)
         missing = {p.name for p in original if not p.exists()}
-        assert missing=={"quick_00"+s for s in (".state",".ps2",".inputs",".prev.inputs",".inputs.ps2",".prev.inputs.ps2")},missing
+        assert missing==oldest,missing
         log = session(source,"7:load",False)
         if source=="migration":
             assert "state section mismatch at spu2" in log
@@ -103,8 +105,7 @@ def check(source, target, program, trial):
         other = fill(target)
         session(target,"3:save,7:load",True)
         assert len(list(folder(target).glob("*.state")))==20
-        assert {p.name for p in other if not p.exists()}=={"quick_00"+s for s in
-            (".state",".ps2",".inputs",".prev.inputs",".inputs.ps2",".prev.inputs.ps2")}
+        assert {p.name for p in other if not p.exists()}==oldest
         session(source,"7:load",True)
         session(target,"7:load",True)
         assert snap(folder(source).iterdir())==original
