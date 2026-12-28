@@ -151,6 +151,10 @@ class Installation(unittest.TestCase):
                 self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
             image.write_bytes(disc[:40 * 2048 + 100])  # a cut image
             self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+            # A disc without the file, like the one the packages are tested with, is unknown but no reason to stop.
+            image.write_bytes(image.read_bytes().replace(b"TT.VOL;1", b"TT.VOX;1"))
+            self.assertEqual(app.volume(image), (0, 0))
+            self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
 
     def test_play_has_no_limit(self):
         with patch.object(app.subprocess, "run") as launch:

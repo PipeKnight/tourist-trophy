@@ -139,13 +139,16 @@ def publish(slot):
 
 
 def volume(image):
-    """Position and size of TT.VOL in an image that the disc tool has accepted."""
+    """Position and size of TT.VOL in an image that the disc tool has accepted; an image without it gives an empty one."""
     with image.open("rb") as disc:
         disc.seek(16 * 2048 + 156)
         root = disc.read(34)
         disc.seek(int.from_bytes(root[2:6], "little") * 2048)
         directory = disc.read(int.from_bytes(root[10:14], "little"))
-    record = directory.index(b"TT.VOL;1") - 33
+    name = directory.find(b"TT.VOL;1")
+    if name < 33:
+        return 0, 0
+    record = name - 33
     return tuple(int.from_bytes(directory[record + at:record + at + 4], "little") * unit for at, unit in ((2, 2048), (10, 1)))
 
 
