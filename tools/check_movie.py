@@ -1,6 +1,7 @@
 """Measure audio drift during an untouched 46-second NTSC or PAL boot."""
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -118,24 +119,77 @@ def marker_drift(path, anchors, frames, hz, *, samples=None):
     return drift_metrics(timed, hz)
 
 
-def movie(folder, *, software=False):
+def check_boot(log, *, legacy=False, folder=None):
+    """The EE correction changes the final cycle count even with identical decoded video and PCM."""
+    verify_route_card(log, expected=(391, 0, 0), folder=folder)
+    # Archived timing traces can be checked without retaining a copy of the ELF.
+    command = re.search(r"^\[run\] started with: (.*)$", log, re.M)[1].split()
+    program = command[1]
+    if program == EUROPE:
+        hz, skipped, decoded = 50, 5, 1158801
+        cycles = 13565979382 if legacy else 13565979340
+    elif program == USA:
+        hz, skipped, decoded = 60, 6, 1166973
+        cycles = 13565977489 if legacy else 13565977831
+    else:
+        raise RuntimeError(f"Unknown movie program: {program}")
+    frames = hz * 46
+    pictures = frames - skipped
+    stops = re.findall(r"^\[ee\] stopped after (.*)$", log, re.M)
+    ipu = re.findall(r"^\[ipu\] commands: (.*)$", log, re.M)
+    cadence = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes.*)$", log, re.M)
+    if (command[1:3] != [program, "--disc"] or command.count("--disc") != 1 or
+            [arg for arg in command if arg in ("--pal", "--ntsc")] != [video_mode(program)] or
+            command.count("--frames") != 1 or command[-1] == "--frames" or
+            command[command.index("--frames")+1] != str(frames) or
+            {"--press", "--load-state", "--replay"}.intersection(command) or "[state] loaded" in log or
+            stops != [f"{frames} frames, {cycles} cycles: frame limit reached"] or
+            len(ipu) != 1 or re.findall(r"(?:^| )2:(\d+)\b", ipu[0]) != [str(decoded)] or
+            "[ipu] bad code" in log or len(cadence) != 1 or
+            not cadence[0].startswith(f"{pictures} new pictures in {frames} refreshes ") or
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in cadence[0]):
+        raise RuntimeError(f"Expected uninterrupted {program} opening movie, {frames} frames at {cycles} cycles")
+    return program, hz, skipped
+
+
+CHIP = {EUROPE: "8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0",
+        USA: "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de"}
+
+
+def captures(folder, *, legacy=False):
+    """Check ten CPU GS captures and chip audio separately from the timed benchmark."""
     log = (folder / "boot.log").read_text(errors="replace")
-    pal = f" {EUROPE} --disc " in log
-    program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
+    program, hz, _ = check_boot(log, legacy=legacy, folder=folder)
+    frames = hz * 46
+    verify(folder, frames, captures=False)
+    if (not re.search(r"^\[env\] .* PS2_GS=cpu(?: |$)", log, re.M) or
+            "[gpu] graphics API:" in log or "[gs] WebGPU unavailable" in log or
+            "--window" in log or "--fullscreen" in log):
+        raise RuntimeError("Expected headless CPU GS captures")
+    images = ("a841745178a99deac26fde4c43c2ee99b5a2fae98d0b35af7f6c378360805c45" if program == EUROPE else
+              "625687c6d81d0bfccd212bbbe533fc54007bf126e30d34ea3b9c83274e5cfd17")
+    # Recreate probe's manifest without overwriting the archived evidence.
+    digest = hashlib.sha256()
+    for path in sorted(folder.glob("frame_*.ppm")):
+        digest.update(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n".encode())
+    if digest.hexdigest() != images:
+        raise RuntimeError("Different or missing CPU movie pictures")
+    with wave.open(str(folder / "chip.wav")) as audio:
+        samples = 2201472 if program == EUROPE else 2201152
+        if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth(), audio.getnframes()) !=
+                (48000, 2, 2, samples) or hashlib.sha256(audio.readframes(samples)).hexdigest() != CHIP[program]):
+            raise RuntimeError("Different movie PCM")
+    print(f"{program}: 10 CPU captures and {samples} stereo frames matched; no timing verdict")
+
+
+def movie(folder, *, software=False, legacy=False):
+    log = (folder / "boot.log").read_text(errors="replace")
+    program, hz, skipped = check_boot(log, legacy=legacy)
     frames = hz * 46
     pictures = frames - skipped
     verify(folder, frames, captures=False)
-    verify_route_card(log)
-    expected = ("8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0" if pal else
-                "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de")
-    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
-            "--press " in log or "--load-state" in log or "[ipu] bad code" in log or
-            not re.search(r"\[ipu\] commands: .* 2:\d{7,}", log)):
-        raise RuntimeError("Expected uninterrupted opening movie decoding")
     stats = timing(folder)
-    if ((stats["frames"], stats["intervals"], stats["pictures"]) != (frames, frames - 1, pictures) or
-            f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
-            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log):
+    if (stats["frames"], stats["intervals"], stats["pictures"]) != (frames, frames - 1, pictures):
         raise RuntimeError(f"Expected the {frames}-frame timed boot with a formatted card")
     check_presenter(log, stats, pictures, software)
     with (folder / "frames.txt").open() as stream:
@@ -207,13 +261,19 @@ def movie(folder, *, software=False):
         report["present_range_ms"] = round((max(offsets) - min(offsets)) / 3_000_000, 3)
         print(f"Device vs presentation return drift range {report['present_range_ms']:.3f} ms")
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
-    if drift or interruptions(stats) or stats["chip_sha256"] != expected:
+    if drift or interruptions(stats) or stats["chip_sha256"] != CHIP[program]:
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--software", action="store_true", help="require CPU GS and one SDL return per picture")
+    parser.add_argument("--legacy", action="store_true", help="use the pre-1.0.0 EE cycle count")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--software", action="store_true", help="require CPU GS and one SDL return per picture")
+    mode.add_argument("--captures", action="store_true", help="untimed CPU GS, --every 276 (US) or 230 (PAL)")
     args = parser.parse_args()
-    movie(args.folder, software=args.software)
+    if args.captures:
+        captures(args.folder, legacy=args.legacy)
+    else:
+        movie(args.folder, software=args.software, legacy=args.legacy)

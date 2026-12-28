@@ -317,6 +317,32 @@ class ReplayCard(unittest.TestCase):
 
 
 class MenuAudio(unittest.TestCase):
+    def test_movie_requires_one_regional_boot_and_exact_version(self):
+        for program, mode, frames, pictures, decoded, new, old in (
+                (desktop.USA, "--ntsc", 2760, 2754, 1166973, 13565977831, 13565977489),
+                (desktop.EUROPE, "--pal", 2300, 2295, 1158801, 13565979340, 13565979382)):
+            for legacy, cycles in ((True, old), (False, new)):
+                stop = f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached\n"
+                ipu = f"[ipu] commands: 0:1 2:{decoded} 3:10\n"
+                pace = (f"[pace] {pictures} new pictures in {frames} refreshes (one every 1.00); "
+                        f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0; held 0 times\n")
+                log = (f"[run] started with: ps2run {program} --disc test.iso {mode} --frames {frames} "
+                       "--memcard qa.ps2 --no-record\n[mc] card in slot 1: qa.ps2\n"
+                       f"{pace}{ipu}{stop}[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n")
+                self.assertEqual(check_movie.check_boot(log, legacy=legacy), (program, frames//46, frames-pictures))
+                with self.assertRaises(RuntimeError):
+                    check_movie.check_boot(log, legacy=not legacy)
+                folder = Path("captures [1]").resolve()
+                absolute = log.replace("slot 1: qa.ps2", f"slot 1: {folder / 'qa.ps2'}")
+                check_movie.check_boot(absolute, legacy=legacy, folder=folder)
+                for bad in (log + stop, log + ipu, log + pace, log.replace(str(cycles), str(cycles+1)),
+                            log.replace(str(decoded), str(decoded-1)), log.replace("391 page", "390 page"),
+                            log.replace(mode, "--pal --ntsc"), log.replace(mode, mode + " --press 1:a:5"),
+                            log.replace("--frames", "--frames 1 --frames"), log + "[state] loaded frame 1\n",
+                            absolute.replace("captures [1]", "another")):
+                    with self.subTest(program=program, legacy=legacy, bad=bad), self.assertRaises(RuntimeError):
+                        check_movie.check_boot(bad, legacy=legacy, folder=folder)
+
     def test_first_movie_drift_precedes_the_worst_stall(self):
         anchors = [(500, 9970.05, 9864, 9864), (800, 15967.89, 15864, 15864),
                    (850, 16970.75, 16898 + 43/48, 16898 + 43/48),

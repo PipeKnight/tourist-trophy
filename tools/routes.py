@@ -223,7 +223,7 @@ def verify_replay(out):
         raise RuntimeError("No substantial scene changes after Play; inspect Replay Theater for errors")
 
 
-def verify_route_card(log, *, saving=False, expected=None):
+def verify_route_card(log, *, saving=False, expected=None, folder=None):
     """Require a single session using the disposable copy, even on archived runs."""
     starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
     args = starts[0].split() if len(starts) == 1 else []
@@ -231,7 +231,10 @@ def verify_route_card(log, *, saving=False, expected=None):
         raise RuntimeError("Expected one launch with --memcard qa.ps2")
     mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", log, re.M)
     reports = re.findall(r"^\[mc\] card use so far: (.*)$", log, re.M)
-    if mounts != ["qa.ps2"] or len(reports) != 1:
+    allowed = {"qa.ps2"}
+    if folder is not None and not saving:
+        allowed.add(str(folder.resolve() / "qa.ps2"))
+    if len(mounts) != 1 or mounts[0] not in allowed or len(reports) != 1:
         raise RuntimeError("Expected one mounted qa.ps2 and one card use report")
     usage = re.fullmatch(r"(\d+) page reads, (\d+) page writes, (\d+) block erases", reports[0])
     if not usage:
@@ -668,7 +671,7 @@ def main():
             command.extend(presses(PAL_DRIVE if pal else DRIVE))
         command.extend(presses(args.press))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
-           k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
+            k in ("PS2_VU_CXX", "PS2_VU_LIVE_JOBS", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
                  "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
                  "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_DECODE", "PS2_PACE",
                  "PS2_AUDIO_WAIT_VIDEO", "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET")}
