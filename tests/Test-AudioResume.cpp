@@ -218,6 +218,8 @@ static bool exhausted_queue(bool rewind, int refill, int during = -1) {
         if (pipe.stats().played != drained.played || pipe.stats().consumed != drained.consumed) return false;
     }
     if (std::abs(pipe.queued_ms() * 48. - refill) > 1e-7) return false;
+    // The window clock and shutdown fade still use the nominal cursor.
+    if (std::abs(pipe.pacing_ms() * 48. - (refill - 16.191858890)) > 1e-6) return false;
     if (rewind) pipe.rewind(now());
     else {
         pipe.flush();
@@ -226,7 +228,8 @@ static bool exhausted_queue(bool rewind, int refill, int during = -1) {
     const auto end = pipe.stats();
     std::printf("exhausted queue: rewind %d, refill %d, overlay %d, discarded %.3f\n",
                 rewind, refill, during >= 0, end.discarded);
-    if (end.discarded != refill || end.consumed != drained.consumed || pipe.queued_ms() != 0.) return false;
+    if (end.discarded != refill || end.consumed != drained.consumed ||
+        pipe.queued_ms() != 0. || pipe.pacing_ms() != 0.) return false;
     return !refill || during >= 0 || exhausted_queue(rewind, refill, last);
 }
 
