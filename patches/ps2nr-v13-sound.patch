@@ -1,0 +1,54 @@
+--- a/runtime/include/ps2/state.hpp
++++ b/runtime/include/ps2/state.hpp
+@@ -17,4 +17,5 @@
+     explicit Stream(bool saving, bool transient = false) : saving_(saving), transient_(transient) {}
+     virtual ~Stream() = default;
++    virtual std::size_t remaining() const { return 0; }
+     bool saving() const { return saving_; }
+     bool loading() const { return !saving_; }
+@@ -168,4 +169,5 @@
+ class Reader : public Stream {
+ public:
++    std::size_t remaining() const override { return std::size_t(end_ - at_); }
+     Reader(const std::uint8_t *data, std::size_t size) : Stream(false), at_(data), end_(data + size) {}
+     void bytes(void *data, std::size_t size) override {
+--- a/runtime/src/iop/spu2.hpp
++++ b/runtime/src/iop/spu2.hpp
+@@ -12,4 +12,5 @@
+ namespace ps2::iop::spu2 {
+ 
+ void state(ps2::state::Stream &s);
++void disk_tail(ps2::state::Stream &s);
+ 
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -1497,4 +1497,21 @@
+ }
+ 
++// The original v13 reader stops at the first end tag. Keep the
++// original prefix and finish the optional record with a second end tag
++// for the Quick file check. An old file has no record at all.
++void disk_tail(ps2::state::Stream &s) {
++    if (s.transient() || s.version()!=13 || (s.loading() && !s.remaining())) return;
++    s.tag("ttspu01");
++    for (auto &core : g_block_end) for (auto &voice : core) for (bool &flag : voice) {
++        std::uint8_t bit = flag ? 1 : 0;
++        s.pod(bit);
++        if (bit>1) throw std::runtime_error("invalid SPU2 block flag");
++        if (s.loading()) flag = bit!=0;
++    }
++    s.pod(g_reverb_history);
++    s.tag("end");
++    if (s.loading() && s.remaining()) throw std::runtime_error("extra SPU2 state data");
++}
++
+ void state(ps2::state::Stream &s) {
+     s.tag("spu2");
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -776,4 +776,5 @@
+     sif::state(s);
+     s.tag("end");
++    iop::spu2::disk_tail(s);
+     if (s.loading() && !s.transient()) invalidate_window_instances();
+ }

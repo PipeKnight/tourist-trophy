@@ -8,7 +8,8 @@ Keep a local checkout of `PipeKnight/ps2nr` beside this repository or set
 `PIPEKNIGHT_PS2_SOURCE` to its path. Git and Python 3.10+ are required to export the SDK.
 Run `python tools/ps2nr_sdk.py local/backend.zip` to create and check the archive for this game.
 The helper pins `ead305f033643cf9d3239cf90acc2fb676a5052e` and verifies SHA-256. The SDK includes the game profile;
-skip the historical patch series. Original PS2 runtime by exoteric33 and contributors,
+skip the historical patch series. This branch applies one [sound state patch](patches/ps2nr-v13-sound.patch)
+to a fresh SDK extraction before compiling or packaging. Original PS2 runtime by exoteric33 and contributors,
 adapted for this game by PipeKnight. Earlier release and gameplay notes refer to their
 respective builds.
 
@@ -86,6 +87,9 @@ that a fresh process can load the compiled programs before enabling play.
   in their original folders. Load them in the version that created them
   and save to the in-game memory card before switching builds. Quick
   saves from v0.1.1 cannot load on this branch.
+  New v13 saves include the reverb filter history and decoded sound block
+  flags. Older v13 builds can read the original portion and ignore the
+  extra 576 bytes. Loading an older file cannot recover missing sound history.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9

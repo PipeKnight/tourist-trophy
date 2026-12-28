@@ -63,12 +63,13 @@ def main():
     gt4 = (args.gt4.resolve() if args.gt4 else
            dependency(work / "gt4", "AlexWooz/gt4-staticrecomp", GT4))
     import ps2nr_sdk
-    donor = ps2nr_sdk.prepare(work / "private")
+    revision = ps2nr_sdk.build_id()
+    donor = ps2nr_sdk.prepare(work / "private" / revision)
     disc_tool = build_disc_tool(gt4, work)
     game = work / "game"
     if args.disc:
         run(disc_tool, args.disc.resolve(strict=True), game)
-    build = work / ps2nr_sdk.REV / ("win" if os.name == "nt" else sys.platform)
+    build = work / revision / ("win" if os.name == "nt" else sys.platform)
     compiler = os.environ.get("CXX", "clang++")
     configure = ["cmake", "-S", donor, "-B", build, "-G", "Ninja",
                  "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_CXX_COMPILER={compiler}",

@@ -75,6 +75,8 @@ def revision():
             for entry in sorted(archive.infolist(), key=lambda e: e.filename):
                 digest.update(entry.filename.encode() + b"\0")
                 digest.update(hashlib.sha256(archive.read(entry)).digest())
+    else:
+        digest.update(hashlib.sha256((PATCH / "ps2nr-v13-sound.patch").read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -98,6 +100,7 @@ def prepare(dest, cache, source_only=False):
             import ps2nr_sdk
             with zipfile.ZipFile(ps2nr_sdk.obtain(cache / ARCHIVE)) as archive:
                 archive.extractall(tmp)
+            ps2nr_sdk.apply_sound(source)
         if not (source / "host/auto_scale.hpp").is_file() or not (source / "host/wheel.hpp").is_file():
             raise RuntimeError("Desktop patches were skipped")
         if not source_only:
