@@ -1,0 +1,33 @@
+name: Measure SPU2 batches through fractional NTSC and PAL Quick rewinds
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/FieldAudio.py, .github/workflows/field-audio.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+      - name: Pin Linux archive and verify the release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18017201655/zip" > extended.zip
+          echo '613b14038e4a0aaeb54483fadf7d0b0ffa90d698e2685cca138a245361d855d7  extended.zip' | sha256sum -c -
+          unzip -q extended.zip -d local/extended
+          cd local/extended
+          sha256sum -c SHA256SUMS
+          tar -xzf *.tar.gz
+      - run: python3 -uB tests/FieldAudio.py
