@@ -185,14 +185,7 @@ def check(stage, build):
                 assert snapshot()==receipts and set((data/"logs").glob("*.log"))==before
             finally:
                 blocked.rmdir()
-            # d547c3e leaves the failed rename's scratch file here. It must
-            # never be read as a completed comparison or help the next run.
-            scratch = blocked.with_suffix(".tmp")
-            if scratch.exists():
-                assert json.loads(scratch.read_bytes())["known"] is False
-                scratch.unlink()
-                print(program,"removed unpublished comparison after failed rename")
-            assert not blocked.exists() and not scratch.exists()
+            assert not list(setup.glob(blocked.stem+"*"))
             print(program,"failed comparison did not publish an installation")
         if build!="previous" and os.name=="posix":
             # Only the extracted launcher's new session. Keep the mounted image

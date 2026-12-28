@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
+        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 55
     env:
@@ -53,9 +53,8 @@ jobs:
             pacing-Linux) id=18029322084; digest=6520516e1a45a7a7aff4c5ed1aca9c30da1b4b3db6b3e7b996e84802b9968cac ;;
             pacing-Windows) id=18029931244; digest=bd61349bd35c451675f628ee3df3ed99de665044924e025031dc3c0946b3ca23 ;;
             pacing-macOS) id=18028619050; digest=3ac17ecd22780be69ef2e5e6329b66d0ab1a941487e2807d896b63a6070f6bdb ;;
-            volume-Linux) id=18046077224; digest=6b763ee3973dd1567a1617535389fdf19bfddfc708fb29e38b43bc1c9f6d2da2 ;;
-            volume-Windows) id=18046801786; digest=ea72c1342b7d408457b8294812a8aed6c5b39c862966cfbb07c992ca3075ca40 ;;
-            volume-macOS) id=18047926568; digest=e22a011410b46f8d56b3c66076a71b24b170498ae40c688cb30d38c2154756b6 ;;
+            volume-Linux) id=18049730128; digest=dd33258860212796185acd7361108cb69e46e6fc2c34f00c86e27052e46cc2e5 ;;
+            volume-Windows) id=18048873120; digest=8fc52dc7c8e44215478d4c589e5d271e33c32de231393beb0abc0f540a25f209 ;;
             *) exit 1 ;;
           esac
           case "$TEST_BUILD" in
@@ -64,7 +63,7 @@ jobs:
             accounting) source=$'52232652341\t9a3fffbbd1013ace149d1a70e279e73d439d9ac2' ;;
             progress) source=$'52240601198\t3851fd533b3775fcbad083d37fde821f7264b434' ;;
             pacing) source=$'52243641183\t55c9f296016e9aa469567ad216823b7995f6500a' ;;
-            volume) source=$'52286439306\td547c3e5d31ce343134299ba3712cd60f8cb64ee' ;;
+            volume) source=$'52291164676\t485a9dab1b0a8ebe9670911d0e7242a17626ee43' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"

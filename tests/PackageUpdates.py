@@ -16,7 +16,7 @@ from probe import check_compiler
 builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
 # Only the two builds above participate in the upgrade/rollback fixture.
 revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d", "pacing":"8fe481aa9b04"}
-volume_revision = "aef94e5760bddd0f2b49fff6bb589c04663f5e6f5d8f7104aa10735b1a936fd1"
+volume_revision = "01ed8e8c03548f6dc349e92e3c5699a6657a9deb6cb6505e315e8cbedd10fe06"
 revisions["volume"] = volume_revision[:12]
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
@@ -37,7 +37,16 @@ def verify_slot(slot, build, program):
         assert marker.read_text() == volume_revision + "-" + sys.platform
         assert all((marker.parent/name).is_file() for name in (
             "host/full_screen.hpp", "host/start_hint.hpp", "tests/full_screen.cpp",
-            "tests/ee_float_bits.cpp", "tests/sound_start.cpp"))
+            "tests/ee_last_bits.cpp", "tests/sound_level.cpp"))
+        for obsolete in ("tests/ee_float_bits.cpp", "tests/sound_start.cpp"):
+            assert not (marker.parent/obsolete).exists()
+        for name, digest in {
+            "runtime/include/ps2/fpu.hpp":"a7c8609918cfdd562f01d52828228dc17ee421b6000be9e9ae80ca2bdf26777f",
+            "runtime/src/iop/spu2.cpp":"45835a83d62f3c58bb7c3e6a20cbbf9a411d2110741fb7a29092f04f8d93f4d3",
+            "tests/ee_last_bits.cpp":"6dc458f64746370402d065e339f74be16b670341f13b06aa1c540486f2e97354",
+            "tests/sound_level.cpp":"c4ed495e535b9408c9b13165141e85bbafb247bb4cb2fdccd8262e8d0b9d4225",
+        }.items():
+            assert app.fingerprint(marker.parent/name)==digest, name
         print(program, "verified 1.0.0 runtime revision and five additional files")
     if build == "pacing":
         from hashlib import sha256
