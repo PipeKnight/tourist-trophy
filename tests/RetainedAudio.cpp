@@ -57,4 +57,37 @@ int main() {
         std::printf("%d %d %d %d %td\n",int(reset),prefix,size,taken,
                     mismatch==reference.end() ? -1 : (mismatch-reference.begin())/2);
     }
+    // Alternate direct pulls, partial hops and full searches while the
+    // producer keeps writing all available space. The control has enough
+    // history and lookahead but never approaches the physical capacity.
+    for (int step : {1,31,128,511,512,513,1024,2048}) {
+        Stretcher full, control;
+        unsigned seed = 71;
+        Audio data(4*capacity), a(2*step), b(2*step);
+        for (auto &v : data) {
+            seed = 1664525u * seed + 1013904223u;
+            v = int(seed >> 17) - 16384;
+        }
+        auto supply = [&](Stretcher &s, int requested) {
+            while (requested > 0) {
+                const int start = int(s.head() % (2*capacity));
+                const int size = std::min(requested,2*capacity-start);
+                const int n = int(s.push(data.data()+2*start,size));
+                if (n<size) break;
+                requested -= n;
+            }
+        };
+        int first = -1;
+        expired_reads = 0;
+        for (int i=0; i<384; ++i) {
+            supply(full,capacity);
+            supply(control,std::max(0,depth-int(control.waiting())));
+            const double speed[] = {1.,.2,.2,.4,1.,1.,.95,.5,.5,1.,.2,.1,.4,.7};
+            const auto v = speed[(i/3)%14];
+            check(control.pull(a.data(),step,v)==unsigned(step));
+            check(full.pull(b.data(),step,v)==unsigned(step));
+            if (a!=b && first<0) first=i;
+        }
+        std::printf("alternate %d %d %llu\n",step,first,expired_reads);
+    }
 }
