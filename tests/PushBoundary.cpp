@@ -1,5 +1,5 @@
-// Stop the producer immediately before publishing a 32-frame write. A
-// callback there must still see the previous queue, including its age.
+// Stop the producer on either side of publishing a 32-frame write.
+// Queue depth and the age of the latest samples must agree.
 #define REFILL_TEST
 #include "PalTiming.cpp"
 
@@ -43,7 +43,8 @@ int main() {
         }
         x.push(32,time);
         if (point==2) read_block(x,time);
-        require(!interrupted && std::abs(at_request-initial-(point==2?32:0))<1e-6,
+        const int added = point==2 || (point==1 && AFTER_HEAD) ? 32 : 0;
+        require(!interrupted && std::abs(at_request-initial-added)<1e-6,
                 "callback at wrong side of publication");
         const double tempo = x.pipe.tempo(), position = x.pipe.stats().consumed;
         const int resume = time+pause*48;
