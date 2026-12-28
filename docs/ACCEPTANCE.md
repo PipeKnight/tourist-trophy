@@ -49,13 +49,13 @@ original checklist link. Results below identify the build tested.
   cases. Activity after publication and unrelated files did not extend
   the wait. The idle and total limits still fired at 5,400 and 10,800
   seconds in the respective tests. A full slow retail installation remains open.
-- [ ] **Earlier retail F5 states:** Linux v0.1.1 reopened the US frame 320
-  and PAL frame 237 saves at startup and in play. Both editions rejected a
-  damaged IOP section and resumed the uninterrupted run. All six controls
-  matched their expected PCM and 52 images in total. The candidate checks
-  stopped before launch because the shared installation was being rebuilt.
-  Repeat them using independent copies. The separate US voice trace timed
-  out before reaching frame 4,000.
+- [x] **Loading v0.1.1 retail F5 states on Linux:** the published and
+  replacement runners passed all twelve startup, live F8 and rollback
+  checks, with 104 matching captures and complete guest PCM. See the
+  [regional comparison](#regional-boot-comparison) for the different clocks.
+- [x] **US License School, third test:** from the same frame-5900 state
+  and input, the release stopped unexpectedly at 6,048. Both Linux
+  replacement runs reached the requested 6,300 with identical output.
 - [x] **Windows, Linux and Apple Silicon packaged readers `485a9da`:**
   [x64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785)
   and [arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297451424)
@@ -2535,8 +2535,36 @@ captures and the complete 48 kHz stereo PCM matched within each row.
 | USA | 13,565,977,489 | 13,565,977,831 | 2,754 / 2,760 | 2,201,152 | 1,166,973 |
 | Europe | 13,565,979,382 | 13,565,979,340 | 2,295 / 2,300 | 2,201,472 | 1,158,801 |
 
-These are content checks. They do not measure display latency or
-device drift. The PAL timing failure on Windows remains open.
+`check_movie.py --captures` accepted the six archives and rejected all
+six with the other version's cycle count. These are content checks.
+They do not measure display latency or device drift. The PAL timing
+failure on Windows remains open.
+
+I also copied two v0.1.1 F5 saves into separate Linux profiles and
+tested each with both versions. The first attempt to use the replacement
+installation stopped before launch during a rebuild. I repeated with
+private runners and the verified VU libraries from the CPU comparisons.
+Each startup loaded the newest save. Each live F8 request ran at frame
+480. For rollback I changed only the first byte of the IOP section tag
+in a private copy. Both versions reported `state section mismatch at iop`
+and continued to frame 600. The original saves, cards and VU files stayed
+intact. The PAL live load reported 522 card reads. The uninterrupted
+run reported 391 and a separate startup from the save reported 131.
+No case wrote or erased any page.
+
+| Disc and saved frame | Action | Refreshes | Pictures | Captures | Stereo frames | v0.1.1 cycles | Replacement cycles |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| USA 320 | Startup | 280 | 280 | 5 | 224,000 | 2,949,134,438 | 2,949,134,438 |
+| USA 320 | Live F8 | 760 | 754 | 10 | 601,152 | 2,949,134,438 | 2,949,134,438 |
+| USA 320 | Rollback | 600 | 594 | 10 | 473,152 | 2,949,134,438 | 2,949,134,780 |
+| Europe 237 | Startup | 363 | 363 | 7 | 348,480 | 3,538,960,588 | 3,538,960,588 |
+| Europe 237 | Live F8 | 843 | 838 | 10 | 802,752 | 3,538,960,588 | 3,538,960,588 |
+| Europe 237 | Rollback | 600 | 595 | 10 | 569,472 | 3,538,960,588 | 3,538,960,546 |
+
+Both runners matched the expected PCM and all captured images in each
+row. A successful load of the older save retained the old cycle count
+at frame 600. Rollback retained each runner's uninterrupted count.
+These SDL dummy and CPU capture runs do not establish device continuity.
 
 All three `485a9da` jobs passed 46 Python tests, 16,184 sound-level
 checks, 4,447,512 arithmetic checks, 82 classic pad checks, 93 racing
@@ -2589,15 +2617,21 @@ On the US disc, loading a copy of the frame-5900 state with the original
 79 button presses reproduced the third test failure on v0.1.1. The
 process returned zero, but the game stopped at frame 6,048, cycle
 29,730,200,141 with `missing code at 0x00000000 (ra 0x005048B4)`.
-The first two replacement attempts stopped before boot because the
-shared installation was being rebuilt. They give no gameplay result.
+The first two replacement attempts stopped before boot during a rebuild.
+Two independent runs on private copies then reached frame 6,300, cycle
+30,965,903,776 with 400 new pictures in 400 refreshes and no dispatch
+misses. Each started with 69 VU programs and added three in two batches.
+Both matched all 14 captures and 320,000 stereo frames. The
+capture manifest SHA-256 was `b57297a5eb467ab14aecfe9c3a5699f4e4cd0fa3a047369132b1490574f53bb8`
+and the complete WAV SHA-256 was `d87355abbd064cc7726552e031e09d7854f7be9bc8606345a9335dacd8677165`.
 
 On the US license ride I recounted the guest key-on events from two
 Linux logs with the same frame-2600 state, input and frame-4000 stop.
 Both produced 1,400 pictures and stopped at 19,660,875,351 cycles.
 `v0.1.1` started 15,447 voices, including 746 in the first second.
 The replacement started 42, including 30 in the first second, then at
-most three per second. Drawing was skipped in this sound test.
+most three per second. Drawing was skipped in this sound test. A separate
+v0.1.1 trace with drawing timed out at 1,600 seconds before frame 4,000.
 
 **December 28, Windows upgrade and rollback.** [Job 161434781680](https://github.com/PipeKnight/tourist-trophy/actions/runs/52204824007/job/161434781680)
 checked both original Windows archives, the four package hashes and
