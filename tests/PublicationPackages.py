@@ -1,0 +1,116 @@
+"""Rebuild the candidate's source archive and account for every change from main."""
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+main = "68677cd2c11b312fb7f641f12452f0352f5c650c"
+trial = "9220804f908c9dfb429906f60333a0106d635d4b"
+archives = {
+    main: (52195210354, "main", {
+        "Windows-X64": "6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861",
+        "Linux-X64": "2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb",
+        "macOS-ARM64": "8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6",
+    }),
+    trial: (52201088074, "qa/audio-publication", {
+        "Windows-X64": "b074c2f3f78d90a096ccb04cffff84ed2da8f587aab5fe2c4bfd7ad5bad119e8",
+        "Linux-X64": "fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761",
+        "macOS-ARM64": "f41bfe66ca2b24c6d39318bfa2d9ab3a87c2134ed2dd6692bfd1b50918f34992",
+    }),
+}
+
+
+def api(path):
+    return subprocess.check_output(["gh", "api", "repos/PipeKnight/tourist-trophy/actions/"+path])
+
+
+def verify(root, rev):
+    run, branch, pins = archives[rev]
+    meta = json.loads(api(f"runs/{run}"))
+    assert (meta["head_sha"], meta["head_branch"], meta["conclusion"], meta["run_attempt"]) == (
+        rev, branch, "success", 1)
+    items = json.loads(api(f"runs/{run}/artifacts"))
+    assert items["total_count"] == 3
+    source = root/rev
+    subprocess.run(["git", "worktree", "add", "--detach", source, rev], check=True)
+    folder = source/"local/artifacts"
+    for platform, digest in pins.items():
+        name = "TouristTrophy-"+platform
+        item, = [a for a in items["artifacts"] if a["name"] == name]
+        assert not item["expired"] and item["digest"] == "sha256:"+digest
+        data = api(f"artifacts/{item['id']}/zip")
+        assert sha256(data).hexdigest() == digest
+        print(run, name, digest)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            assert len(set(archive.namelist())) == len(archive.namelist()) == 3
+            archive.extractall(folder/name)
+    # Only public main has attestations. Keep its verification in the pinned checkout.
+    command = [sys.executable, "-uB", "tools/check_artifacts.py", folder]
+    if rev == main:
+        command.extend(["--commit", rev])
+    log = subprocess.check_output(command, cwd=source, text=True)
+    print(log)
+    assert "Both ZIP profiles match; 242 matching Windows/Linux/macOS runtime files" in log
+    if rev == main:
+        assert f"Verified 6 packages from {rev}: https://github.com/PipeKnight/tourist-trophy/actions/runs/{run}\n" in log
+    return source
+
+
+def check(root):
+    old, new = (verify(root, rev) for rev in (main, trial))
+    sys.path.insert(0, str(new/"tools"))
+    import backend
+    import check_artifacts as ca
+    import package
+
+    def unpack(source):
+        exe = source/"local/artifacts/TouristTrophy-Windows-X64"/ca.EXE
+        with ca.open_zip(exe) as z:
+            assert len(set(z.namelist())) == len(z.namelist())
+            return {k:z.read(k) for k in z.namelist() if k != "tt-disc.exe"}
+
+    previous, current = map(unpack, (old, new))
+    assert previous.keys() == current.keys()
+    assert {k for k in previous if previous[k] != current[k]} == {"tools/routes.py", "runtime.zip"}
+    assert backend.ROOT == new and not backend.BUNDLE.exists()
+    assert len(set(backend.patches())) == len(backend.patches()) == 77
+    assert backend.patches()[-1].name == "audio-publication.patch"
+    print("Source revision", backend.revision())
+    package.runtime_bundle(root, root)
+    before, after = previous["runtime.zip"], current["runtime.zip"]
+    rebuilt = (root/"runtime.zip").read_bytes()
+    a, b = map(ca.sources, (before, after))
+    assert len(a) == 242 and a.keys() == b.keys() and ca.sources(rebuilt) == b
+    mixer = ("host/stretch.hpp", "host/stretch.cpp")
+    assert {name for name in a if a[name] != b[name]} == set(mixer)
+    with zipfile.ZipFile(io.BytesIO(after)) as z:
+        digest = sha256(b"\0".join(z.read(k) for k in mixer)).hexdigest()
+        assert digest == "2ded61f0c20ebffb7d0f2541bb3df374c2c982843a15fdd51ec00d7823d1d19f"
+        for k in mixer:
+            path = root/"reverse"/k
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(z.read(k))
+    subprocess.run(["git","apply","--no-index","--reverse",backend.patches()[-1]],
+                   cwd=root/"reverse", check=True)
+    assert all(sha256((root/"reverse"/k).read_bytes()).digest() == a[k] for k in mixer)
+    versions = []
+    for label, blob in (("main",before), ("trial",after), ("rebuilt",rebuilt)):
+        backend.BUNDLE = root/(label+".zip")
+        backend.BUNDLE.write_bytes(blob)
+        versions.append(backend.revision())
+        print(label, "bundled revision", versions[-1])
+    assert versions[0] == "6fb604a36f7d84c6ae360d99dcd046a6d6fd0504fcf5b654aaa03fb227cffb9e"
+    assert versions[0] != versions[1] == versions[2]
+    print("240 unchanged sources; exact mixer pair and reverse patch; only routes.py changed among scripts.")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Require assertions")
+    with tempfile.TemporaryDirectory() as name:
+        check(Path(name))
