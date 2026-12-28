@@ -43,7 +43,7 @@
 +// Bit 15 of the product as the console's multiplier gets it. It reads the second operand two bits at a time (digits -2 to 2), which
 +// gives a row for each digit, and adds the rows with carry-save adders. The low bits of rows 4 and 5 do not reach their adder; of
 +// what they would have carried only two bits of row 5 come back in with later rows. The last addition starts at bit 15.
-+inline std::uint32_t short_product(std::uint32_t a, std::uint32_t b) {
++[[gnu::noinline, gnu::cold]] inline std::uint32_t short_product(std::uint32_t a, std::uint32_t b) {
 +    std::uint32_t row[8], one[8];  // a negative row is the complement; the one that completes it is added separately
 +    for (unsigned i = 0; i < 8; ++i) {
 +        const unsigned digit = ((b << 1) >> (2 * i)) & 7u;
@@ -79,7 +79,7 @@
  
 +// Quotient of two non-zero numbers as the console's divider gets it: 25 steps, each with a digit of -1, 0 or 1. The remainder stays
 +// split into a sum and its carries, and the next digit comes from an estimate that ignores the carries of the low 24 bits.
-+inline std::uint32_t quotient(std::uint32_t &fcr, std::uint32_t a, std::uint32_t b) {
++[[gnu::noinline]] inline std::uint32_t quotient(std::uint32_t &fcr, std::uint32_t a, std::uint32_t b) {
 +    const Value x = unpack(a), y = unpack(b);
 +    const std::uint32_t divisor = y.m << 2;
 +    Pair rest{x.m << 2, 0};

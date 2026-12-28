@@ -35,7 +35,9 @@ third American novice test (7,960 bytes) 54 results were off, and everything aft
 computes a checksum afterwards but ignores it, takes the length of the ride from the garbage and copies up to 4 GB over its
 memory, until another thread stumbles. [ee-float-bits.patch](../patches/ee-float-bits.patch) follows the console's multiplier and
 divider digit by digit. The checksum in the file is right with it, and the test opens. `ps2floattest` checks the last bits without
-a disc. The behaviour of the hardware was worked out by TellowKrinkle and others for PCSX2; the code here is my own.
+a disc. It has to be exact everywhere: with the old rounding outside the cipher the demonstration ride of the third test takes
+another course. A quotient takes about 125 ns instead of 15 on a slow core, but a ride has only about 850 divisions per picture,
+0.3 % of the time of the game's thread. The behaviour of the hardware was worked out by TellowKrinkle and others for PCSX2; the code here is my own.
 
 **The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
 progress and warns about a difference; it does not refuse the image. The session log says what it found.
