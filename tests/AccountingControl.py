@@ -17,7 +17,7 @@ if __name__=="__main__":
     original = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     pair = DeviceDepth.paired(*original)
     assert sha256("\0".join(pair).encode()).hexdigest()==ThreadBoundary.hashes["stock"]
-    expected = "81a9e899c3b7477a12a79015f8a9778f9325f4d15a17b71a6924874a437a7725"
+    expected = "80245eadf918947337a304cd8fd73760b1634bf45881c8daf6c3625f99ddbfb0"
     with tempfile.TemporaryDirectory() as name:
         base = Path(name)
         work = base/"host"
@@ -29,12 +29,12 @@ if __name__=="__main__":
                  str(Path(__file__).with_name("audio-accounting.patch").resolve())]
         subprocess.run(apply,cwd=base,check=True)
         actual = tuple(path.read_bytes().decode() for path in paths)
-        assert actual==DeviceDepth.accounting(*pair)
+        assert actual==DeviceDepth.at_step(*pair)
         assert sha256("\0".join(actual).encode()).hexdigest()==expected
         subprocess.run([*apply[:-1],"--reverse",apply[-1]],cwd=base,check=True)
         assert tuple(p.read_bytes().decode() for p in paths)==pair
         print("Exact accounting patch and reversal",expected)
         ThreadBoundary.hashes["accounting"] = expected
         ThreadBoundary.stage(work)
-        ThreadBoundary.build(work,"accounting",DeviceDepth.accounting(*original),5)
+        ThreadBoundary.build(work,"accounting",DeviceDepth.at_step(*original),5)
         PublicationControl.playback(pair,actual)
