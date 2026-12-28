@@ -2,7 +2,7 @@ name: Test the new ps2nr importer with public v12 Quick files
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/LegacyEcho.py, .github/workflows/legacy-echo.yml]
+    paths: [tests/LegacyEcho.py, tests/ImportLayouts.py, .github/workflows/legacy-echo.yml]
 permissions:
   contents: read
   actions: read
@@ -36,4 +36,4 @@ jobs:
           cd local/public
           sha256sum -c SHA256SUMS
           tar -xzf *.tar.gz
-      - run: python3 -uB tests/LegacyEcho.py
+      - run: python3 -uB tests/ImportLayouts.py
