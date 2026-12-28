@@ -1,0 +1,17 @@
+name: Check concurrent audio diagnostics with ThreadSanitizer
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/DeviceSnapshot.*', .github/workflows/device-snapshot.yml]
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/DeviceSnapshot.py local/runtime/host
