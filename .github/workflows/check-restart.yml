@@ -1,8 +1,8 @@
-name: Compare sound publication on Windows and Apple Silicon
+name: Compare sound publication without changing the stock tempo policy
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/ThreadBoundary.py, .github/workflows/check-restart.yml]
+    paths: [tests/PublicationControl.hpp, tests/PublicationControl.py, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [windows-2022, macos-15]
+        os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -40,4 +40,4 @@ jobs:
       - if: runner.os == 'macOS'
         run: test "$(uname -m)" = arm64
       - run: clang++ --version
-      - run: python -uB tests/ThreadBoundary.py local/runtime/host
+      - run: python -uB tests/PublicationControl.py local/runtime/host
