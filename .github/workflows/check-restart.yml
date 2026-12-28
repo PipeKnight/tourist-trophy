@@ -2,7 +2,7 @@ name: Compare sound publication without changing the stock tempo policy
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/PublicationControl.hpp, tests/PublicationControl.py, tests/AccountingControl.py, tests/audio-accounting.patch, .github/workflows/check-restart.yml]
+    paths: [tests/PublicationControl.hpp, tests/PublicationControl.py, tests/AccountingControl.py, tests/PacingControl.py, tests/audio-accounting.patch, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -40,7 +40,9 @@ jobs:
       - if: runner.os == 'macOS'
         run: test "$(uname -m)" = arm64
       - run: clang++ --version
-      - if: "!contains(github.event.head_commit.message, '[accounting]') && !contains(github.event.head_commit.message, '[progress-only]')"
+      - if: contains(github.event.head_commit.message, '[pacing-only]')
+        run: python -uB tests/PacingControl.py local/runtime/host
+      - if: "!contains(github.event.head_commit.message, '[accounting]') && !contains(github.event.head_commit.message, '[progress-only]') && !contains(github.event.head_commit.message, '[pacing-only]')"
         run: python -uB tests/PublicationControl.py local/runtime/host
       - if: contains(github.event.head_commit.message, '[progress-only]')
         run: python -uB tests/AccountingProgress.py local/runtime/host --full
