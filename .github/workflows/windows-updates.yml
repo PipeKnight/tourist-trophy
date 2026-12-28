@@ -1,0 +1,41 @@
+name: Check two Windows package revisions on a shared portable installation
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/WindowsUpdates.*', .github/workflows/windows-updates.yml]
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  profiles:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Pin both Windows archives and the two main attestations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/artifacts"
+          gh api "$api/18008684661/zip" > previous.zip
+          gh api "$api/18013425106/zip" > candidate.zip
+          echo '6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861  previous.zip' | sha256sum -c -
+          echo 'b074c2f3f78d90a096ccb04cffff84ed2da8f587aab5fe2c4bfd7ad5bad119e8  candidate.zip' | sha256sum -c -
+          for name in previous candidate; do
+            python -m zipfile -e "$name.zip" "$name"
+            (cd "$name" && sha256sum -c SHA256SUMS)
+          done
+          for file in previous/*.exe previous/*.zip; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
+              --source-digest 68677cd2c11b312fb7f641f12452f0352f5c650c --source-ref refs/heads/main
+          done
+      - run: python -uB tests/WindowsUpdates.py
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+          SDL_RENDER_DRIVER: software
