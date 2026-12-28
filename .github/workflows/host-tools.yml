@@ -18,7 +18,33 @@ permissions:
   attestations: write
 
 jobs:
+  # For changes confined to the retail QA scripts, compare the whole tree
+  # with the last packaged revision before running just the Python tests.
+  # Release, main, pull request and manual builds always run the full matrix.
+  check-scripts:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/disc-contents' && contains(github.event.head_commit.message, '[scripts-only]')
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require unchanged package inputs since the three-platform build
+        run: |
+          base=2ae608578b20c578bc538af73a1c4df1714a2a1f
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- . \
+            ':(exclude)docs/ACCEPTANCE.md' ':(exclude)tests/test_*.py' \
+            ':(exclude)tools/check_install.py' ':(exclude)tools/check_quick_saves.py' \
+            ':(exclude)tools/check_regions.py' ':(exclude)tools/check_resume_input.py' \
+            ':(exclude)tools/check_state_exchange.py' ':(exclude)tools/check_upgrade.py' \
+            ':(exclude).github/workflows/host-tools.yml'
+      - run: python3 -B -m unittest discover -s tests -v
+
   native:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/qa/disc-contents' || !contains(github.event.head_commit.message, '[scripts-only]')
     strategy:
       fail-fast: false
       # Leave capacity for the independent installer and retail checks.
