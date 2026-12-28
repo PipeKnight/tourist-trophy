@@ -69,7 +69,8 @@ void guarded(int batch) {
     auto now = [&]{ return 1. + ticks/48000.; };
     unsigned seed=59;
     expired_reads=0;
-    unsigned high=0;
+    unsigned high=0, negative=0;
+    std::uint64_t output_hash=14695981039346656037ull;
     for (int i=0; i<4096; ++i) {
         if (i%512==48) p.rewind(now());
         if (i%512==304) p.flush();
@@ -88,7 +89,8 @@ void guarded(int batch) {
                 // playback since the last push. Test writes at their own boundary.
                 const auto accepted=p.stats().pushed-old;
                 if (before>24032.001) ++high;
-                if (!(queued>=0 && (accepted==32 ? before<=24000.001 && queued<=24032.001 :
+                if (before<0) ++negative;
+                if (!(before>=-129. && (accepted==32 ? before<=24000.001 && queued<=24032.001 :
                                     accepted==0 && before>=23999.999 && queued==before))) {
                     std::fprintf(stderr,"guarded %d request %d push %d queue %.9f -> %.9f speed %.9f\n",
                                  batch,i,k,before,queued,p.tempo());
@@ -103,7 +105,15 @@ void guarded(int batch) {
             const double before=p.queued_ms()*48., tempo=p.tempo();
             const bool searching=p.searching();
             p.render(output.data(),request,now());
+            for (int j=0; j<2*request; ++j)
+                output_hash=(output_hash^std::uint16_t(output[j]))*1099511628211ull;
             const double after=p.queued_ms()*48.;
+            if (after<0) {
+                if (!negative) std::fprintf(stderr,"first negative %d i=%d size=%d tempo %.9f -> %.9f queue %.9f -> %.9f\n",
+                                            batch,i,request,tempo,p.tempo(),before,after);
+                ++negative;
+                check(after>=-129.);
+            }
             if (after>before+.001) {
                 std::fprintf(stderr,"render %d i=%d size=%d tempo %.9f -> %.9f queue %.9f -> %.9f\n",
                              batch,i,request,tempo,p.tempo(),before,after);
@@ -113,10 +123,10 @@ void guarded(int batch) {
         ticks+=request;
     }
     const auto stats=p.stats();
-    std::printf("guarded %d %llu %llu %llu %llu %llu %llu %llu\n",batch,
+    std::printf("guarded %d %llu %llu %llu %llu %llu %llu %016llx %u %llu\n",batch,
         (unsigned long long)peak,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
         (unsigned long long)stats.played,(unsigned long long)stats.dry,(unsigned long long)stats.stretched,
-        expired_reads);
+        (unsigned long long)output_hash,negative,expired_reads);
     std::fprintf(stderr,"guarded %d offered %llu accepted %llu dropped %llu discarded %.9f peak %llu high %u\n",
         batch,(unsigned long long)offered,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
         stats.discarded,(unsigned long long)peak,high);

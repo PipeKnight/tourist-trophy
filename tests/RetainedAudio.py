@@ -47,17 +47,21 @@ def compare(folder, label, pair):
         print(label,row)
         key,step,first,expired = row.split()
         assert key=="alternate"
-        if label=="history":
+        if label in ("history","bounded"):
             assert first=="-1" and expired=="0"
     for row in rows[48:52]:
         print(label,row)
         key,paused,resets,first,expired = row.split()
         assert (key,paused,resets)==("variable","160","8")
-        if label=="history":
+        if label in ("history","bounded"):
             assert first=="-1" and expired=="0"
     for n,row in zip((800,960),rows[52:],strict=True):
         print(label,row)
         assert row.startswith(f"guarded {n} ") and row.endswith(" 0")
+        if label=="bounded":
+            assert row.split()[-2]=="0"
+        elif label=="stock" and n==800:
+            assert int(row.split()[-2])>0
     return changes,rows[52:]
 
 
@@ -87,5 +91,23 @@ if __name__=="__main__":
         assert len(old)==20 and old==paired and not new and not final
         # Dropped pushes change stock's clock, so compare only paired versions here.
         assert control==retained==actual
+        # A partial final search can advance the nominal cursor beyond
+        # the last available sample. Bound public accounting only, preserving
+        # the search phase, controller input and sample sequence.
+        bounded = replace(history,
+            "    position_.store(stretcher_.position(), std::memory_order_relaxed);\n    std::lock_guard<std::mutex> lock(stats_mutex_);\n    stats_.played",
+            """    const double consumed = std::min(stretcher_.position(), double(stretcher_.head()));
+    position_.store(consumed, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(stats_mutex_);
+    stats_.played""")
+        bounded = replace(bounded,"stats_.consumed = stretcher_.position() - stats_.discarded;",
+                          "stats_.consumed = consumed - stats_.discarded;")
+        assert bounded.count("const double before = stretcher_.position();")==2
+        bounded = bounded.replace("const double before = stretcher_.position();",
+                                  "const double before = position_.load(std::memory_order_relaxed);")
+        changed,capped = compare(work,"bounded",PushBoundary.paired(h,bounded))
+        assert not changed
+        for before,after in zip(actual,capped,strict=True):
+            assert before.split()[:-2]==after.split()[:-2]
         AcceptedAudio.test(work,"retain",(h,revised),None)
         AcceptedAudio.test(work,"history",(h,history),None)
