@@ -6,6 +6,7 @@ import subprocess
 import wave
 
 import StateExchange as exchange
+from field_audio import field_offsets, quick_pcm
 
 
 def build():
@@ -51,7 +52,9 @@ def check(mode, reader, writer):
     def samples(n):
         # This test starts the oscillator at reset. Retail starts it later.
         cycles = 5898242*n if pal else 4920116*n+2*(n//5)
-        return cycles//(6144*32)*32
+        # kernel::run dispatches events while g_now < g_target. An event
+        # due exactly at the IOP target waits until the next slice.
+        return (cycles//8-1)//(768*32)*32
 
     def play(label,stop,load=None,save=None,live=False):
         env = dict(os.environ,**exchange.settings,PS2_DUMP_AUDIO=label+".wav")
@@ -63,6 +66,9 @@ def check(mode, reader, writer):
             cmd.extend(["--save-state",save])
         if live:
             env["PS2_TEST_KEYS"] = "480:load"
+        if label=="trace":
+            cmd.append("--window")
+            env.update(PS2_AUDIO_PUSHLOG="pushes.txt",PS2_NO_BEEP="1")
         result = subprocess.run(cmd,cwd=dest,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                 text=True,errors="replace",timeout=120)
         log = result.stdout
@@ -82,7 +88,8 @@ def check(mode, reader, writer):
         assert len(data)%128==0 and len(set(data))>32
         return data
 
-    play("seed",2,save="1:first.state")
+    seed = play("seed",2,save="1:first.state")
+    assert len(seed)==4*samples(2)
     before = initial.read_bytes()
     full = play("continuous",600,initial,save=f"{start}:states/{quick.name}")
     saved = quick.read_bytes()
@@ -104,6 +111,27 @@ def check(mode, reader, writer):
         shifted = full[:split]+full[len(full)-len(tail)+delta:]
         assert len(shifted)==len(rewind) and shifted!=rewind
     print(mode,"startup and live exact; fixed samples per field", "matched" if pal else "rejected")
+    assert play("trace",600,initial)==full
+    rows = (dest/"pushes.txt").read_text().splitlines()
+    print(mode,"events",len(rows),rows[:2],rows[-2:])
+    offsets = field_offsets(rows,full,first=1,last=600)
+    assert all(offsets[n]==4*(samples(n)-samples(1)) for n in range(1,601))
+    assert quick_pcm(full,offsets,start=start,pal=pal)==(tail,rewind)
+    for changed in (rows[1:],rows[:-1],rows+rows[-1:],["nan 32 0 1"]+rows[1:],
+                    ["0 32 0 2"]+rows[1:],["0 64 0 1"]+rows[1:]):
+        try:
+            field_offsets(changed,full,first=1,last=600)
+        except ValueError:
+            continue
+        raise AssertionError("Corrupt trace accepted")
+    try:
+        quick_pcm(full,offsets,start=start,pal=not pal)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Wrong video rate accepted")
+    assert before==initial.read_bytes() and saved==quick.read_bytes()
+    print(mode,"599 field boundaries exact; six bad traces and wrong region rejected")
 
 
 if __name__=="__main__":

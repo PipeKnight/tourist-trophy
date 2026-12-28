@@ -2,7 +2,7 @@ name: Measure SPU2 batches through fractional NTSC and PAL Quick rewinds
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/FieldAudio.py, .github/workflows/field-audio.yml]
+    paths: [tests/FieldAudio.py, tools/field_audio.py, .github/workflows/field-audio.yml]
 permissions:
   actions: read
   contents: read
