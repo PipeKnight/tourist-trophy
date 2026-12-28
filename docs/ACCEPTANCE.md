@@ -15,6 +15,38 @@ platform does not certify the other. These are development results.
 shipped on December 24 from `451f705`. The heading above preserves the
 original checklist link. Results below identify the build tested.
 
+- [ ] **Version 1.0.0:** [the first hosted run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52262124316)
+  on `7c0adf0` failed in both packaged installer tests. The synthetic
+  readers accepted a blank file, but the new volume comparison could
+  not locate `TT.VOL` there. Apple Silicon did not run the test.
+  `485a9da` replaces the two earlier arithmetic and SPU2 patches with
+  independent implementations. Only builds with the replacements are
+  candidates for release. See [source history](STATUS.md).
+  The new EE arithmetic, SPU2 voice levels, setup timeout and display
+  changes require separate qualification. Earlier game and audio
+  references describe earlier runners. The replacement passed the
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52291164676/job/161714829357),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52291164676/job/161714829021)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52291164676/job/161731225025)
+  jobs and the [regional boot comparison](#regional-boot-comparison).
+  `9ab1e10` on main includes the same two replacement patches. Its disc
+  checks and package tests differ from `485a9da`. The [main verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297527740/job/161747343803)
+  matched all six attestations to `9ab1e10` and run `52297527740`,
+  both ZIP profiles and all 247 runtime files. This build still searches
+  for a substring in the directory and stores one shared disc comparison.
+- [x] **Windows, Linux and Apple Silicon packaged readers `485a9da`:**
+  [x64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785)
+  and [arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297451424)
+  passed both launchers, synthetic cold setup, direct start, interruption,
+  repair and detection of a changed IOP driver. See the [package and movie results](#regional-boot-comparison).
+- [x] **1.0.0 installer and display tests:** [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306)
+  passed on `d547c3e`, including the Linux full-screen and software
+  display checks. The [package checks](#package-and-apple-silicon-checks)
+  distinguish synthetic preparation, original disc scans and retail play.
+- [x] **Windows and Linux installation regression:** the packaged
+  setup tests that failed on `7c0adf0` passed on `9b309fe`. The
+  [runtime comparison](#package-and-apple-silicon-checks) also covers
+  the changes to the mixer and window in a separate source tree.
 - [x] **Two discs in one profile:** Windows and Linux passed PAL install,
   interruption, repair, USA preparation and four alternating regional
   launches on `b9599c6`.
@@ -66,6 +98,57 @@ original checklist link. Results below identify the build tested.
   passed on attempt one, including provenance for all six downloads from
   that run. Independent local checks matched all six attestations to
   the same run. Local installation, gameplay and release remain separate.
+- [x] **Hosted `68677cd`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52195210354)
+  passed on attempt one. The six QA files in `ec4c0ad` match `a31b8a0`.
+  Each platform passed 40 Python tests, 87 save checks, threaded SDL
+  quick load and partial-state rollback in both regions, sample-exact
+  SPU2 rewind and mix fingerprint `64EFDF5544AA83C0`. Windows exercised
+  concurrent synthetic PAL preparation from the Easy Setup commands.
+  Linux and Apple Silicon exercised both synthetic regions, rejected an
+  unprepared region and reused USA/PAL/USA. The [package verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52195210354/job/161410616352)
+  matched all six attestations to this run, both ZIP profiles and all
+  242 runtime inputs. A [separate download](https://github.com/PipeKnight/tourist-trophy/actions/runs/52198279400/job/161413871193)
+  matched all three pinned archive hashes and verified all six packages
+  against the original run. The Windows runtime, its 242 inputs and the
+  support scripts matched `5458df5`, including bundle revision
+  `6fb604a36f7d`. Retail qualification remains open.
+- [x] **QA packages `9220804`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201088074)
+  passed on attempt one. The [independent comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52202557891/job/161427519777)
+  checked all six original archive digests across both builds, the six
+  `68677cd` attestations and both sets of packages. Applying 77 patches
+  to the pinned source reproduced every runtime input in `9220804`.
+  Reversing the last patch restored the previous mixer byte for byte.
+  The QA branch has no release attestations. See [package results](#package-and-apple-silicon-checks).
+- [x] **QA packages `9a3fffb`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52232652341)
+  passed. The [independent rebuild](https://github.com/PipeKnight/tourist-trophy/actions/runs/52238064396/job/161540911288)
+  checked nine archive digests and 18 packages across `68677cd`,
+  `9220804` and `9a3fffb`, including the six `main` attestations.
+  Both QA builds are unattested. All 78 patches reproduced the 242
+  packaged inputs (`f7491aae1178`). Reversing patches 78 and 77 in
+  turn reproduced the corresponding earlier mixer files byte for byte.
+  This verifies the build. Retail audio and timing remain open.
+- [x] **QA builds `3851fd5` and `55c9f29`:** all four jobs passed for
+  [the queue counter](https://github.com/PipeKnight/tourist-trophy/actions/runs/52240601198)
+  and [the separate pacing calculation](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243641183).
+  Only the second preserves the original frame and device timing in the
+  window tests. Neither build has release attestations.
+- [x] **Packaged readers `9a3fffb`:** [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52241770722)
+  completed the synthetic USA and PAL interruption and recovery checks.
+  Windows also verified concurrent setup for both regions.
+- [x] **Packaged readers `3851fd5`:** [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247051839)
+  passed both regional checks, including repair and relaunch.
+- [ ] **Packaged readers `55c9f29`:** Linux and Windows passed, with
+  a separate [Windows interruption test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981528)
+  after a failure in the test harness. The macOS recovery job did
+  not acquire a runner in either attempt.
+- [x] **Packaged readers `68677cd`:** [all six entry points](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081)
+  processed two synthetic images with the bundled disc utility. Windows,
+  Linux and Apple Silicon completed six cold preparations and 12 direct
+  starts in total. See [package checks](#package-and-apple-silicon-checks).
+- [x] **Windows, Linux and macOS synthetic updates:** all three passed
+  `68677cd` → `9220804` → `68677cd` → `9220804` in one shared profile
+  per host. The [package tests](#package-and-apple-silicon-checks)
+  checked 12 SDL sessions and two repairs on each host.
 - [x] **Independent download checks:** a [separate run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087071555)
   verified all 12 downloads from `99b1466` and `60aed52` against
   their respective public `main` attestations, including both DMGs and ZIPs.
@@ -218,6 +301,17 @@ original checklist link. Results below identify the build tested.
   wrong folder, wrong edition and a second report showing a write.
   The earlier US upgrade still failed on device audio. Peak job memory
   was 22.68 MiB, with at least 12.696 GiB free at the sample points.
+- [x] **Conflicting startup logs, December 28:** the [three-host test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52210557929)
+  reproduced 20 false passes per host with the `68677cd` checker.
+  The fixtures included a written card paired with read-only totals,
+  conflicting launch arguments and duplicate or inconsistent frame and
+  sound summaries. The `da13577` checker rejected all 20 on Windows,
+  Linux and Apple Silicon. All 40 tests passed on each. The separate
+  [Windows test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52210557916/job/161453230059)
+  measured 28.808 s of overlap during installation and 2.112 s during
+  repair. Bindings survived and both EXEs verified the repaired tools.
+  Portable Python passed 4,320 settings combinations with setup and
+  guest execution stubbed. Rechecking archived player logs is still open.
 - [x] **Windows archive review (`5458df5`):** the two v0.1.0 US boots,
   four regional preparations and all files in 18 receipts passed.
   The interrupted PAL setup retained both cards, bindings and the original
@@ -290,6 +384,14 @@ original checklist link. Results below identify the build tested.
   At 932 only the eight-request example matched both recordings.
   Both taps matched the 829 blocks after the second interruption,
   with the source ambiguity described below.
+- [x] **Motegi callback instrumentation, December 28:** [ThreadSanitizer](https://github.com/PipeKnight/tourist-trophy/actions/runs/52214501765/job/161465826505)
+  reproduced a race in the proposed diagnostic. `stats()` reads the
+  producer's dropped count outside the producer's synchronization.
+  The ordinary player calls it from the producer or after audio closes.
+  The diagnostic now reads only the locked device counters. With the
+  same mixer it passed 4,096 concurrent snapshots, 131,072 intentionally
+  rejected frames and playback of all 32,768 accepted frames. This test
+  covers the diagnostic reader. It does not explain a prior race stall.
 - [ ] **PAL Motegi stalls:** on recurrence, record the producer and device
   clocks and separate the emulation thread's VU, GS, disc and audio
   waits from concurrent rendering. The timed race still fails. The
@@ -597,6 +699,317 @@ patched runners also reproduced their original v11 pictures and audio.
 Older states lack this history; loading one clears it instead of using
 the previous session's reverb.
 
+**December 28, compatibility between packaged runtimes.** The
+[Linux exchange test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52203303757/job/161429874920)
+used one synthetic EE program, CPU graphics and dummy SDL. It tried all
+nine source/target pairs per video standard, at startup and again at
+frame 7 in a running session. The main build `68677cd` and the audio
+candidate `9220804` produced identical v12 files within each standard.
+All ten compatible cases, including the two migration self-loads,
+resumed frame 3 and reached frame 10 after 14 refreshes in the live test.
+All eight incompatible cases returned status 1 at startup and continued
+to frame 10 after ten refreshes in the live test. The memory probe read
+`00005AA5`, and the input files and their copies retained their bytes.
+No card was attached.
+
+| Frame 3 state | Bytes | `sio2` offset | `spu2` offset | `sif` offset | `end` offset |
+|---|---:|---:|---:|---:|---:|
+| Main and audio candidate, v12 | 42,025,740 | 39,912,362 | 39,912,551 | 42,025,008 | 42,025,732 |
+| Migration `48a3b99`, v13 | 42,025,760 | 39,912,362 | 39,912,583 | 42,025,024 | 42,025,752 |
+
+The migration reader interprets v12 as having four pads and multitap
+state. The public writer saves two pads and includes 16 bytes of SPU2
+reverb history. Loading public v12 on `48a3b99` failed at the `spu2`
+tag after SIO2 and triggered rollback. In the reverse direction startup
+reported `state file from another version`; Quick rejected v13 before
+deserialization. Keep migration separate. Use the in-game card for progress.
+
+**December 28, newer upstream importer.** The [full machine test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52212556566/job/161459610187)
+used the unmodified Tourist Trophy SDK exported from `PipeKnight/ps2nr`
+at `30bb7a8` and the Linux package from `68677cd`. Both SHA-checked v12
+files resumed at frame 3 on startup and through F8. Frame 10 took
+49,181,508 NTSC cycles: the stored deadline for field 4 still uses the
+old clock, then six fields use the fractional clock. PAL took 58,982,420.
+Damaging the SPU2 tag, removing the 16 echo bytes or damaging the next
+IOP tag failed on startup and rolled back in play for both regions.
+All six live failures reached frame 10 in ten refreshes. The new reader
+also loaded its own v13 files. The public reader still rejected v13.
+This tests a synthetic program and a separate upstream export. Neither
+`68677cd` nor the migration packages pinned to `ead305f` include that
+importer. It cannot reconstruct missing filter history.
+
+The [layout comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52219778455/job/161482726264)
+exposed an exception. An eight-byte `spu2` marker 20 bytes into the saved
+sound RAM made `30bb7a8` select the four-pad layout for a valid two-pad
+save. The original public reader loaded it in both regions. The importer
+reported `invalid SPU2 RAM size` on startup and rolled back on F8. A
+temporary reader checked the word count too and loaded both files. It
+also loaded the four-pad test record, nonzero legacy echo data and both
+v13 variants. This does not distinguish two complete chip headers.
+
+The [structural check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52221459527/job/161488126673)
+in `0e3f6a5` tried each position through both bounded DMA lists and
+the next `iopio` tag. The temporary reader loaded both regional saves
+with duplicate complete headers and with queued transfers, on startup
+and F8. It rejected oversized and broken second lists and rolled back
+the live loads. All three groups of 120 sound tests matched continuous
+PCM and RAM, including both overwritten-block controls. This change
+was tested in a temporary SDK export. The pinned SDK is unchanged.
+
+An independent patch rehearsal against `651953e` and SDK `66b4527`
+adapted the v13 extension to the new `tag_at` interface. All 40 Python
+tests passed. The rehearsal did not compile the runtime or test game audio.
+
+**December 28, Quick retention across incompatible formats.** The
+[Linux comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52206786564/job/161441039940)
+used the two packaged runtimes (`9220804`, `48a3b99`) and one synthetic
+program. Each directory started with 20 names for the same real snapshot
+and its card copy, plus four recording files for the oldest name.
+With a shared directory, saving in the other build removed the oldest
+state and its five companions. Switching back left F8 pointing to an
+incompatible state. This happened in both directions in both regions.
+
+With the [isolated launcher](https://github.com/PipeKnight/tourist-trophy/commit/667f7124a13061c12953491902280780342f7648),
+the migration build uses `quick-ps2nr-v13-<program>/states`. In all four
+cases the first F8 in the empty directory found no state, the 21st save
+pruned only that format's oldest set, and both versions loaded their
+own states. All 44 files in the original directory kept their contents
+and timestamps. Both erased cards and `keys.ini` stayed intact. The test
+called `desktop.play()` with dummy SDL and disabled live VU compilation.
+The [first attempt](https://github.com/PipeKnight/tourist-trophy/actions/runs/52205439399)
+left the compiler drain enabled. The follow-up reproduced exit 1 after
+ten frames in that configuration before disabling the drain for these
+tests. Packaged setup still requires the live compiler and drain.
+
+All four [migration package jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52206592505)
+passed on the first attempt at `667f712`. Each host passed 29 unit
+tests, 108 classic and 118 trigger pad checks, 22 wheel checks, 87 save
+checks and NTSC/PAL threaded load and rollback. The mixer fingerprint
+was `7AE6DD1207A1D2E0`. The [package comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52206592505/job/161451056178)
+verified six digests, both ZIP profiles and 386 matching runtime files.
+The [Linux package test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52208978395/job/161448078295)
+used both AppImages and both tarballs from `9220804` and `667f712`,
+with live VU enabled and a synthetic disc reader. Four installations
+in one profile passed eight direct starts. The prepared runners saved
+frame 3, then restored it at startup four times and in play eight times.
+Both cards, all four snapshots and card copies, bindings, wheel settings,
+mod and installation receipts survived rollback and upgrade.
+
+**December 28, disk audio on the migration backend.** Two loads of
+the same file can agree even if both differ from uninterrupted sound.
+The [Linux chip test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52209083465/job/161448430108)
+used 120 synthetic configurations, each with two cores and 48 voices.
+It compared the next 1,024 stereo frames and all 1,048,576 sound RAM
+words. In-memory restore matched every time. The v13 disk serializer
+changed 3,284 stereo frames in 107 cases, with differences from frame
+0 through 646. RAM differed in 77 cases. Two restores always agreed.
+Keeping 464 bytes of filter history in a temporary build removed every
+difference in this set. The test used internal selectors for the two
+extra layouts and wrote no machine files. The [first test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52207738451)
+incorrectly restored a one-use in-memory event queue twice. The repeat
+now saves that queue again before advancing and checks the same bytes.
+
+[Reusing sound RAM after decode](https://github.com/PipeKnight/tourist-trophy/actions/runs/52209736319/job/161450611574)
+exposed a second difference. The test read each voice's current address
+and changed the block-end bit through the sound registers before saving.
+With only filter history restored, 30 of 120 runs on core 0 and 68 of
+120 on core 1 differed in PCM. RAM differed in all 240. The uninterrupted
+voice had retained its decoded flag while the disk reader reconstructed
+it from the changed RAM. Preserving both the flags and filter history
+matched all 360 runs, including both reads and all sound RAM. This
+synthetic comparison establishes the state needed for exact playback;
+it does not establish how often either case occurs in a race.
+
+**December 28, optional v13 sound record.** The [Linux comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52210134084/job/161451873788)
+tested the record after the original `end` tag. Both files retained
+the entire 42,025,760-byte original prefix. The new files ended with
+`ttspu01`, 96 flag bytes, 464 bytes of history and a second `end` tag
+(42,026,336 bytes total). All 360 sound tests matched uninterrupted
+output and memory on both reads. Eight startup and eight live loads
+passed across both writers, readers and regions. Damaging the tag,
+setting a flag to 2, removing a history byte or appending another tag
+caused startup rejection and live rollback in both regions. All inputs
+remained unchanged. An older reader ignores the record. Removing the
+entire extension gives an ordinary legacy file; the reader cannot tell
+that a record was lost. This format has no checksum over filter history.
+
+The [first package attempt](https://github.com/PipeKnight/tourist-trophy/actions/runs/52211382353)
+failed on Windows and Linux when the patch expected the unmodified
+`system.cpp` after the SDK had inserted the pad refresh. The replacement
+`041bb96` uses the exported context and checks the four output hashes
+against the Linux experiment. This change is confined to `qa/ps2nr-quick`.
+
+All four [package jobs for `041bb96`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52211843066)
+passed on the first attempt. Windows x64, Linux x64 and macOS 26 arm64
+each passed 29 unit tests, 108 classic, 118 trigger, 22 wheel and 87 save
+checks. Both regions loaded an older v13 and rolled back after an invalid
+SPU2 flag. In-memory rewind was sample-exact, disk reload was repeatable
+and the mixer fingerprint remained `7AE6DD1207A1D2E0`. Linux and macOS
+also prepared both synthetic regions, rejected a missing region and
+reused the installations in USA/PAL/USA order. The [combined check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52211843066/job/161467999327)
+verified three archive digests, six package digests, both ZIP profiles
+and 386 matching runtime files. This QA run has no release attestations.
+
+The [Linux package exchange](https://github.com/PipeKnight/tourist-trophy/actions/runs/52213637245/job/161463073183)
+compared the AppImages and tarballs from `667f712` and `041bb96`.
+Both archives and all four package hashes passed. The four expected
+sound files changed, 382 runtime inputs matched and only `backend.py`
+and `build.py` changed among the bundled scripts. The two versions
+shared one v13 save directory per region. The old version saved frame 3;
+the new one read it and saved frame 4. Both readers then resumed the
+newer file. Four prepared slots, eight direct starts, six startup loads
+and ten live loads passed with the cards, snapshots, settings, mod,
+VU libraries and receipts intact. The disc reader and EE workload were
+synthetic. Retail sound and timing on this backend remain open.
+
+**December 28, v13 field boundaries.** The [first run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52216863782)
+failed before extraction. After creating the output directory, the
+[second run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52217064583)
+found a 32-frame error in the PAL prediction. An IOP event due exactly
+at the slice boundary runs on the next slice. The [corrected test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52217840602/job/161476538290)
+used a temporary writer to turn on SPU2 noise at reset. An unmodified
+reader built from the `041bb96` Linux package loaded that frame-1 state.
+The continuous recording matched the windowed recording byte for byte.
+All 599 field boundaries per region matched the independent cycle calculation.
+
+| Synthetic region | Continuous to 600 | Through 480 | Startup to 600 | F8 at 480, then to 600 |
+| --- | ---: | ---: | ---: | ---: |
+| NTSC, save at 300 | 479,680 | 383,584 | 240,256 | 623,840 |
+| PAL, save at 360 | 575,072 | 459,872 | 230,400 | 690,272 |
+
+Counts are 48 kHz stereo frames. Startup matched the continuous suffix;
+F8 matched the prefix followed by that suffix. Neither state changed.
+Both one-batch shifts, six malformed logs and the opposite region were
+rejected for each edition. Assuming 800 samples per NTSC field would
+discard 256 frames from the startup comparison. PAL still matched 960.
+Retail activates SPU2 later; these counts apply only to this fixture.
+
+A [second synthetic writer](https://github.com/PipeKnight/tourist-trophy/actions/runs/52219983534/job/161483388277)
+started the oscillator at field 8. The continuous / startup / F8 counts
+were 474,048 / 240,224 / 618,176 for NTSC and 568,320 / 230,400 / 683,520
+for PAL. Startup used the unchanged reader. The two windowed F8 paths
+with and without capture matched every batch across both visits. A failed
+load after partial deserialization matched the uninterrupted recording.
+Each region rejected nine trace mutations, including a batch moved across
+refresh 480 without changing total length. These are chip measurements;
+device continuity and retail timing remain separate checks.
+
+The [headless comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52221826433/job/161489311280)
+used separate runs ending exactly at the F8 request. NTSC fields
+4050→4230 gave 144,128 stereo frames; 4170→4290 gave 96,096. Their
+concatenation matched all 240,224 frames of F8 playback. PAL fields
+4290→4470 and 4410→4530 gave 172,800 and 115,200, matching all
+288,000. Both splits also matched independent continuous windowed
+recordings of 240 fields. Five bad prefixes failed per region.
+These routes used synthetic sound on the packaged `041bb96` reader.
+
+On `qa/ps2nr-quick`, `c85ce65` changed four test and validation files
+relative to `041bb96`. [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224015496/job/161496328013)
+and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224015496/job/161496328286)
+each passed 32 unit tests, 108 classic, 118 trigger, 22 wheel and 87
+save checks. Both loaded the earlier v13 files, rolled back after a
+damaged sound flag, reproduced `7AE6DD1207A1D2E0`, rewound exactly in
+memory and reproduced the same sound on repeated disk loads.
+The [macOS 26 job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224015496/job/161496328380)
+never acquired a hosted runner. The combined package check was skipped.
+
+The [first long comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52225656393/job/161501547727)
+matched all 432,416 NTSC stereo frames after field 4050 on both
+headless and threaded reload, and all 18 captures. On PAL, the 768,000
+stereo frames after field 4290 matched on headless reload. The test
+then requested a nonexistent capture at 4340. The runtime captures
+absolute multiples of 50, starting at 4300 here. Both continuous
+traces yielded 36 opening-movie offsets. The old constant-rate
+calculation missed all 36 NTSC offsets and matched all 36 PAL offsets.
+The test uses synthetic sound; these hashes cannot qualify retail rides.
+
+The [corrected capture list](https://github.com/PipeKnight/tourist-trophy/actions/runs/52226825768/job/161505267021)
+matched all 18 NTSC pictures (4080–4590) and all 16 PAL pictures
+(4300–5050). Both headless and threaded reloads matched the full
+continuous tail and final cycle count: 22,583,334,276 at 4590 and
+30,022,051,780 at 5090. Both threaded traces matched each field's
+batch count. All four loads left the checkpoint bytes unchanged.
+
+The [next migration run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52227823450)
+used macOS 15 arm64 for the Apple job. Windows, Linux and macOS each
+passed 35 unit tests at `23bdd83`, 108 classic, 118 trigger, 22 wheel
+and 87 save checks. Each loaded the earlier v13 files, rolled back a
+damaged SPU2 flag, reproduced `7AE6DD1207A1D2E0` and passed in-memory
+rewind and repeated disk loads. The [package comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52227823450/job/161517359543)
+matched both ZIP profiles and 386 runtime files. The race and movie
+checks still need independent retail references for this backend.
+
+The [next check at `6a4bb0a`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52230715919)
+included the field timing helper in the packages. All three hosts passed
+39 unit tests, the same controller and save checks, threaded Quick load,
+legacy v13 import, damaged flag rollback and both SPU2 reload checks.
+The [comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52230715919/job/161528548072)
+matched the two ZIP profiles and all 386 runtime files. The unit tests
+used generated signals for Music Theater, menu gain and Laguna.
+
+The [Windows check at `fb8e548`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52237901328/job/161540389060)
+passed 40 tests, including checks of the mounted card and the vector
+libraries on direct launch. I cancelled the remaining jobs when the
+replacement run started. [The next revision](https://github.com/PipeKnight/tourist-trophy/actions/runs/52239093535)
+also checks the earlier 69-program setup and collects stop cycles
+separately. With `--observe-clocks`, a complete installation and repair
+reports two sets of four stops. The input check reports four final ride
+stops. Both commands exit 3 even when all observations agree. The retail
+reference table remains empty until independent disc runs agree.
+All three hosts passed 41 unit tests at `efe33dc`, 108/118/22 controller
+checks, 87 save checks, NTSC and PAL Quick restoration and rollback.
+The SPU2 fingerprint was `7AE6DD1207A1D2E0`; in-memory rewind matched
+exactly and repeated disk loads agreed. The [package comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52239093535/job/161556928375)
+verified six digests, both ZIP profiles and 386 shared runtime files.
+
+The [preparation checks at `58040b7`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52244013030)
+require matching temporary directories, routes, compiler flags, VU
+registration and library digests across both tracks and the CPU reload.
+The tests rejected swapped libraries and inconsistent setup logs.
+All three platforms passed 41 unit tests, 108/118/22 controller checks,
+87 save checks, Quick load and rollback, in-memory rewind and repeatable
+disk reload. The fingerprint remained `7AE6DD1207A1D2E0`.
+The [six-package check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52244013030/job/161568648813)
+matched both ZIP profiles and 386 runtime files. The generated inputs
+cannot establish retail picture counts or stop cycles.
+
+The [next check, `ee51a7a`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52248088894)
+passed 43 unit tests per platform, the same controller and save checks,
+packaged setup, VU reload, Quick rollback and the two SPU2 reload checks.
+The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52248088894/job/161585959661)
+matched six package hashes, two ZIP profiles and 386 runtime files.
+The observation tool preserves each preparation's original reports and
+receipt before repair. The final observation exit code is 3, even when
+all measured stops agree.
+
+[`f880d33`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52281404857)
+measures completed VU batches during observation and requires the same
+counts in the later loads and repaired installation. Normal acceptance
+still requires the reference counts. Windows, Linux and Apple Silicon
+each passed 43 tests, 108/118/22 controller checks, 87 save checks,
+packaged setup and VU reload. The mix fingerprint was `7AE6DD1207A1D2E0`;
+in-memory rewind was sample-exact and disk reload repeatable.
+The [package comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52281404857/job/161694679754)
+verified six digests, both ZIP profiles and 386 matching runtime files.
+The synthetic program cannot establish VU counts for either original disc.
+
+A separate Linux trial used `651953e` with SDK `66b4527`. Its synthetic
+sound and state tests included the v13 tail and two v12 pad layouts.
+The experimental importer accepted both ambiguous headers and queued
+transfers and rolled back the malformed loads in both video modes.
+Its retail comparison against v0.1.1 recorded the following results:
+
+| Disc | Translated units | VU programs / libraries | First track / Motegi / reload cycles | Exact pictures | Stereo frame change |
+|---|---:|---:|---|---:|---:|
+| USA | 289 | 86 / 17 | 22,140,579,928 / 33,948,872,839 / 4,920,122 | 7/7 | +64 |
+| Europe | 290 | 87 / 18 | 30,081,077,298 / 40,697,966,633 / 5,898,243 | 5/7 | 0 |
+
+PAL frames 239 and 243 differed by at most one and two channel levels
+respectively. Both recordings changed sound. These counts belong to
+that SDK alone. Neither `ead305f` nor the current release candidate
+inherits its cycle, VU or audio references.
+
+**Public backend, in-session audio.**
 The initial in-session load still ran the device dry once per region
 (0.24 s US, 0.20 s PAL) despite correct guest PCM. Saving and loading
 now hold the device queue through serialization. Only a successful load
@@ -1951,6 +2364,385 @@ At frame 4620 the 640×448 CPU GS and Windows Vulkan images differed by
 not change.
 
 ## Package and Apple Silicon checks
+
+**December 28, first 1.0.0 installer trials.** On `7c0adf0` the test
+reader supplied the two-sprite program but left an empty directory on
+the image. Both hosts failed after setup when trying to locate the
+volume by substring. The tests on `9b309fe` used a synthetic volume and
+checked that preparation warned about the unknown data. The installer
+now reads file records across sector padding and remembers one result
+per region. [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52280528756/job/161679440200)
+verified that only the owner read the volume during concurrent PAL
+preparation. [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52280528756/job/161679440098)
+checked both preparations and USA/PAL/USA direct starts without another
+volume scan. Both used substitute readers with real packaged setup code.
+Both hosts passed 42 unit tests, 82/93 pad checks, 22 wheel checks,
+87 save checks, 774 voice-start cases and 8,000,019 arithmetic cases.
+SPU2 rewind was sample-exact, with mix fingerprint `64EFDF5544AA83C0`.
+The Windows NTSC graphics test opted into the Basic Render Driver. The
+PAL test used the default policy and fell back to the CPU. I cancelled
+the queued Mac job to test the revised setup order in `6363230`.
+
+[Source comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52284567281/job/161692759825)
+checked the two archive hashes and four package hashes from `9b309fe`.
+Reapplying the 81 patches from `6363230` reproduced the 247 inputs
+inside the EXE and Linux tarball, revision
+`aef94e5760bddd0f2b49fff6bb589c04663f5e6f5d8f7104aa10735b1a936fd1`.
+The 76-patch and 80-patch controls reproduced `68677cd` and `55c9f29`.
+Applying the five release changes before or after the four experimental
+audio changes gave identical files. Only `stretch.hpp`, `stretch.cpp`
+and `window.cpp` changed relative to the 81-patch runtime. The mixer
+matched `55c9f29` and reversing the pacing calls restored the window
+source exactly. This checks source compatibility only. The 81-patch
+packages exclude the four audio changes.
+
+On [Linux `6363230`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52283882089/job/161690472813)
+all 43 tests passed, including the comparison error before publication.
+The packaged two-region setup and reuse sequence passed. On bare Xvfb,
+disabling the full-screen guard gave four clipped views: SDL reported
+1600×1200 but X11 measured 960×720. With the guard, SDL and X11 agreed
+in all eight checks. The command timed out at 90 seconds after starting
+Openbox. No managed-display or fallback-notice result from this run.
+Windows and Apple Silicon passed; the package comparison was skipped.
+
+On [`d547c3e`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306)
+each platform passed 44 unit tests, including a changed image and an
+incomplete read. Each passed 774 sound starts, 8,000,019 arithmetic
+cases, 82/93 pad checks, 22 wheel checks and all 87 save checks.
+SPU2 matched `64EFDF5544AA83C0` with sample-exact rewind.
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306/job/161698980675)
+ran two simultaneous PAL preparations, one build and one waiter,
+then reloaded two VU programs and presented ten SDL refreshes.
+[Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306/job/161698981172)
+and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306/job/161698981078)
+prepared both regions, refused the missing slot and reused the slots
+in USA/PAL/USA order. These tests substitute the reader.
+The [combined check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306/job/161706834079)
+verified six digests, both ZIP profiles and 247 matching runtime inputs.
+This QA branch does not issue release attestations.
+
+Linux used separate X servers for bare X11 and Openbox. The disabled
+guard reproduced all four clipped views. With the guard each server
+passed four full-screen checks at 1600×1200 and four windowed checks
+at 960×720. With only a software Vulkan adapter available, both Auto
+and Vulkan fell back and showed the graphics warning. Selecting CPU
+directly showed the F1 hint instead.
+
+**December 28, original discs on Linux.** `76e699a` passed 45 unit
+tests. Both whole-image hashes matched the original discs. The v0.1.1
+Linux reader identified both programs and reproduced the installed ELF
+and dependency data. The Python scanner agreed on both volume sizes
+and matched the expected SHA-256 for each complete volume.
+
+| Disc | First sector | TT.VOL bytes | EE ELF bytes |
+|---|---:|---:|---:|
+| SCUS-97502 v1.00 | 106969 | 2,764,576,768 | 5,359,868 |
+| SCES-53372 v1.00 | 106972 | 2,954,696,704 | 5,377,404 |
+
+Both regional results survived two direct and two prepare queries with
+further volume reads forbidden. The new route and library checks also
+passed on the existing v0.1.1 installations: 69+6 USA and 68+8 PAL
+programs, all reloaded without a card. This rechecked the original six
+logs and receipts. Fresh gameplay on 1.0.0 remains open.
+
+The original AppImage and AppRun from `d547c3e` each reported 1.0.0
+and agreed on all four inspections using the same two discs. Their
+reader matched the `v0.1.1` Linux reader. In the [separate Linux
+test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52289706533/job/161709940480)
+both entry points also passed four relocated-volume inspections and
+12 negative inspections on synthetic media. Setup refused a blocked
+comparison result before compilation. A failed rename left one scratch
+file per region. `efa4972` gives each comparison a private temporary
+file and removes it on failure. The Linux test also passed two EE
+interruptions, two PADMAN-only refusals, both repairs and all direct
+launches. I cancelled the remaining jobs, the update checks and the
+`efa4972` package run when the replacement patches became available.
+
+**December 28, replacement runtime.** The 81 patches in `485a9da`
+produced all 247 files of the independently staged Linux runtime,
+revision `01ed8e8c03548f6dc349e92e3c5699a6657a9deb6cb6505e315e8cbedd10fe06`.
+All 46 Python tests passed on Linux. An earlier private PAL preparation
+with these same files passed receipt and VU library checks. The old
+cycle check rejected it at 5100 refreshes, as expected: Tsukuba took
+30,081,093,938 cycles (+771), Motegi 40,697,981,110 (+856) and CPU
+reload 5,898,243 (unchanged). These are observations pending a second
+run. The first US preparation hit the external job limit. A separate
+retry completed after 372 seconds, preserving the player files. Laguna
+took 22,118,474,075 cycles (+378), Motegi 33,914,983,671 (+585) and CPU
+reload 4,915,201 (unchanged). The new runner loaded 69, then 75 VU
+programs. These private builds establish neither packaged setup nor
+real-time performance.
+
+### Regional boot comparison
+
+On December 28 I compared the installed Linux `v0.1.1` runners with
+private Linux builds of the `485a9da` runtime. Both copies matched the
+247 source files, all 289 US and 290 European generated files, the boot
+program and the dependency list for their disc. Each 600-refresh boot
+used CPU graphics, a separate copy of the regional card, and ten captures
+at 60-refresh intervals. Each read 391 pages, wrote and erased none and
+left the card unchanged.
+
+| Disc | v0.1.1 cycles | Replacement, both runs | Pictures | Stereo frames |
+| --- | ---: | ---: | ---: | ---: |
+| USA | 2,949,134,438 | 2,949,134,780 | 594 | 473,152 |
+| Europe | 3,538,960,588 | 3,538,960,546 | 595 | 569,472 |
+
+Within each region all three runs had identical capture hashes and
+identical chip PCM. The old US runner loaded 75 VU programs, the new
+one 69 from Laguna only. Both PAL runners loaded 76. The libraries
+were unchanged in all six runs. An earlier US trial with a copy of the
+old cache failed the load check: the new runner discarded the old
+libraries on startup. I excluded that trial and repeated with caches
+from the corresponding builds. These were headless checks; output
+device continuity and live quick saves need their own tests.
+
+For the opening movie I then repeated the comparison for 46 guest
+seconds per boot. All six CPU runs read 391 pages without changing
+the card or VU libraries. Each row covers three boots: the published
+version and two independent starts of the replacement. All ten
+captures and the complete 48 kHz stereo PCM matched within each row.
+
+| Disc | v0.1.1 cycles | Replacement, both runs | Pictures / refreshes | Stereo frames | IPU command 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| USA | 13,565,977,489 | 13,565,977,831 | 2,754 / 2,760 | 2,201,152 | 1,166,973 |
+| Europe | 13,565,979,382 | 13,565,979,340 | 2,295 / 2,300 | 2,201,472 | 1,158,801 |
+
+These are content checks. They do not measure display latency or
+device drift. The PAL timing failure on Windows remains open.
+
+All three `485a9da` jobs passed 46 Python tests, 16,184 sound-level
+checks, 4,447,512 arithmetic checks, 82 classic pad checks, 93 racing
+trigger checks, 22 wheel checks and all 87 save checks. All returned
+`F81CFEAD8F640EF9` including register reads and sample-exact SPU2 rewind.
+The first Apple job received no runner. The retry passed with the mounted
+DMG, including two synthetic preparations, refusal of the missing region
+and USA/PAL/USA SDL reuse. The [combined check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52291164676/job/161734152105)
+verified six digests, both ZIP profiles and all 247 runtime files. This
+QA branch has no release attestations. Linux also passed eight window
+size checks each on bare X11 and Openbox. Without the guard SDL claimed
+1600×1200 while X reported 960×720. The software adapter warning appeared
+with Auto and Vulkan. Selecting CPU explicitly showed the F1 hint.
+
+The separate [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785/job/161728253542),
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785/job/161728253877)
+and [macOS 15](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297451424/job/161735701109)
+checks each accepted four relocated test volumes and rejected twelve
+bad inspections. Both synthetic programs installed, rejected a change
+to PADMAN alone, ran with changed and pending comparison results, then
+recovered from damage to the translation, runner and vector cache.
+The tests also blocked comparison publication and checked that setup
+left no temporary comparison file. Linux and macOS interrupted EE
+compilation for both programs and refused a direct launch before repair.
+On Apple Silicon the applications from the DMG and ZIP matched and
+both passed strict code signature verification. All six Mac launches
+loaded the expected card and two vector programs for ten SDL refreshes
+each, including the two launches after repair. Windows
+released five compiler locks, left the unrelated process running and
+reported zero active processes after each of two 275-process setup
+interruptions. Each retry had one owner and one waiting launcher.
+Repair took 24.5 s for the US fixture and 24.8 s for Europe. Both
+reused their original slot, restored the generated unit and completed
+two short SDL sessions. These times are for single-unit fixtures.
+
+On the US license ride I recounted the guest key-on events from two
+Linux logs with the same frame-2600 state, input and frame-4000 stop.
+Both produced 1,400 pictures and stopped at 19,660,875,351 cycles.
+`v0.1.1` started 15,447 voices, including 746 in the first second.
+The replacement started 42, including 30 in the first second, then at
+most three per second. Drawing was skipped in this sound test.
+
+**December 28, Windows upgrade and rollback.** [Job 161434781680](https://github.com/PipeKnight/tourist-trophy/actions/runs/52204824007/job/161434781680)
+checked both original Windows archives, the four package hashes and
+the two `68677cd` attestations. Both EXEs in each pair rejected blank
+media on both profile actions before creating the portable tools cache.
+The test then used the EXE bootstrap and CMake lookup, portable Python
+and a synthetic disc reader. Four cold builds produced four separate
+slots. For each region, the two versions generated identical units and
+different runners. The candidate rejected changed dependencies and
+repaired damage including a corrupted SDL2 library. Eight expected
+refusals and 12 SDL launches passed. Every launch used the intended
+regional card and VU cache. Erased cards, settings, mod and Quick
+markers stayed intact. The test program made no card reads or writes.
+
+**December 28, Linux upgrade and rollback.** [Job 161430972571](https://github.com/PipeKnight/tourist-trophy/actions/runs/52203640131/job/161430972571)
+verified both AppImages and tarballs from `68677cd` and `9220804`. The
+four cold installations in one profile produced four distinct slots,
+identical translated units per region and different runners per revision.
+Both launchers rejected missing setup. The candidate rejected changed IOP
+dependencies with an unchanged executable, and rejected each damaged
+installation. Each repair restored the translated unit, runner and VU
+cache. In total, eight starts were refused and 12 ten-refresh SDL
+sessions passed with the expected card, Quick directory and two VU
+programs. Both erased cards, bindings, mod and state markers stayed intact.
+This used a synthetic reader and program with no card I/O.
+
+The macOS 26 job in that workflow failed to acquire a hosted runner
+on all three attempts, including [attempt 3](https://github.com/PipeKnight/tourist-trophy/actions/runs/52203640131/job/161451061583).
+None of those attempts executed a package.
+The [macOS 15 arm64 rerun](https://github.com/PipeKnight/tourist-trophy/actions/runs/52212046123/job/161457982537)
+verified both archive hashes and the four package hashes. For both
+revisions the app on the mounted DMG matched the unzipped app and both
+passed strict signature verification. The same synthetic US/PAL test
+passed four cold builds, two repairs, eight expected refusals and 12
+SDL sessions, including rollback and forward updates. Both erased cards
+remained unchanged. Retail disc preparation, racing and in-game saves
+on Apple Silicon remain open.
+
+**December 28, bundled disc utility, `68677cd`.**
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081/job/161498806037),
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081/job/161498805936)
+and [macOS 15 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081/job/161498805760)
+verified the pinned archives, package hashes and main attestations.
+Each pair of launchers inspected the same disposable two-sprite images
+without a reader override. Both reconstructed 8,208-byte test programs
+with SHA-256 `688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7`
+(USA) and `46394290f3e13113a12dd3b4325cd5b612a67de61cf1b4b2be3f7a167e69bfe6`
+(Europe). On each platform, both launchers rejected a wrong video
+mode and a truncated volume for both regions before cache creation.
+
+Each host used the profile commands for two cold preparations, rejected
+two direct launches after changing only PADMAN, then started both
+regions through both entry points. Changing just the version text to
+1.01 allowed reuse. All four sessions per host loaded two compiled VU
+programs, opened the correct card, kept the receipts and player files
+intact and completed ten SDL refreshes. The program performs no card
+I/O. The images contain no retail files.
+
+The [Windows recovery run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52226623724/job/161504620559)
+used fresh profiles per region and the same two `68677cd` EXEs. In
+each profile, both launchers started the four tools with one download
+per archive. Killing the first preparation during EE compilation left
+no receipt. Direct start refused it. Of two simultaneous preparations,
+one built both VU programs and one waited and reused them. After a
+warm launch the test damaged a generated unit and removed the runner
+and a vector library. Direct start refused again and cleared the
+receipt. Repair took 24.9 s (USA) and 26.5 s (Europe). The two
+600-refresh SDL sessions per region opened the expected cards and
+preserved bindings, cards and the test mod. The test substitutes
+sprite-specific counts and log expectations in the QA script; both
+packages and their readers run unchanged.
+
+**December 28, `9220804` on `qa/audio-publication`.**
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201088074/job/161422794611),
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201088074/job/161422794750)
+and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201088074/job/161422794268)
+each passed 42 Python tests, 78 classic, 89 trigger, 22 wheel and 87
+save checks. The new route checks require a single launch and mount of
+`qa.ps2`, a single usage report and consistent file writes. Both empty
+write controls reported tempo 0.200000 and 3,072 played frames. The
+SPU2 fingerprint stayed `64EFDF5544AA83C0` with sample-exact rewind.
+Both regions passed threaded SDL quick load and partial-state rollback.
+The pad check verified released throttle, centered steering and a new
+brake input after load. The menu held audio through save and missing-state load.
+
+Windows ran concurrent synthetic PAL preparation from the Easy Setup
+commands. One process built the runner and the other waited. The new
+process reloaded both VU programs and ran ten SDL refreshes, preserving
+the receipt and bindings. Linux and macOS prepared both synthetic regions,
+rejected direct play before PAL setup and reused USA/PAL/USA. The
+[combined check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201088074/job/161426712216)
+verified all six package checksums, icons, ZIP profiles and 242 runtime
+inputs. Compared with `68677cd`, only `host/stretch.hpp` and
+`host/stretch.cpp` changed among those inputs. Only `tools/routes.py`
+changed among support scripts. The new bundle revision is
+`03114b1e87d5100f9b317f0ac40d4c47f052b3b16b382d6f4c290b1e4872cec2`.
+The change invalidates both regional build keys.
+
+The [packaged reader test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52227669541)
+then used the two sprite discs with the original `9220804` downloads.
+All three hosts verified the downloaded checksums. On macOS 15 arm64
+both signatures passed and the DMG and ZIP contained identical apps.
+Each host rejected eight bad inspections and two PADMAN-only changes,
+prepared both regions from scratch and ran each through both launchers.
+Linux and macOS also interrupted EE compilation in each region and
+confirmed that direct play refused the incomplete installation without
+disturbing other slots. All three hosts repaired EE, runner and VU
+damage separately for each disc and ran two further sessions. These QA
+downloads have no release attestations.
+
+The [Windows interruption and repair test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52230715891/job/161517678414)
+used fresh `9220804` profiles and both packaged EXEs. In each region
+the launchers downloaded each tool once, refused an interrupted build,
+then completed one preparation while the other waited and reused both
+VU programs. Damaging EE, runner and VU files led to a second refusal.
+Repair took 31.6 s for USA and 25.7 s for Europe. Both retained the
+same slot, exact synthetic ELF and single generated EE unit. Each
+region completed two 600-refresh SDL sessions with the expected card
+mounted. The sprites did not read or write the card.
+
+The [next packaged reader test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52241770722)
+used `9a3fffb`. Windows, Linux and Apple Silicon each rejected eight
+invalid inspections and two PADMAN-only changes. Both launchers on
+each platform ran both regions, mounted the corresponding card and
+presented ten SDL refreshes per launch. Repair restored both slots
+after damage to the EE, runner and VU files. Linux and macOS refused
+both direct starts after interrupting EE compilation. The macOS ZIP
+and mounted DMG had identical applications and passed signature checks.
+
+The [Windows job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52241770722/job/161552655348)
+also interrupted both preparations, verified one owner and one waiter
+per region, and tested direct refusal before repair. Repair took 21.9 s
+in each region. Each retained its cache slot, identical synthetic EE
+and one generated unit. Each ran two 600-refresh SDL sessions with
+the expected card mounted. These tests use sprites and erased cards.
+
+The [same checks on `3851fd5`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247051839)
+passed on Windows, Linux and Apple Silicon. Windows repaired USA in
+24.2 s and Europe in 25.9 s. The Apple job verified both app signatures,
+compared the installed contents and ran both readers and repairs.
+
+On [`55c9f29`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52248371144)
+Linux passed both regions. Windows completed the two reader tests and
+repairs, then `taskkill` returned 255 in the separate interruption test.
+Clang still held a tool file open. The hosted runner cleaned up two
+orphan processes. Two Apple jobs were cancelled without acquiring a host.
+
+The [Windows rerun on the same packages](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981528/job/161585153453)
+assigned the launcher to a Job Object before allowing it to start.
+Five simulated compiler locks were released, the independent process
+survived and a missing EE compile marker failed the test. Both real
+setup jobs counted 275 processes over their lifetime and zero active
+after termination. Direct start failed after interruption and after
+damage. Each region had one owner and one waiter, two VU programs,
+the expected installed mixer and window sources, the same slot and
+generated unit after repair, and two verified 600-refresh SDL sessions.
+Both repairs took 20.4 s. The [three host tests](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981436)
+and [Windows bootstrap](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981446)
+also passed with the updated test harness.
+
+The [v0.1.1 update and rollback check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52253219817)
+matched the published downloads and provenance to run `51566694805`.
+Linux and Apple Silicon each prepared four slots, launched eight times
+through the packaged commands, and completed six startup loads and ten
+in-session loads of v12 Quick files with the same profile. The original
+Linux tarball omitted the profile, so this check used its release commit's
+arguments. The new profile adds only `start.opens`. Windows stopped on
+the initial direct refusal: the launcher reported the missing compiler
+before it could check the missing slot. This run gives no Windows update
+result. These tests use the synthetic two-sprite program.
+
+On the [Windows rerun](https://github.com/PipeKnight/tourist-trophy/actions/runs/52279905809/job/161677351896)
+the first direct launch correctly refused the missing portable tools.
+The [Linux rerun](https://github.com/PipeKnight/tourist-trophy/actions/runs/52279905809/job/161677351767)
+and [Apple Silicon reruns](https://github.com/PipeKnight/tourist-trophy/actions/runs/52279905809/job/161677352080)
+reported the missing setup slot. Each platform refused all four
+unprepared slots and each of four PADMAN-only changes. All three passed
+four preparations, eight direct starts, six startup loads and ten live
+loads, including rollback to v0.1.1. The cards, bindings, wheel
+calibration, mods and preserved Quick files were unchanged.
+
+All four synthetic pictures matched on each host. Capture timing was
+enabled for NTSC CPU and PAL Auto only. The PAL Auto frame 2 timings
+below are microseconds for one cold readback. The Windows delay occurred
+inside display on the software adapter. These tests do not measure
+retail gameplay or diagnose the earlier RTX Vulkan stalls.
+
+| PAL Auto adapter | Display | Open | Write | Close |
+|---|---:|---:|---:|---:|
+| Microsoft Basic Render Driver, DX12 | 6,995,264 | 190 | 1,124 | 53 |
+| Linux CPU fallback | 1,043 | 26 | 708 | 6 |
+| Apple Paravirtual, Metal | 77,091 | 173 | 1,393 | 99 |
 
 **December 27, `6cbf91b` on `qa/desktop-76`.** In
 [run 52080066915](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915),
@@ -3672,6 +4464,424 @@ In the six-field case both trials overrode 0.985507 at a queue of
 the earlier refill rule too. The Windows movie, actual device timing
 and any retail mixer change remain open.
 
+**Request phase.** The [next trial](https://github.com/PipeKnight/tourist-trophy/actions/runs/52194794407/job/161402614272)
+checked the queue relative to the request time and suppressed the refill
+override after six consecutive declines. It passed both sets of jitter
+and boundary tests. On the 6,912 declining queues it increased losses
+on 32 schedules against `unity`. The five paced sets added 15, 9, 12,
+11 and 5 regressions. All were at 224 ms. Reject this version.
+
+**Partial refill.** The [next Linux experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52196257556/job/161407325472)
+retained the original refill override. It required six fields at full
+rate within one sample tick and accounted for request timing before
+spending the additional reserve. After a partial refill below the target,
+it could keep a tenth of a block in the nominal playback position while
+copying the original samples. The generated pair had SHA-256
+`f8cd8ffc18cd780711497326cb22ef1d14e68e97f42b249fa453c3535d9a5e5a`.
+
+All five paced sets passed the comparisons against both controls.
+Underflows remained: 298, 298, 623, 628 and 587 across the five sets
+of 5,184 schedules. The 6,912 declining queues had 708 dry events,
+2,394,112 missing stereo frames and 848 exact streams. Partial and
+complete fields had 144 and 300 dry events respectively. Both jitter
+sets passed at each warm-up. Of 7,776 boundary cases, 3,633 kept exact
+PCM through the eight extra requests. Both warm-ups passed the 1,800
+and 2,160 refill checks without losing audio.
+
+The [next 25,920 schedules](https://github.com/PipeKnight/tourist-trophy/actions/runs/52197705110/job/161411984705)
+ruled out this trial. It passed 72 state checks and all twelve remaining
+clock, interruption and load suites. At constant input periods of 960,
+961 and 962 ticks, neither control had fewer losses on any schedule.
+After the switch from 1,024 to 960 ticks, both eight and nine regular
+fields caused 20 additional losses against `unity` (eight at 150 ms,
+twelve at 224 ms in each set). All used 24 fields, depth 3,712 and
+phase 384. For the 128-frame write with a 150 ms pause, `unity` kept
+1,479.33 nominal frames and lost none; the trial kept 1,344 and lost
+2,560 or 1,536 stereo frames.
+
+A [shifted clock test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52198139600/job/161413420192)
+isolated another error in the trial. Computing elapsed ticks by subtracting
+two floating-point timestamps excluded 16 of 184 cases at the inclusive
+one-tick threshold. Comparing the arrival time with the deadline computed
+from the first timestamp passed all 184 cases at 23 clock origins and
+all 72 state checks. That comparison alone does not address the low queues.
+
+**Changing the reserve after a change of rate.** Combining the clock fix
+and the consistent timestamp described below passed the [state, thread and
+longer jitter checks](https://github.com/PipeKnight/tourist-trophy/actions/runs/52198727931/job/161415314533).
+It reproduced all 40 losses after eight or nine regular fields. At request
+22 after eight fields the queue held 2,304 frames. The trial raised the
+requested 0.933333 to 1.0, then raised 0.8 to 1.0 at 2,240 frames. By
+request 24 the nominal reserve was 135.33 frames below `unity`.
+Requiring 2,560 physical frames [passed the 18 focused cases](https://github.com/PipeKnight/tourist-trophy/actions/runs/52199020690/job/161416237956)
+but lost three previously exact streams in the first jitter set.
+
+Waiting [16 PAL fields](https://github.com/PipeKnight/tourist-trophy/actions/runs/52199305996/job/161417141512)
+covered one complete cycle of 15 device requests. Both jitter sets passed
+with normal and extended playback. After 8, 9, 15 or 16 regular fields
+there were no regressions. After 17 fields two 224 ms interruptions
+produced 512 and 2,560 additional silent frames. A [different trial](https://github.com/PipeKnight/tourist-trophy/actions/runs/52200668309/job/161421473519)
+limited phase compensation to one field and required 3,200 projected
+frames at the producer mark. It passed the jitter comparisons but added
+8, 14, 6, 13 and 10 loss comparisons across both controls after 15–19
+regular fields respectively. The same schedule can fail against both
+controls. Neither rule qualifies for a change to the playback speed.
+
+[Tracing both priming lengths](https://github.com/PipeKnight/tourist-trophy/actions/runs/52202742781/job/161428091503)
+reproduced the two 17-field failures. After 32 priming requests the
+cycle rule first overrode 0.9 at request 59 (2,288 frames, age 1,023
+ticks). After 64 requests it overrode 0.9375 at request 40 (2,801
+frames, age 959 ticks). Both streams already differed from the input.
+In contrast, with the projected reserve after 15 fields the first
+difference occurred at request 20 with exact PCM, 2,816 frames and age
+705 ticks. Overriding 0.952381 and the following slowdowns left 1,728
+frames before the outage versus 1,969.37 with `unity`. Both priming
+lengths lost 3,072 frames after the 128-frame partial write and 224 ms
+pause. The times here are simulated.
+
+[Remembering recent WSOLA jumps](https://github.com/PipeKnight/tourist-trophy/actions/runs/52203303858/job/161429875992)
+passed the original jitter tests and removed both 17-field regressions.
+Across nine sets of 5,184 transitions the comparison still failed
+2, 3, 19 and 1 times at 18, 19, 20 and 21 regular fields respectively.
+At 20 fields eight previously exact streams changed against **both**
+controls even without an outage. One first differed at stereo frame
+80,932 after a 128-frame write. The remaining nine failures across the
+sets were additional losses with a 224 ms pause. Reject `AfterSplice`;
+the extended jitter and edge steps did not run.
+
+The [wall-clock comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52206612773/job/161440472567)
+included pacing waits throughout the previous 600 ms. `WallReserve`
+passed all 184 clock boundaries and both initial jitter sets at both
+priming lengths. Nine sets of 5,184 transitions from 1,024 to 960 ticks
+per field produced 0, 9, 30, 17, 13, 3, 7, 6 and 6 worse loss comparisons
+after 29 through 37 regular fields. After 30 fields, for example, the
+trial played at 1.0 instead of 0.933333 with 2,304 frames queued. A
+150 ms pause then added 2,560 silent frames where `unity` lost none.
+Reject this change. The extended jitter, edge and earlier transition
+steps did not run. These device times were simulated.
+
+The [contiguous-copy experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52215001268/job/161467434411)
+kept the WSOLA fallback cursor when the queue was too short to release
+the reserve. `PreviewReserve` passed the 18 focused cases. With 32
+priming blocks, one of the 4,608 uneven schedules ended at 0.925926
+instead of 1.0, even though its PCM became exact. Across five groups of
+5,184 paced schedules there were no additional losses or newly inexact
+streams. After eight and nine regular fields, three unpaused schedules
+per group ended slower than both controls. For example, after eight
+fields, a 128-frame write with target 4,736 left the final tempo at
+0.922559. Reject this variant. The longer runs did not execute.
+
+The [three focused traces](https://github.com/PipeKnight/tourist-trophy/actions/runs/52218201191/job/161477682241)
+reproduced final tempo values 0.925926, 0.922559 and 0.948230. In all
+three, the mixer copied consecutive samples while tracking a slower
+fallback cursor. The audible position relative to output was 0, −184
+and −1,883 stereo frames, respectively, identical to the deadline
+control. After 16 further requests all three reached 1.0 at the same
+offsets. The nominal queue still affects producer pacing. These short
+traces cannot establish recovery under clock feedback or in a game.
+
+The [separate read cursor experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52219353884/job/161481353723)
+published the actual read position after a full contiguous copy while
+retaining the search cursor for the next request. State, focused, jitter,
+nearby, longer and edge tests passed. Across nine groups of 5,184 schedules
+after 15–23 regular fields, the loss regressions against stock and unity
+combined were 0/2/8/8/12/22/13/10/0. All 75 comparisons involved 224 ms
+pauses (7 against stock, 68 against unity). After 16 fields, warm-up 32,
+42 fields total, gap 21, target 3,712, age 959 and batch 960, unity had
+no silence; the trial lost 3,072 stereo frames. The remaining suites did
+not run. The experiment is rejected.
+
+The [16-field reproduction](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243690177/job/161558764558)
+found the same 3,072 silent frames on the deadline, preview and separate
+cursor variants. The separate cursor never parked a search in this case.
+At request 39 all four variants had 2,818 frames and requested 0.954365.
+Unity kept that speed internally. The others selected 1.0, spending an
+extra 46.730 frames of the nominal reserve. After request 41, unity
+retained 1,841.241 nominal frames and the others 1,666. At request 51
+the latter had 349.429 left and could no longer produce a hop. Requests
+51–53 were silent; new input arrived before request 52. This identifies
+the first different decision on a virtual clock. It does not explain
+the Windows movie stall.
+
+The [next experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247395576/job/161570525973)
+kept the requested search speed during a contiguous copy until refill.
+At request 42 the saved speed was 0.937268353 and the nominal reserve
+matched unity at 1,841.241 frames. The 3,072-frame gap disappeared.
+All three short traces retained identical PCM and ended at speed 1.
+The nine groups after 15–23 regular fields still gave 0/0/4/6/12/22/13/8/0
+worse loss comparisons (7 against stock, 58 against unity), all with
+224 ms pauses. After 17 regular fields, warm-up 32, 42 fields total,
+gap 10, target 4,736, age 1 and batch 480, silence increased from
+2,560 to 4,096 frames relative to unity. I rejected this change.
+
+The [two further traces](https://github.com/PipeKnight/tourist-trophy/actions/runs/52281467468/job/161682550014)
+located different first decisions. After 17 regular fields the first
+difference was at request 38 with 2,304 frames in the queue. Unity
+kept 0.933333; the trial published normal speed after copying 1,024
+frames. After request 41 both were 1,568 frames from the audible end,
+but the nominal queues were 1,764.827 and 1,568 respectively. For 18
+regular fields, 60 total, gap 23, target 4,096, age 959 and batch 928,
+all three trials first differed from stock on request 18. At request
+60 stock had 2,486.458 nominal frames, the trial 1,739. The trial lost
+2,560 frames to silence and stock lost none. These virtual-clock cases
+use different stretch limits (5× stock, 7× trial).
+
+The [three shorter traces](https://github.com/PipeKnight/tourist-trophy/actions/runs/52222058329/job/161490064852)
+produced identical PCM with and without publishing the copy cursor.
+Consumption never went backwards. The queue limit changed on 46, 32
+and 49 requests, with no change to the full-queue decision. Both
+variants read before the advertised retention boundary on 4, 5 and 5
+requests. The samples were still present in these runs.
+
+#### Search history in a full audio ring
+
+The [capacity test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52222314081/job/161490889502)
+filled the ring after plain playback, then requested 0.2× playback.
+Changing only the far future changed output in 20/20 cases on both
+stock and `9220804`'s mixer. The first differences were at stereo
+frame 1,026 or 1,028. All 20 flush controls matched. Keeping the last
+640 frames of plain playback removed those differences.
+
+The [alternating test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52223901873/job/161495959882)
+then found 18 expired sample reads with that change at block size 31.
+Stock and the publication fix alone read expired samples at all eight
+sizes and changed PCM at seven. Retaining search history across both
+the nominal position and the continuation gave zero expired reads and
+exact PCM for all 384 requests per size (1–2,048). The Linux sanitizer
+run also passed 12 write/reset cases and 16 ring wraps per write size.
+These tests fill the low-level stretcher directly. The normal game
+producer sends 32 frames at a time and stops accepting sound above
+24,000 queued frames, far below the 131,072-frame capacity. This is
+an isolated boundary condition; the cause of the retail stalls is open.
+
+#### Queue depth after a stalled device
+
+The [variable-size comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52228403548/job/161510301090)
+ran four seeds through eight sets of 384 requests, with 160 producer
+pauses and eight flushes per seed. With matched absolute sample numbers
+the longer search history produced identical sound and zero expired
+reads in all four cases. Different starting sample numbers after a
+flush changed the first output at requests 418, 1498, 1067 and 464,
+despite zero expired reads. Accumulating the search position from the
+last flush removed those differences but changed output in the separate
+800-frame producer test. That experiment stays out of the runtime.
+
+With the normal 32-frame writes, neither the 800 nor 960 frame workload
+read expired samples. In the 800 case, switching from a nominal search
+position to plain playback raised the reported queue as high as 24,554
+frames. The producer refused new blocks above 24,000. At request 2230
+the final search advanced beyond the available audio, from 398.815
+frames waiting to −49.837. Clamping the position used by the producer
+accepted 160 extra frames on refill and changed the output. Keeping
+that position intact and bounding only the report preserved both PCM
+checksums and playback counters.
+
+The [fixed-size test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52229139440/job/161512681992)
+used 1,024-frame requests, 32-frame writes and the `9220804` mixer
+without changing ring retention. In each of four groups (5× or 8×,
+800 or 960 frames), withholding input alone produced zero negative
+reports in 297 schedules. Adding a 224 ms device delay with 384–511
+frames remaining produced 69, 71, 60 and 54 negative reports. With
+420 ms the counts were 153, 154, 111 and 98. Resetting at that point
+also made discarded audio negative. A reporting-only change preserved
+every output sample and both taps in these comparisons. This is a
+virtual clock experiment. It does not show that the device stopped
+during an observed retail pause, or that correcting the report can
+prevent a dropout.
+
+The [refill test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52229505567/job/161513848033)
+found that the first reporting change counted 16.191858890 frames
+from a new 32-frame write during a silent callback. Leaving consumption
+alone when the device received no game sound passed all 3,080 reset
+checks: rewind and flush, both before and after the write, on each of
+the 770 failing schedules. The Linux address and undefined behavior
+sanitizers also passed three streams of 2,097,152 frames each, written
+in blocks of 1, 32 and 1,024. This test places the refill between device
+requests.
+
+A [second comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52232013365/job/161521787632)
+used the overlay callback to inject the same 32-frame write after
+the last mix but before the device recorded its statistics. The
+previous change still counted 16.191858890 frames from that write.
+The revised mixer records the amount available to the successful
+overlap search. It leaves the nominal cursor and tempo control alone.
+With the same virtual clock, all 770 late writes remained available
+for discard on rewind. The 3,080 earlier reset checks passed again,
+both output taps matched and the three concurrent streams completed
+under Linux sanitizers. The overlay schedules a specific interleaving
+in one thread. The concurrent streams test real producer and device
+threads separately.
+
+The [three-host comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52232423106)
+verified the same mixer (`80245eadf918`) and reverse patch on Windows,
+Linux and Apple Silicon. Each host matched 1,296 requests on each side
+of publication and 340 ring wrap results. With both 32 and 64 warm-up
+fields, the tests matched the movie, pause, 30 rewinds, 2,160 refills
+and 1,800 first refills. Both older controls incorrectly counted
+16.191858890 frames. The earlier [test of the rejected variant](https://github.com/PipeKnight/tourist-trophy/actions/runs/52230012698)
+finished on Linux and Windows; the queued Mac job was cancelled.
+
+The [packaged runtime test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52232652341)
+ran the six empty-queue cases on each host. Flush and rewind discarded
+zero frames without a refill and exactly 32 after either a normal write
+or an overlay write. All three hosts passed 42 unit tests, 78 classic,
+89 trigger, 22 wheel and 87 save checks, two-pass translation, VU reload,
+threaded NTSC/PAL Quick and rollback, SPU2 `64EFDF5544AA83C0` and
+sample-exact rewind. Windows also exercised concurrent preparation
+with the Easy Setup ZIP commands. These tests use synthetic inputs.
+
+**Remaining counter errors in `9a3fffb`.** A [longer refill check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52238408555/job/161542031880)
+found that the public queue still subtracted 16.191858890 frames
+from each reading following the delayed callback. Four writes of
+32 frames with no new playback reported 15.808, 47.808, 79.808 and
+111.808 frames. With requests varying between 1 and 2,048 frames,
+the cumulative consumption fell five times as WSOLA switched to
+plain playback. On a 31-frame request it fell from 242,061.954 to
+241,839. The two fixed 1,024-frame stress runs had no such reversal.
+
+The [next experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52238684066)
+separates the greatest input position charged to the output from the
+position used by the pacing and drop checks. On Linux, Windows and Apple Silicon it
+reported 32, 64, 96 and 128 frames, then discarded 128 on rewind.
+All three matched every sample on both taps, tempo, `full()`, accepted
+and dropped frames over four 4,096-iteration schedules. The schedules
+included 39 transitions back to plain playback and 5,877 requests
+without new sound. Each host also matched 1,296 requests on each side
+of publication, three concurrent streams of 2,097,152 frames and 340
+comparisons across ring boundaries. With both warm-ups (32 and 64),
+the movie, pause, 30 rewinds and 2,160 and 1,800 refill cases matched
+at the standard 5× limit. The controller outside the mixer also reads the
+reported depth. Changes to live presentation timing need a retail test.
+
+The [79th patch check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52240675262/job/161549176523)
+rejected `9a3fffb` after a refill, verified the exact patch at `3851fd5`
+in both directions and passed 3,564 schedules, 3,080 resets and 770
+late writes under ASan and UBSan. [All three hosts](https://github.com/PipeKnight/tourist-trophy/actions/runs/52240601198)
+passed 42 unit tests, the six exhausted-queue checks and 4,096 requests
+each for batches of 800 and 960. Accepted/dropped totals were
+1,669,312/173,888 and 1,720,736/491,104 in those deliberate overloads.
+The controller, 87 save, two-pass setup and threaded Quick tests passed,
+with SPU2 fingerprint `64EFDF5544AA83C0` and sample-exact rewind.
+The [independent comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243690224/job/161558764180)
+verified 12 archives and 24 packages across `68677cd`, `9220804`,
+`9a3fffb` and `3851fd5`, including six attestations for `main`.
+240 of 242 sources stayed identical. Reversing each mixer patch restored
+the preceding pair exactly. The rebuilt and packaged `3851fd5` source
+bundles both identified as `60a1a3fec34d`.
+
+**Window feedback:** [using the corrected display depth for pacing](https://github.com/PipeKnight/tourist-trophy/actions/runs/52241337740/job/161551276345)
+changed six 60 Hz and four 50 Hz periods by up to 13 and 15 ticks at
+10 MHz. At 6,496 frames the Linux CPU ceiling decision changed. At
+1,280 frames the shutdown fade no longer engaged and four callbacks
+charged 4,096 silent frames, although the output bytes matched.
+Do not ship `3851fd5` alone.
+
+The [separate pacing check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243690219/job/161558764580)
+applied `55c9f29` to the mixer and window. The displayed depth included
+the full refill while the nominal cursor still drove the frame clock,
+device hold and fade. No periods, holds or shutdown decisions differed.
+Both sides primed at 3,808 frames and released at 3,840. At 1,312 frames
+both counted 4,096 silent frames, an existing limitation after starvation.
+All 3,564 schedules matched the original pacing position and PCM,
+including resets and late writes. Reversal restored all three sources.
+This tests the window expressions and real mixer on a virtual clock.
+
+The [packaged `55c9f29` build](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243641183)
+passed 42 unit tests, all six exhausted-queue checks and both 4,096-request
+sequences per host. Accepted/dropped totals matched `3851fd5` on
+Windows x64, Linux x64 and macOS arm64. Each passed 78/89/22 controller
+checks, 87 save checks, two-pass translation, VU reload, threaded Quick
+load and rollback in NTSC and PAL. SPU2 yielded `64EFDF5544AA83C0`
+and sample-exact rewind. The [six-package check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52243641183/job/161568055412)
+matched both ZIP profiles and the same 242 runtime inputs across platforms.
+
+The [independent comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247395478/job/161570526048)
+verified 15 archive digests and 30 packages across five builds, including
+the six `main` attestations. Applying all 80 patches to the pinned source
+reproduced bundle `8fe481aa9b04`. Only the two mixer files and `window.cpp`
+changed from `3851fd5`; 239 inputs matched. Reversing the four audio
+patches in order recovered each previous version byte for byte.
+
+The [three-platform comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247189985)
+also verified the separate pacing calculation with the original 5× cap.
+Each platform matched both PCM taps and counters in 1,296 threaded
+comparisons on each side of publication, all 340 ring-wrap results and
+three concurrent streams of 2,097,152 frames each. Both warm-ups (32
+and 64) passed the movie, pause, 30 rewinds, 2,160 refill and 1,800
+first-refill cases. Retail movie timing remains open.
+
+#### Device requests during a sound write
+
+The [Linux test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52195886271/job/161406127010)
+called the device while a 32-frame write was in progress. The stock
+producer updated the time of its latest write before making the samples
+available. With the same queue depth as a request immediately before
+the write, the device could choose a different speed. At 2,304 queued
+frames, for example, it chose 0.933333 instead of 0.2. A 150 ms pause
+then cost 3,072 stereo frames. The earlier request had no loss.
+
+Each comparison used 1,296 schedules, two signals, both warm-ups and
+three positions for each request. Against the preceding request, the
+interrupted write changed 928 results and increased silence in 276
+on stock. The respective counts were 1,040 and 100 for `unity`, 1,168
+and 216 for `supply`. Moving the timestamp past publication removed
+all differences at this point.
+
+The [opposite order](https://github.com/PipeKnight/tourist-trophy/actions/runs/52196626569/job/161408497866)
+exposed the reverse problem with that move. Immediately after the ring
+advanced, the time could still belong to the previous write. Stock,
+`unity` and `supply` lost 67, 16 and 45 previously exact streams.
+An experiment associated the pending timestamp with the producer's
+starting position. It selected the time according to the observed
+ring position, repeating the read only if that position advanced.
+All 7,776 comparisons matched the respective uninterrupted order for
+queue depth, tempo, consumption, dry events, silence, first PCM mismatch
+and final tempo. The tests used deterministic calls within the write.
+The [separate device thread](https://github.com/PipeKnight/tourist-trophy/actions/runs/52197153788/job/161410199776)
+then repeated the 7,776 comparisons, with a two-second deadline while
+the producer was suspended. Every stereo sample in both the mixed and
+device recordings matched its control, including restarts and silence.
+[Windows x64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52197573500/job/161411555590)
+matched all three generated source hashes from Linux and passed the
+same 7,776 comparisons using the pinned portable compiler.
+[Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52197573500/job/161411555179)
+passed the identical source checks and all 7,776 comparisons.
+
+The [concurrent Linux check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52198479502/job/161414498518)
+tested the proposed publication change separately on stock and on the
+deadline trial. Each passed 12 checks for empty, dropped, accepted and
+partial input, including the first audio after flush or rewind. Writes of
+1, 32 and 1,024 frames each crossed the ring 16 times. Each of the six runs
+played all 2,097,152 input frames. The observed head and timestamp agreed
+in 26,096 snapshots on stock and 25,961 on the trial. The concurrent
+portion used plain playback to isolate the ring and timestamp.
+These checks do not establish how often this happens on a real device
+or explain the long retail stalls.
+
+**Stock 5× limit.** [Windows, Linux and Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52199475680)
+tested the publication fix separately, leaving the original tempo policy
+in place. On each host the old source reproduced 928 changes including
+276 increases in silence when the producer stopped just before publishing
+the new samples. In uninterrupted order, both versions produced identical
+device samples, queue depths, tempos and statistics for the movie, pauses,
+30 rewinds and both refill sets (2,160 and 1,800) at each warm-up. All
+340 double ring wraps matched. Each host also passed the 12 write and
+reset cases and consumed all 2,097,152 frames at each write size.
+
+The [actual patch from `9220804`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52201483464/job/161424048108)
+produced the exact source pair tested above, SHA-256
+`2ded61f0c20ebffb7d0f2541bb3df374c2c982843a15fdd51ec00d7823d1d19f`.
+At a depth of 2,304 frames the original changed tempo from 0.2 to 1.0
+on a zero-length write. The patch chose 0.2 in both cases. A separate
+Linux test interleaved writes with each load in the device decision.
+All 437 reachable schedules passed, including 369 requiring a third
+read. Omitting the retry returned position 4,352 for timestamp 1.001
+instead of 4,384. Reversing the base and pending-time reads associated
+an empty write's 1.002 with position 4,352 instead of 1.000. This test
+covers the tempo decision; the subsequent audio pull may see newer input.
+The experimental 7× rules are absent from this patch. Retail A/B and
+the cause of the Windows pauses remain open.
+
 **Recovery after the earlier splice at 832.** With the measured
 1,675-frame PCM delay and full 1,024-frame blocks, the queue after
 `b` blocks should be `4736 + 32 * pushes - 1024 * b + 1675` stereo
@@ -4725,6 +5935,17 @@ existing `--direct` command. The rest of the profile matches the
 published ZIP. Local validation against the December 26 schema passed.
 This change has no effect on the live score until a new package is
 listed. There was no repeat client installation or cloud transfer.
+
+**December 28, v0.1.1.** The current [launcher guide](https://github.com/elripalda/RecompLauncher/blob/0ed72bb1827c3217542b5a9f3fdb5f2317ded29a/docs/DEVELOPERS.md#L38-L48)
+calls all four rows supplied by the release “Full Support”. The guide
+does not give a conversion to the old six-feature score. The desktop
+catalog audit found `TouristTrophy.app` in both program lists and the
+same four save selectors in the published and development manifests.
+On Windows, temporary Windows, Linux and Mac folder layouts selected
+both regional cards, `keys.ini` and `wheel.ini`. All nine source and
+destination combinations preserved the sample file hashes. Cache,
+log, ISO, backup and temporary files stayed out. This checks paths
+and local copies only. The last observed Hub score remains 3/4.
 
 The submission form read v0.1.0 from GitHub, found the setup file in the
 Windows ZIP and assigned that profile to the Linux AppImage. The service
