@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 
+import AcceptedAudio
 from PalTiming import replace
 from PushBoundary import paired
 from ThreadBoundary import hashes
@@ -26,11 +27,21 @@ def report(h, cpp):
     return h,cpp
 
 
+def accounting(h, cpp):
+    h,cpp = report(h,cpp)
+    cpp = replace(cpp,"    stats_.consumed = std::min(stretcher_.position(),",
+                  "    if (made) stats_.consumed = std::min(stretcher_.position(),")
+    # Remove the four leading spaces left by deleting a nested statement.
+    cpp = replace(cpp,"            stretcher_.flush();","        stretcher_.flush();")
+    return h,cpp
+
+
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     host = Path(sys.argv[1])
-    pair = paired(*[(host/("stretch."+s)).read_text() for s in ("hpp","cpp")])
+    original = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
+    pair = paired(*original)
     assert sha256("\0".join(pair).encode()).hexdigest()==hashes["stock"]
     trial = report(*pair)
     digest = sha256("\0".join(trial).encode()).hexdigest()
@@ -42,9 +53,22 @@ if __name__=="__main__":
             (work/("baseline."+s)).write_text(source.replace("ps2sound","baseline").replace(
                 '"stretch.hpp"','"baseline.hpp"'))
             (work/("stretch."+s)).write_text(test)
-        exe = work/"depth"
-        subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O2","-DNDEBUG","-pthread",
-                        "-fsanitize=address,undefined","-fno-sanitize-recover=all","-I",work,
-                        work/"baseline.cpp",work/"stretch.cpp",Path(__file__).with_suffix(".cpp"),
-                        "-o",exe],check=True)
-        subprocess.run([exe],check=True,timeout=150)
+        exe = work/("depth.exe" if sys.platform=="win32" else "depth")
+        flags = ["-fsanitize=address,undefined","-fno-sanitize-recover=all"] if sys.platform=="linux" else []
+        def build(*options):
+            subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O2","-DNDEBUG","-pthread",
+                            *flags,*options,"-I",work,work/"baseline.cpp",work/"stretch.cpp",
+                            Path(__file__).with_suffix(".cpp"),"-o",exe],check=True)
+        build("-DDEPTH_CONTROL")
+        failed = subprocess.run([exe],stderr=subprocess.PIPE,text=True,timeout=30)
+        print("Control",failed.returncode,failed.stderr)
+        assert failed.returncode==42 and "silent refill charged" in failed.stderr
+        revised = accounting(*pair)
+        assert revised==paired(*accounting(*original))
+        digest = sha256("\0".join(revised).encode()).hexdigest()
+        print("Final accounting",digest)
+        for s,source in zip(("hpp","cpp"),revised,strict=True):
+            (work/("stretch."+s)).write_text(source)
+        build()
+        subprocess.run([exe],check=True,timeout=180)
+        AcceptedAudio.test(work,"accounting",accounting(*original),digest)
