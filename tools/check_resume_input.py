@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from check_timing import check_adapter, checkpoint_version
+from check_install import verify_preparation
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
 from field_audio import chip as pcm, check_span, resume_tail
 from probe import check_compiler, verify
@@ -38,6 +39,11 @@ def main():
         parser.error("Select an available graphics API and name the expected hardware adapter")
     program = program_in(slot / "game")
     pal = program == EUROPE
+    expected = 76 if pal else 75
+    if observations is not None:
+        # Keep setup and input stop counts separate; check every load against
+        # the independent CPU reload of this exact installation.
+        _, expected = verify_preparation(slot, observations=Observations())
     start = 4290 if pal else 4050
     save, load, end = start + 120, start + 180, start + 240
     stage = Path(tempfile.mkdtemp(dir=work, prefix="resume-input-"))
@@ -68,7 +74,7 @@ def main():
         log = (out / "boot.log").read_text(errors="replace")
         if args.adapter:
             check_adapter(log, args.api, args.adapter)
-        check_compiler(log, stage / "vu", False, 76 if pal else 75)
+        check_compiler(log, stage / "vu", False, expected)
         first = start if state == initial else save
         frames = stop - first + (load - save if rewind else 0)
         audio = pcm(out)

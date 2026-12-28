@@ -91,6 +91,13 @@ def verify_preparation(slot, *, observations=None):
         raise RuntimeError(f"Different setup attempts or VU caches: {slot}")
     initial = [int(n) for _, n in compiled_batches(start)]
     added = [int(n) for _, n in compiled_batches(second)]
+    if observations is not None:
+        # A new SDK can emit a different set of VU programs for the same ride.
+        # Count completed batches, then require both later processes to load
+        # those exact totals. Observation mode never grants acceptance.
+        if not initial or not added:
+            raise RuntimeError("Both preparation routes must compile vector programs")
+        count, total = sum(initial), sum(initial) + sum(added)
     check_load(start, slot / "vu", 0)
     check_load(second, slot / "vu", len(initial), count)
     if (sum(initial) != count or sum(added) != total - count or
@@ -101,7 +108,12 @@ def verify_preparation(slot, *, observations=None):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
     check_compiler(reload, slot / "vu", False, total)
     verify_libraries(slot)
+    if observations is not None:
+        for row, compiled, loaded in zip(observations.rows[-3:], (count, total-count, 0),
+                                         (0, count, total), strict=True):
+            row.update(compiled=compiled, loaded=loaded)
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
+    return count, total
 
 
 def preserve_preparation(slot, destination, observations, launchers):
@@ -297,7 +309,7 @@ def main():
         added = set((data / "logs").glob("*.log")) - previous
         if "--direct" in options and not failure:
             session, = added
-            check_launch_cache(session, slot, program, 76 if program == EUROPE else 75)
+            check_launch_cache(session, slot, program, coverage[1])
         elif added:
             raise RuntimeError(f"Unexpected game session during {name}")
         print(f"{name}: {time.monotonic() - start:.1f}s; card, bindings and mod intact", flush=True)
@@ -324,7 +336,7 @@ def main():
     program = EUROPE if args.pal else USA
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
-    verify_preparation(slot, observations=observations)
+    coverage = verify_preparation(slot, observations=observations)
     if observations is not None:
         preserve_preparation(slot, root / "initial-setup", observations, (portable, args.archive))
     before = receipt.stat().st_mtime_ns
@@ -348,9 +360,11 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
-    verify_preparation(slot, observations=observations)
+    repaired = verify_preparation(slot, observations=observations)
     if observations is not None:
         preserve_preparation(slot, root / "repaired-setup", observations, (portable, args.archive))
+    if repaired != coverage:
+        raise RuntimeError(f"Different VU coverage after repair: {coverage} vs {repaired}")
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     logs = sorted((data / "logs").glob("*.log"))
     if len(logs) != 2:

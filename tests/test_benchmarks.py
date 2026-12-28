@@ -89,7 +89,9 @@ class PackageEntries(unittest.TestCase):
                     (slot / name).write_text(text)
                 capture = Observations()
                 expected = {("warm.log", first):2, ("motegi.log", 6900):2, ("reload.log", 1):2}
-                verify_preparation(slot, observations=capture)
+                self.assertEqual(verify_preparation(slot, observations=capture), (count, total))
+                self.assertEqual([(r["compiled"], r["loaded"]) for r in capture.rows],
+                                 [(count, 0), (total-count, count), (0, total)])
                 with self.assertRaisesRegex(RuntimeError, "Incomplete"):
                     capture.finish(program, expected)
                 verify_preparation(slot, observations=capture)
@@ -97,6 +99,31 @@ class PackageEntries(unittest.TestCase):
                     capture.finish(program, expected)
                 self.assertEqual(end.exception.code, 3)
                 self.assertFalse(V13_CYCLES)
+                capture.rows[-1]["loaded"] += 1
+                with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                    capture.finish(program, expected)
+                capture.rows[-1]["loaded"] -= 1
+                warm, second, reload = [slot / name for name in ("warm.log", "motegi.log", "reload.log")]
+                originals = {p: p.read_bytes() for p in (warm, second, reload)}
+                try:
+                    warm.write_text(warm.read_text().replace(f"{count} new", f"{count+3} new"))
+                    with self.assertRaisesRegex(RuntimeError, "cold programs"):
+                        verify_preparation(slot, observations=Observations())
+                    second.write_text(second.read_text().replace(f"loaded {count} ", f"loaded {count+3} "))
+                    with self.assertRaisesRegex(RuntimeError, "cold programs"):
+                        verify_preparation(slot, observations=Observations())
+                    reload.write_text(reload.read_text().replace(f"loaded {total} ", f"loaded {total+3} "))
+                    self.assertEqual(verify_preparation(slot, observations=Observations()), (count+3, total+3))
+                    with patch.dict(V13_CYCLES, {(program, route, frames):frames*7 for route, frames in expected}):
+                        with self.assertRaises(RuntimeError):
+                            verify_preparation(slot)
+                    second.write_text("".join(line for line in second.read_text().splitlines(True)
+                                              if "new vector programs" not in line))
+                    with self.assertRaisesRegex(RuntimeError, "Both preparation routes"):
+                        verify_preparation(slot, observations=Observations())
+                finally:
+                    for p, content in originals.items():
+                        p.write_bytes(content)
                 with self.assertRaisesRegex(RuntimeError, "Unverified"):
                     verify_preparation(slot)
                 capture.rows[-1]["cycles"] += 1

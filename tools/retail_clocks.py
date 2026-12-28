@@ -29,9 +29,10 @@ class Observations:
                 raise RuntimeError("Mixed editions in clock observations")
             key = row["route"], row["frames"]
             values = seen.setdefault(key, [])
-            if values and values[0] != row["cycles"]:
-                raise RuntimeError(f"Inconsistent clock observations: {key}: {values[0]} vs {row['cycles']}")
-            values.append(row["cycles"])
+            result = row["cycles"], row.get("compiled"), row.get("loaded")
+            if values and values[0] != result:
+                raise RuntimeError(f"Inconsistent clock or VU observations: {key}: {values[0]} vs {result}")
+            values.append(result)
         if not expected or {k: len(v) for k,v in seen.items()} != expected:
             raise RuntimeError("Incomplete or unexpected clock observations")
         print("Observations only. Independent retail references are still required.", flush=True)

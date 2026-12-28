@@ -225,6 +225,11 @@ with normalized line endings. A complete, consistent collection exits
 with code 3 and leaves the reference table untouched. Retain the logs,
 package digest and disc revision privately and compare an independent run
 before adding a reference. Run again without the flag for acceptance.
+During observation, each route must compile at least one new VU program.
+Motegi must load the complete first batch and the CPU reload must load
+both routes' combined total. The evidence records both counts per route.
+Repair must reproduce the same coverage, and the direct and resume tests
+must load that total. The normal checks still enforce the reference counts.
 
 **Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.
 After accepting the explanation, Down → Honda → FTR '05 → Tricolore
