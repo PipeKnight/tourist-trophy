@@ -205,9 +205,17 @@ def known_disc(base, image, program, prepare):
     if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns) or not os.path.samestat(info, after):
         raise RuntimeError("The disc image changed while checking TT.VOL. Run --prepare again.")
     known = digest.hexdigest() == VOLUMES[program]
-    temp = memory.with_suffix(".tmp")
-    temp.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
-    temp.replace(memory)
+    # Never reuse a previous writer's scratch path. Close before replacing
+    # on Windows and remove only this attempt's file if publication fails.
+    stream = tempfile.NamedTemporaryFile(dir=base, prefix=memory.stem + "-", suffix=".tmp",
+                                         mode="w", encoding="utf-8", delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            json.dump({"image": key, "known": known}, stream)
+        temp.replace(memory)
+    finally:
+        temp.unlink(missing_ok=True)
     return known
 
 

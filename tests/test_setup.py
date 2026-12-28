@@ -175,6 +175,24 @@ class Installation(unittest.TestCase):
                     app.known_disc(self.slot, image, app.USA, True)
                 self.assertFalse(list(self.slot.glob("disc-contents-*")))
 
+    def test_failed_comparison_preserves_other_files_and_can_retry(self):
+        image = self.slot / "test.iso"
+        image.write_bytes(fixture_disc())
+        record = self.slot / f"disc-contents-{app.USA}.json"
+        stale = record.with_suffix(".tmp")
+        stale.write_bytes(b"earlier attempt")
+        record.mkdir()
+        before = set(self.slot.iterdir())
+        with self.assertRaises(OSError):
+            app.known_disc(self.slot, image, app.USA, True)
+        self.assertEqual(set(self.slot.iterdir()), before)
+        self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
+        record.rmdir()
+        self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+        self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
+        self.assertEqual(stale.read_bytes(), b"earlier attempt")
+        self.assertEqual(set(self.slot.iterdir()), before)
+
     def test_disc_volume_follows_records_across_sector_padding(self):
         image = self.slot / "layout.iso"
         disc = bytearray(fixture_disc())
