@@ -1,0 +1,76 @@
+name: Both packaged disc readers and profile commands with synthetic sprites
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/DiscEntries.py, .github/workflows/disc-entries.yml]
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        host: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 35
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify the two packages from main run 52195210354
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
+            Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
+            macOS) id=18010282951; digest=8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6 ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > packages.zip
+          if [ "$RUNNER_OS" = macOS ]; then hash=(shasum -a 256); else hash=(sha256sum); fi
+          echo "$digest  packages.zip" | "${hash[@]}" -c -
+          mkdir -p local/previous
+          python -m zipfile -e packages.zip local/previous
+          cd local/previous
+          "${hash[@]}" -c SHA256SUMS
+          for file in TouristTrophy*; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
+              --source-digest 68677cd2c11b312fb7f641f12452f0352f5c650c --source-ref refs/heads/main
+          done
+      - name: Run both unmodified launchers without a reader override
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: pycryptodome==3.23.0
+          dir="$PWD/local/previous"
+          if [ "$RUNNER_OS" = macOS ]; then
+            uname -m | grep -x arm64
+            command -v ninja || brew install ninja
+            brew list sdl2 >/dev/null 2>&1 || brew install sdl2
+            export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
+            hdiutil attach -readonly -nobrowse -mountpoint "$dir/volume" "$dir"/*.dmg
+            trap 'hdiutil detach -quiet "$dir/volume"' EXIT
+            unzip -q "$dir"/*-macOS-arm64.zip -d "$dir"
+            codesign --verify --strict "$dir/TouristTrophy.app"
+            codesign --verify --strict "$dir/volume/TouristTrophy.app"
+            diff -qr "$dir/volume/TouristTrophy.app" "$dir/TouristTrophy.app"
+          elif [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y libsdl2-dev ninja-build
+            (cd "$dir" && tar -xzf *.tar.gz && chmod +x *.AppImage)
+          fi
+          python -uB tests/DiscEntries.py

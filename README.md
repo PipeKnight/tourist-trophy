@@ -182,6 +182,10 @@ The repository and host-tools workflow contain no game data.
 - [GT4Recomp, Tourist Trophy target](https://github.com/AlexWooz/gt4-staticrecomp/tree/fa4ce44e6083b317110bb82a3e63d9c3d023953c)
   by AlexWooz, based on the work of moesuito and contributors: disc preparation,
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).
+  `tests/DiscEntries.py` uses the documented format to wrap the two-sprite
+  test in a disposable image. It uses [PyCryptodome 3.23.0](https://pypi.org/project/pycryptodome/3.23.0/)
+  by Helder Eijs and contributors as an unmodified CI tool. Packages contain
+  neither the tool nor the test images.
 - [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp/tree/1b4808793a12c45125262fd2d5f50a9ec9f7c020)
   by Samir Nuri: offline EE translator, runtime, software renderer and native host.
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
