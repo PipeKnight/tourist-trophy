@@ -184,7 +184,7 @@ RMS 5,422–6,548) with quiet windows before and after. Guest PCM from
 
 For `tools/check_race_audio.py COAST THROTTLE BRAKE PAUSE`, use four
 `tools/routes.py` outputs, each `--desktop --route idle --resume LAGUNA4050
---frames 4590 --every 60 --capture-audio`. Use no input, then `--press
+--frames 4590 --every 60 --capture-audio --window`. Use no input, then `--press
 4100:cross:480`, then `--press 4100:square:480`, then `--press 4100:start:12
 --press 4220:down:12 --press 4340:up:12 --press 4460:cross:12`.
 All four matched before input. On the local Windows package `73b83609…`
@@ -194,6 +194,14 @@ During pause, Exit and Continue produced nearly identical navigation
 sounds two seconds apart (RMS difference 1.88 PCM levels). The timer
 held at 0:03.650 and advanced again after Continue. These check game
 audio content separately from device pacing.
+
+The ps2nr v13 checks read each window's `pushes.txt` alongside `chip.wav`.
+Use `--legacy` on the analysis commands only for archived 60 Hz runs.
+The v13 race and paused-device checks require independent cycle and audio
+references before they can qualify a retail build. For Music Theater, use
+`--desktop --route music` with a disposable copy of a formatted card. The
+route opens a window to record the SPU2 events and checks 12 consecutive
+seconds from the measured end of field 3360.
 
 **Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.
 After accepting the explanation, Down → Honda → FTR '05 → Tricolore

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import random
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from tools import desktop  # make standalone imports available
 from tools import check_movie
+from tools import check_audio_resume, check_race_audio
 from tools.check_video import check_gain, menu_audio
 from tools.routes import verify_music
 from tools.check_quick_saves import verify_chip
@@ -43,6 +45,35 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_laguna_workloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fields = recording(False, 4050, 4590)
+            sound, events = play(fields, fields)
+            write(root, sound, events)
+            cycles = 22583334276
+            log = ("[state] loaded frame 4050\n"
+                   f"[ee] stopped after 4590 frames, {cycles} cycles: frame limit reached\n")
+            (root/"boot.log").write_text(log)
+            data, offsets, actual = check_race_audio.capture(root, [], legacy=False)
+            self.assertEqual((data.tobytes(),offsets[4590],actual), (sound,len(sound),cycles))
+            with self.assertRaises(RuntimeError):
+                check_race_audio.capture(root, [], legacy=True)
+            with self.assertRaises(RuntimeError):
+                check_race_audio.capture(root, ["4100:square:480"], legacy=False)
+            sha = hashlib.sha256(sound).hexdigest()
+            stats = dict(chip_sha256=sha, chip_s=round(len(sound)/192000,4))
+            with patch.dict(check_audio_resume.V13_RIDES, {}, clear=True):
+                with self.assertRaisesRegex(RuntimeError, "Unverified v13"):
+                    check_audio_resume.workload(root,log,stats,legacy=False)
+                check_audio_resume.V13_RIDES["pressure"] = (cycles,sha)
+                check_audio_resume.workload(root,log,stats,legacy=False)
+                with self.assertRaisesRegex(RuntimeError,"Different guest"):
+                    check_audio_resume.workload(root,log.replace(str(cycles),"22560841697"),stats,legacy=False)
+                for bad in (dict(stats, chip_sha256="bad"),dict(stats, chip_s=9)):
+                    with self.assertRaisesRegex(RuntimeError,"Chip recording"):
+                        check_audio_resume.workload(root,log,bad,legacy=False)
+
     def test_music_windows(self):
         for pal in (False, True):
             with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:
