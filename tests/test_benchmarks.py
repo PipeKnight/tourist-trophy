@@ -11,24 +11,71 @@ from tools import desktop  # make the standalone tool imports available
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
+from check_install import verify_session
+from retail_clocks import V13_CYCLES
 
 
 class PackageEntries(unittest.TestCase):
+    def test_installed_session(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp, patch.dict(V13_CYCLES, {}, clear=True):
+            data = Path(tmp).resolve() / "player"
+            log = data / "logs/session.log"
+            log.parent.mkdir(parents=True)
+            for program, card, mode, pictures, seconds in (
+                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 594, "9.86"),
+                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 595, "11.86")):
+                V13_CYCLES[program,"card",600] = 123456
+                mount = f"[mc] card in slot 1: {data / card}\n"
+                reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                        f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
+                        f"{mount}[pace] {pictures} new pictures in 600 refreshes\n"
+                        "[ee] stopped after 600 frames, 123456 cycles: frame limit reached\n"
+                        f"{reads}[audio] the device got {seconds} s of sound in {seconds} s; "
+                        "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
+                        f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
+                log.write_text(text, encoding="utf-8")
+                verify_session(log, program)
+                with self.assertRaises(RuntimeError):
+                    verify_session(log, program, legacy=True)
+                lines = text.splitlines(keepends=True)
+                for bad in (text + mount, text.replace(mount, mount.replace(card,"other.ps2")),
+                            text.replace(mount, mount.replace(str(data),str(data.parent))),
+                            text + reads.replace("0 page writes","1 page writes"),
+                            text + f"[mc] card file written: {data / card}\n",
+                            text + lines[0], text.replace(mode, "--ntsc --pal"),
+                            text.replace(mode, mode + " --load-state newest"),
+                            text.replace("--memcard " + card, "--memcard other.ps2"),
+                            text + lines[3].replace("600 refreshes", "599 refreshes"),
+                            text + lines[4].replace("600 frames", "599 frames"),
+                            text + lines[-2].replace("dry 0 times", "dry 1 times"),
+                            text + lines[-1].replace(seconds, "0.01"),
+                            text.replace("0.00 s of silence", "0.25 s of silence")):
+                    log.write_text(bad, encoding="utf-8")
+                    with self.subTest(program=program, report=bad), self.assertRaises((RuntimeError, ValueError)):
+                        verify_session(log, program)
+
     def test_upgrade_checks_regional_paths_and_complete_cache(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             slot = Path(tmp)
             cache = slot / "vu"
             cache.mkdir()
-            (cache / ("12345678-batch" + desktop.LIB)).write_bytes(b"fixture")
+            library = cache / ("12345678-batch" + desktop.LIB)
+            library.write_bytes(b"fixture")
+            (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
             log = slot / "session.log"
-            (slot / "warm.log").write_text("69 new vector programs compiled in 3s\n")
+            (slot / "warm.log").write_text(
+                f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
+                "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
+                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
             for program, count, card, quick in (
                     (desktop.USA, 69, "TouristTrophy.ps2", "player"),
                     (desktop.USA, 75, "TouristTrophy.ps2", "player"),
                     (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
                 if count > 69:
                     (slot / "motegi.log").touch()
-                command = f"[run] started with: ps2run {program} --memcard {card} --quick-dir {quick}\n"
+                    (slot / "reload.log").touch()
+                command = f"[run] started with: ps2run {program} --game-dir player --memcard {card} --quick-dir {quick}\n"
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
@@ -36,12 +83,22 @@ class PackageEntries(unittest.TestCase):
                     verify.assert_called_once_with(log, program, legacy=True)
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    if count == 69:
+                        with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
+                            check_upgrade.verify_launch(log, slot, program, shared_v13=True)
+                        continue
+                    check_upgrade.verify_launch(log, slot, program, shared_v13=True)
+                    verify.assert_called_with(log, program, legacy=False)
                     isolated = f"quick-ps2nr-v13-{program}"
                     self.assertEqual(desktop.quick_directory(slot, program), slot / isolated)
                     log.write_text(command.replace(f"--quick-dir {quick}", f"--quick-dir {isolated}") + loaded,
                                    encoding="utf-8")
                     check_upgrade.verify_launch(log, slot, program, isolated=True)
                     verify.assert_called_with(log, program, legacy=False)
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    library.write_bytes(b"fixture")
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program)
                     for bad in (command.replace(card, "other.ps2") + loaded,

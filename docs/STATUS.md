@@ -208,7 +208,9 @@ checks use `tools/retail_clocks.py`. Its reference table is empty until
 two independent retail captures agree for each disc, route and frame
 limit. A missing reference fails with the observed cycle count. For
 upgrades, use `--previous-isolated` only when the older launcher already
-uses the v13 save directories. The public v12 boot counts apply only
+uses the v13 save directories. Use `--previous-shared-v13` for the
+earlier `48a3b99` migration build, which used v13 clocks and the public
+save directories. The public v12 boot counts apply only
 to the earlier launcher in a cross-version comparison.
 
 **Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.

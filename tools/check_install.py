@@ -60,27 +60,67 @@ def verify_preparation(slot):
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
 
 
+def check_launch_cache(log, slot, program, count, *, isolated=True):
+    """Verify the active libraries before another setup or launch can replace them."""
+    text = log.read_text(encoding="utf-8", errors="replace")
+    commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
+    if len(commands) != 1:
+        raise RuntimeError(f"Expected one guest launch: {log}")
+    args = commands[0].split()
+    pal = program == EUROPE
+    quick = ("quick-ps2nr-v13-" + program) if isolated else (program if pal else "player")
+    for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
+                        ("--quick-dir", quick), ("--game-dir", "player")):
+        if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
+            raise RuntimeError(f"Expected {flag} {value}: {log}")
+    loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
+                        text, re.M)
+    if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
+        raise RuntimeError(f"Unexpected vector cache: {log}")
+    check_compiler(text, slot / "vu", False, count)
+    try:
+        receipt = json.loads((slot / "ready.json").read_bytes())
+        actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
+    except (OSError, ValueError) as err:
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+    if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
+        raise RuntimeError(f"Vector cache differs from receipt: {log}")
+    return text
+
+
 def verify_session(log, program=USA, *, legacy=False):
     """Check the 600-refresh installed-player smoke run, including the output device."""
-    text = log.read_text(errors="replace")
-    if ("[mc] card in slot 1" not in text or not re.search(
-            r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text)):
+    text = log.read_text(encoding="utf-8", errors="replace")
+    card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+    expected = log.resolve().parent.parent / card
+    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", text, re.M)
+    if len(mounts) != 1 or Path(mounts[0]) != expected:
+        raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
+    usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
+    if (len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0])
+            or "[mc] card file written:" in text):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
     old_cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
     check_cycles(text, program, "card", 600, legacy_cycles=old_cycles if legacy else None)
-    if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
-            f"[pace] {pictures} new pictures in 600 refreshes" not in text):
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or "--load-state" in args or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
+            reports != [f"{pictures} new pictures in 600 refreshes"]):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
-    audio = re.search(r"the device got ([\d.]+) s of sound in ([\d.]+) s; the queue ran dry "
-                      r"(\d+) times .*?, (\d+) samples dropped", text)
-    playback = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s", text)
-    if (not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
+    audio = re.search(r"^\[audio\] the device got (\d+\.\d+) s of sound in (\d+\.\d+) s; the queue ran dry "
+                      r"0 times \(about 0\.00 s of silence in between\), 0 samples dropped$", text, re.M)
+    playback = re.search(r"^\[audio\] stretching: (\d+\.\d+) s of game sound played as (\d+\.\d+) s(?:, |$)", text, re.M)
+    if (text.count("[audio] the device got ") != 1 or text.count("[audio] stretching:") != 1 or
+            not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
             not playback or not seconds - 0.27 <= float(playback[1]) <= seconds + 0.02 or
             float(playback[2]) < seconds - 0.27 or
             "[audio] discarded" in text or
-            int(audio[3]) or int(audio[4]) or "device stopped consuming" in text or "took no sound" in text):
+            "device stopped consuming" in text or "took no sound" in text):
         raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
     print(f"{pictures} pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
           f"in {audio[2]} s, no underruns or drops")
@@ -158,6 +198,7 @@ def main():
 
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
+        previous = set((data / "logs").glob("*.log"))
         start = time.monotonic()
         with log.open("wb") as stream:
             result = subprocess.run(command(exe, *options), cwd=root, stdout=stream, stderr=subprocess.STDOUT)
@@ -165,6 +206,12 @@ def main():
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")
         check_player(name)
+        added = set((data / "logs").glob("*.log")) - previous
+        if "--direct" in options and not failure:
+            session, = added
+            check_launch_cache(session, slot, program, 76 if program == EUROPE else 75)
+        elif added:
+            raise RuntimeError(f"Unexpected game session during {name}")
         print(f"{name}: {time.monotonic() - start:.1f}s; card, bindings and mod intact", flush=True)
         return text
 
