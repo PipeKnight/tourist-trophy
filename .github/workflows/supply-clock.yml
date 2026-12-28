@@ -1,8 +1,8 @@
-name: Inspect the first divergent requests following a rate change
+name: Compare PAL phase recovery after an audible splice
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/InspectCycle.py, .github/workflows/supply-clock.yml]
+    paths: [tests/AfterSplice.py, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/InspectCycle.py local/runtime/host
+      - run: python3 -uB tests/AfterSplice.py local/runtime/host jitter
+      - if: ${{ !cancelled() }}
+        run: python3 -uB tests/AfterSplice.py local/runtime/host transition
+      - run: python3 -uB tests/AfterSplice.py local/runtime/host longer
+      - run: python3 -uB tests/AfterSplice.py local/runtime/host edges
