@@ -1,8 +1,8 @@
-name: Compare sound reserve at field and device boundaries
+name: Inspect the first divergent requests following a rate change
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/FieldReserve.py, .github/workflows/supply-clock.yml]
+    paths: [tests/InspectCycle.py, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
@@ -14,9 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host focus
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host jitter
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host transition
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host nearby
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host longer
-      - run: python3 -uB tests/FieldReserve.py local/runtime/host edges
+      - run: python3 -uB tests/InspectCycle.py local/runtime/host

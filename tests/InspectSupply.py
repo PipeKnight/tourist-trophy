@@ -21,7 +21,7 @@ cases = (
 )
 
 
-def inspect(work, name, pair):
+def inspect(work, name, pair, *, warm=32):
     tests = Path(__file__).parent
     h, cpp = LoadChange.probes(*pair, name)
     if name == "supply":
@@ -44,7 +44,7 @@ def inspect(work, name, pair):
     start = driver.index("    for (bool inverse")
     stop = driver.index("        const auto stamp")
     driver = driver[:start]+"""    const bool inverse=false;
-    const int warmup=32;
+    const int warmup="""+str(warm)+""";
     const int inputs[][8] = {
 """ + "".join("        {"+",".join(map(str,k))+"},\n" for k in cases) + """    };
     for (auto [interval,last,fields,gap,depth,phase,batch,pause] : inputs) {
@@ -64,7 +64,7 @@ def inspect(work, name, pair):
         *events,end = block.splitlines()
         assert all(row.startswith("r ") for row in events)
         fields = end.split()
-        assert tuple(map(int,fields[:8]))==(0,32,*key[2:])
+        assert tuple(map(int,fields[:8]))==(0,warm,*key[2:])
         result[key] = [tuple(map(float,r.split()[1:])) for r in events], tuple(map(float,fields[8:]))
     return result
 
