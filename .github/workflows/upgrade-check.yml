@@ -32,5 +32,12 @@ jobs:
           fi
           test "$(grep -c 'RuntimeError not raised' old.log)" = 3
           grep 'RuntimeError not raised' old.log
+          git show 68677cd2c11b312fb7f641f12452f0352f5c650c:tools/check_install.py > tools/check_install.py
+          if python -B -m unittest discover -s tests -p test_benchmarks.py -k test_mounted_card > conflicting.log 2>&1; then
+            echo 'Unexpectedly passed conflicting reports on 68677cd'
+            exit 1
+          fi
+          test "$(grep -c 'RuntimeError not raised' conflicting.log)" = 20
+          echo '68677cd accepted 20 contradictory reports across both regions'
           git restore --source=HEAD -- tools/check_install.py
           python -B -m unittest discover -s tests -v
