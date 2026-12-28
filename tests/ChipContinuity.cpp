@@ -32,7 +32,10 @@ Output produce() {
     });
     iop::run(6144*1024);
     spu2::set_sink(nullptr);
-    if (result.pcm.size()!=2048) throw std::runtime_error("wrong chip duration");
+    if (result.pcm.size()!=2048) {
+        std::fprintf(stderr,"expected 1024 stereo frames, got %zu\n",result.pcm.size()/2);
+        throw std::runtime_error("wrong chip duration");
+    }
     result.ram.assign(spu2::ram(),spu2::ram()+(1<<20));
     return result;
 }
@@ -59,14 +62,22 @@ void check_chip(unsigned seed) {
     }
     auto expected = produce();
     for (unsigned i=0;i<4;i++) {
-        auto load = [&] {
+        auto load = [&](bool repeat) {
             Buffer reader(saved[i],false,!i,i ? modes[i] : 13);
             iop::state(reader);
             if (reader.cursor!=saved[i].size()) throw std::runtime_error("trailing data");
+            // checkpoint_object swaps the pending event queue out of its
+            // single in-memory slot on restore. Re-arm it before advancing.
+            if (!i && !repeat) {
+                std::vector<std::uint8_t> next;
+                Buffer writer(next,true,true,13);
+                iop::state(writer);
+                if (next!=saved[i]) throw std::runtime_error("transient checkpoint changed");
+            }
             return produce();
         };
-        auto actual = load();
-        if (load()!=actual) throw std::runtime_error("reload changed result");
+        auto actual = load(false);
+        if (load(true)!=actual) throw std::runtime_error("reload changed result");
         unsigned first=1024, last=0, changed=0, ram=0;
         for (unsigned f=0;f<1024;++f) {
             if (actual.pcm[2*f]!=expected.pcm[2*f] || actual.pcm[2*f+1]!=expected.pcm[2*f+1]) {
