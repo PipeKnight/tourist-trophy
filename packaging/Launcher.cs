@@ -9,16 +9,23 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Tourist Trophy Recomp")]
 [assembly: AssemblyProduct("Tourist Trophy Recomp")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyInformationalVersion("0.1.2-dev")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("1.0.0")]
 
 class Launcher {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern uint GetShortPathName(string path, StringBuilder result, uint size);
+
+    [DllImport("kernel32.dll")]
+    static extern uint GetConsoleProcessList(uint[] list, uint size);
+
+    [DllImport("kernel32.dll")]
+    static extern bool FreeConsole();
 
     static string CMakeBin(string portable, string tmp) {
         string root = Path.Combine(portable, "cmake");
@@ -49,10 +56,17 @@ class Launcher {
             m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
     }
 
-    static int Run(string file, List<string> args) {
+    static int Run(string file, List<string> args, bool quiet = false) {
         var start = new ProcessStartInfo(file, String.Join(" ", args.ConvertAll(Quote)));
         start.UseShellExecute = false;
+        start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = quiet;
         using (var child = Process.Start(start)) {
+            if (quiet) {
+                // Without a console, pass messages on to the program that started this one.
+                var said = new[] {child.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput()),
+                    child.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError())};
+                try { Task.WaitAll(said); } catch (AggregateException) {}
+            }
             child.WaitForExit();
             return child.ExitCode;
         }
@@ -105,6 +119,10 @@ class Launcher {
             return 0;
         }
         bool interactive = args.Count == 0;
+        // A launcher starts the finished game: leave no empty console window beside it.
+        // Keep a console that another program uses, such as a terminal.
+        bool quiet = args.Contains("--direct") && GetConsoleProcessList(new uint[2], 2) < 2;
+        if (quiet) FreeConsole();
         if (interactive) {
             using (var dialog = new OpenFileDialog()) {
                 dialog.Title = "Select your Tourist Trophy disc image (USA or Europe)";
@@ -123,7 +141,7 @@ class Launcher {
             int discIndex = args.IndexOf("--disc") + 1;
             if (discIndex == 0 || discIndex >= args.Count) throw new ArgumentException("Expected --disc IMAGE.iso");
             string tool = Path.Combine(tmp, "tt-disc.exe");
-            int status = Run(tool, new List<string> { args[discIndex], Path.Combine(tmp, "check") });
+            int status = Run(tool, new List<string> { args[discIndex], Path.Combine(tmp, "check") }, quiet);
             if (status != 0 || args.Contains("--inspect-disc")) return status;
             string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                        "TouristTrophyRecomp");
@@ -151,7 +169,7 @@ class Launcher {
                 throw new InvalidOperationException("Setup missing or incomplete; run --prepare to install the toolchain");
             args.InsertRange(0, new[] {"-I", "-B", Path.Combine(tmp, @"tools\desktop.py"),
                 "--gt4", Path.Combine(tmp, "gt4"), "--disc-tool", tool});
-            return Run(python, args);
+            return Run(python, args, quiet);
         } catch (Exception e) {
             Console.Error.WriteLine(e.Message);
             if (interactive) MessageBox.Show(e.Message, "Tourist Trophy Recomp");

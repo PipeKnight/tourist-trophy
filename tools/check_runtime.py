@@ -67,6 +67,8 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
         settings["PS2_READBACK_LOG"] = "1"
     if auto:
         settings.pop("PS2_GS")
+        if mode == "--ntsc":  # a hosted runner may have only a software driver; PAL keeps the players' rule and may fall back
+            settings["PS2_GPU_SOFTWARE_ADAPTER"] = "1"
     result = subprocess.run([runner, program.name, mode, "--frames", "2", "--no-record",
                              "--frame-every", "2", "--frames-dir", out, "--misses", out / "misses.txt"],
                             cwd=stage, env=settings, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -354,7 +356,7 @@ def check(work, jobs, entries=None):
             run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON")
         run("cmake", "--build", build, "-j", str(jobs), "--target",
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
-            "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
+            "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
@@ -389,7 +391,7 @@ def check(work, jobs, entries=None):
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
             source / "host/stretch.cpp", "-o", resume)
         subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
-        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest"):
+        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)

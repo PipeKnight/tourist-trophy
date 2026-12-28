@@ -65,86 +65,109 @@ class Installation(unittest.TestCase):
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
 
-    def test_longer_setup_route_uses_bounded_measured_deadline(self):
+    def test_setup_routes_wait_for_progress(self):
         (self.slot / "ready.json").unlink()
-        for program, elapsed, limit in ((app.USA, 120, 1800), (app.USA, 1204, 3600),
-                                        (app.EUROPE, 1020, 2760)):
+        for program in (app.USA, app.EUROPE):
             if program != app.USA:
                 (self.slot / "game" / app.USA).rename(self.slot / "game" / program)
             calls = []
 
-            def guest(slot, cmd, log, requested, env, cwd, timeout):
+            def guest(slot, cmd, log, requested, env, cwd, preparing):
                 frames = int(cmd[cmd.index("--frames") + 1])
-                calls.append((frames, timeout))
-                if frames == 6900 and timeout < 2100 and elapsed == 1204:
-                    raise subprocess.TimeoutExpired(cmd, timeout)
+                calls.append((frames, preparing))
                 log.write_text(f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
                 return subprocess.CompletedProcess(cmd, 0)
 
-            with (patch.object(app, "run_guest", guest), patch.object(app, "time") as clock,
+            with (patch.object(app, "run_guest", guest),
                   patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (0, None)])):
-                clock.monotonic.side_effect = [0, elapsed]
                 app.warm(self.slot, "test.iso", "clang++", "software")
-            self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, 1800), (6900, limit), (1, 1800)])
+            self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, True), (6900, True), (1, True)])
             self.assertFalse((self.slot / "ready.json").exists())
 
-    def test_only_recent_finished_batches_extend_first_track_once(self):
+    def test_preparation_stops_only_without_progress(self):
         log = self.slot / "warm.log"
-        line = b"[vu-live +1733.9s] 4 new vector programs compiled in 75.1 s (4 with jump targets), switched in\r\n"
+        work = self.slot / "vu/work/unit.o"
+        work.parent.mkdir()
 
-        def launch(text, finish, *, extend):
-            with patch.object(app.subprocess, "Popen") as popen:
+        def launch(active, finish):
+            """Two-minute steps: progress until minute `active`, exit at minute `finish`."""
+            clock = [0]
+            with patch.object(app.subprocess, "Popen") as popen, patch.object(app, "time") as time:
+                time.monotonic.side_effect = lambda: clock[0]
                 child = popen.return_value.__enter__.return_value
 
                 def wait(timeout):
-                    self.assertEqual(timeout, 1800)
-                    if child.wait.call_count == 1:
-                        log.write_bytes(text)
-                    elif finish:
+                    clock[0] += 120
+                    if finish is not None and clock[0] >= finish * 60:
                         return 0
+                    if clock[0] <= active * 60:
+                        # Alternate between a log line and compiler output.
+                        path = work if clock[0] % 240 else log
+                        with path.open("ab") as stream:
+                            stream.write(b"x")
                     raise subprocess.TimeoutExpired(["runner"], timeout)
 
                 child.wait.side_effect = wait
                 try:
-                    return app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, timeout=1800)
+                    return app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, preparing=True), clock[0]
                 finally:
                     popen.assert_called_once()
-                    self.assertEqual(child.wait.call_count, 2 if extend else 1)
-                    self.assertEqual(child.kill.call_count, int(not finish))
-                    self.assertEqual(log.read_bytes(), text)
+                    self.assertEqual(child.kill.call_count, int(finish is None))
 
-        for text in (line, line.replace(b"1733.9", b"1200.0"),
-                     line.replace(b"1733.9", b"1800.0").replace(b"\r\n", b"\n")):
-            with self.subTest(text=text):
-                self.assertEqual(launch(text, True, extend=True).returncode, 0)
-        with self.assertRaises(subprocess.TimeoutExpired) as failure:
-            launch(line, False, extend=True)
-        self.assertEqual(failure.exception.timeout, 3600)
-        for text in (b"", line[:-2], line.replace(b"1733.9", b"1199.9"),
-                     line.replace(b"1733.9", b"1800.1"), line.replace(b"switched in", b"failed"),
-                     line.replace(b"75.1 s", b"error"), line.replace(b"4 new", b"0 new")):
-            with self.subTest(text=text), self.assertRaises(subprocess.TimeoutExpired) as failure:
-                launch(text, False, extend=False)
-            self.assertEqual(failure.exception.timeout, 1800)
+        for active, finish in ((0, 58), (300, 358)):
+            with self.subTest(active=active):
+                result, elapsed = launch(active, finish)
+                self.assertEqual((result.returncode, elapsed), (0, finish * 60))
+        for active in (0, 300):
+            with self.subTest(stopped_after=active), self.assertRaises(subprocess.TimeoutExpired) as failure:
+                launch(active, None)
+            self.assertEqual(failure.exception.timeout, app.IDLE_LIMIT)
 
-    def test_only_first_track_can_use_grace_period(self):
-        for name in ("motegi.log", "reload.log"):
-            log = self.slot / name
-            with patch.object(app.subprocess, "run") as launch:
-                launch.return_value = subprocess.CompletedProcess(["runner"], 0)
-                app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, timeout=1800)
-                launch.assert_called_once()
-                self.assertEqual(launch.call_args.kwargs["timeout"], 1800)
+    def test_disc_contents_are_compared_once_and_only_warn(self):
+        image = self.slot / "disc \u00e4.iso"
+        data = bytes(range(256)) * 20
+        record = bytearray(33) + b"TT.VOL;1"
+        record[2:6], record[10:14] = struct.pack("<I", 40), struct.pack("<I", len(data))
+        root = bytearray(34)
+        root[2:6], root[10:14] = struct.pack("<I", 20), struct.pack("<I", 2048)
+        disc = bytearray(50 * 2048)
+        disc[16 * 2048 + 156:16 * 2048 + 190] = root
+        disc[20 * 2048 + 68:20 * 2048 + 68 + len(record)] = record
+        disc[40 * 2048:40 * 2048 + len(data)] = data
+        image.write_bytes(disc)
+        self.assertEqual(app.volume(image), (40 * 2048, len(data)))
+        with patch.dict(app.VOLUMES, {app.USA: app.hashlib.sha256(data).hexdigest()}):
+            self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
+            self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
+            with patch.object(app, "volume", side_effect=AssertionError("read again")):
+                self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
+                self.assertTrue(app.known_disc(self.slot, image, app.USA, False))
+            for damage in (40 * 2048, 40 * 2048 + len(data) - 1):
+                broken = bytearray(disc)
+                broken[damage] ^= 1
+                image.write_bytes(broken)
+                os.utime(image, ns=(damage, damage))
+                self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+                self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
+            image.write_bytes(disc[:40 * 2048 + 100])  # a cut image
+            self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+
+    def test_play_has_no_limit(self):
+        with patch.object(app.subprocess, "run") as launch:
+            launch.return_value = subprocess.CompletedProcess(["runner"], 0)
+            app.run_guest(self.slot, ["runner"], self.slot / "play.log", "software", {}, self.slot)
+            launch.assert_called_once()
+            self.assertNotIn("timeout", launch.call_args.kwargs)
 
     def test_setup_timeout_keeps_the_log_and_does_not_publish(self):
         (self.slot / "ready.json").unlink()
 
         def timeout(slot, cmd, log, *args, **kwargs):
             log.write_bytes(b"partial")
-            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            raise subprocess.TimeoutExpired(cmd, app.IDLE_LIMIT)
 
         with patch.object(app, "run_guest", timeout):
-            with self.assertRaisesRegex(RuntimeError, r"1800 seconds during warm\.log.*--prepare"):
+            with self.assertRaisesRegex(RuntimeError, r"no progress for 60 minutes during warm\.log.*--prepare"):
                 app.warm(self.slot, "test.iso", "clang++", "auto")
         self.assertEqual((self.slot / "warm.log").read_bytes(), b"partial")
         self.assertFalse((self.slot / "ready.json").exists())
@@ -336,8 +359,8 @@ class Installation(unittest.TestCase):
         def invoke(request, first, code, second=ready, second_code=0):
             calls = []
 
-            def child(argv, *, env, stdout, cwd, timeout, stderr):
-                self.assertEqual((argv, cwd, timeout), (command, self.slot, 1800))
+            def child(argv, *, env, stdout, cwd, stderr):
+                self.assertEqual((argv, cwd), (command, self.slot))
                 self.assertEqual(env["PS2_KEYS"], "keys.ini")
                 calls.append(env.get("PS2_GPU_BACKEND"))
                 stdout.write(first if len(calls) == 1 else second)
@@ -345,7 +368,7 @@ class Installation(unittest.TestCase):
 
             settings = dict(app.environment(self.slot, "clang++", request), PS2_KEYS="keys.ini")
             with patch.object(app.os, "name", "nt"), patch.object(app.subprocess, "run", child):
-                result = app.run_guest(self.slot, command, log, request, settings, self.slot, timeout=1800)
+                result = app.run_guest(self.slot, command, log, request, settings, self.slot)
             return result.returncode, calls
 
         for request, text, code in [

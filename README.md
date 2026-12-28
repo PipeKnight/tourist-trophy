@@ -1,6 +1,6 @@
-An independent early port of Tourist Trophy for PS2. The **v0.1.1 download** supports the US (SCUS-97502) and European (SCES-53372) discs.
+An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) and European (SCES-53372) discs. See [what is new in version 1.0.0](docs/RELEASE-1.0.0.md).
 
-Windows now checks the installed build tools before use. If direct launch detects damage, run setup again to restore the affected tools from verified archives. This version also supports the European disc alongside the US disc. Each region has its own memory card and quick states. Keep an in-game card save before updating. The previous version cannot read new quick states.
+Each region has its own memory card and quick states. Keep an in-game card save before updating: an older version cannot read new quick states. On Windows the program checks the installed build tools before use. If it finds damage, run setup again to restore them from verified archives.
 
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
@@ -27,12 +27,12 @@ step. Subsequent launches verify the selected disc and reuse a compatible build.
 or damaged generated files. Use `--data-dir DIR` consistently for a custom profile.
 After an update, keep the same profile and run `--prepare` with the new
 package. An interrupted setup can be resumed with that same command.
-If preparation times out, close other CPU-intensive applications and retry.
-The development launcher allows 30 minutes for the first track. If the
-game finished compiling a batch of vector programs in the last ten minutes,
-it gets another 30 minutes. Twin Ring Motegi gets 30–60 minutes based on
-the first track's duration. Setup checks the compiled programs again before
-marking the installation complete.
+Preparing the tracks may take as long as your computer needs. Setup gives up
+only when nothing has moved for an hour: no new log line, compiler output or
+vector program. In that case close other CPU-intensive applications and retry.
+Setup checks the compiled programs again before marking the installation complete.
+It also compares the game data on the disc image with the known disc, once per
+image. A warning there means that the image is probably damaged or was changed.
 On Windows, a second launch waits up to 30 minutes for the first to finish.
 If the preparation logs show progress, it can wait up to three hours in
 total. Close any running session before starting another one.
@@ -44,8 +44,7 @@ Python 3.10+, CMake, Ninja, curl, SDL2 development files and a C++20 Clang
 toolchain. On Ubuntu 24.04 set `CXX=clang++-18` if needed. The macOS package
 is ad-hoc signed. Package tests and actual gameplay are tracked separately.
 Packages also include a macOS ZIP with `TouristTrophy.app`
-and `recomplauncher.json` together at the top level. The v0.1.0 release
-provides the DMG only on macOS.
+and `recomplauncher.json` together at the top level.
 
 | Platform | Default profile |
 | --- | --- |
@@ -75,7 +74,8 @@ that a fresh process can load the compiled programs before enabling play.
   release pedals before driving. A combined axis cannot give independent
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
-  quick state. Each disc region has its own quick saves. This build reads
+  quick state. "F1: menu and quit" appears for five seconds at each start.
+  Each disc region has its own quick saves. This build reads
   v0.1.0 states; v0.1.0 cannot read the new states. Use the game's memory
   card for progress across builds.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
@@ -87,12 +87,16 @@ that a fresh process can load the compiled programs before enabling play.
   `--api dx12` overrides automatic selection for one launch.
   If Windows reports a lost graphics device, try the other API. Auto tries
   it on the next launch after a confirmed WebGPU device loss and remembers
-  it after the game displays pictures and exits normally. In development
-  builds, if the NVIDIA DX12 driver crashes before the game starts and
+  it after the game displays pictures and exits normally.
+  If the NVIDIA DX12 driver crashes before the game starts and
   before the memory card opens, Auto tries Vulkan once and keeps the
   first log. If the game has already started, Auto waits until your next
   launch. Choosing an API yourself disables this retry.
   Unsaved progress from the interrupted session cannot be recovered this way.
+- **No usable graphics card**: without Direct3D 12, Vulkan or Metal the
+  processor draws the picture and a note says so for 12 seconds. This is
+  usually too slow to play. The program no longer uses a graphics card that
+  only exists in software, such as the Microsoft Basic Render Driver.
 - **Intel UHD 770 on Windows**: if the race runs slowly or the sound stretches,
   try `--api dx12 --scale 1 --presentation sdl --vsync on`. On the tested
   PC this ran the short Laguna Seca section near 60 FPS, versus about 48
@@ -181,7 +185,7 @@ The repository and host-tools workflow contain no game data.
   by Samir Nuri: offline EE translator, runtime, software renderer and native host.
 - [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
   desktop backend. [Local patches](patches/order.txt) include shared PS2 racing
-  improvements and Tourist Trophy fixes. The development build keeps audio
+  improvements and Tourist Trophy fixes. The port keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
   The optional readback log now separates GPU waits from writing screenshots.
@@ -189,6 +193,8 @@ The repository and host-tools workflow contain no game data.
   memory card parity rules documented in Samir Nuri and exoteric33's
   [mcformat.py](https://github.com/exoteric33/ps2-native-recomp/blob/157e1781de61c1b338986a8f6350024838c048f1/scripts/mcformat.py)
   ([MIT licence](patches/LICENSE)).
+- [PCSX2](https://github.com/PCSX2/pcsx2) and TellowKrinkle: how the PS2's floating-point multiplier and
+  divider get their last bit. Only the finding is used, no code.
 
 Unofficial fan project, unaffiliated with Sony Interactive Entertainment or
 Polyphony Digital. Supply your own disc image.

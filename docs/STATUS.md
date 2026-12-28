@@ -1,5 +1,44 @@
 # Tourist Trophy — development status
 
+## 2026-12-27 · Version 1.0.0
+
+**A computer without a usable graphics card.** [no-software-card.patch](../patches/no-software-card.patch) comes unchanged
+from my Wangan Midnight port. The runner passes over a graphics card that only exists in software (Microsoft Basic Render
+Driver, lavapipe), draws with the processor and says so over the picture for 12 seconds. A player of another of my ports had
+such a computer, and the runner crashed inside that driver. `PS2_GPU_SOFTWARE_ADAPTER=1` allows such a driver for tests.
+
+**The hint "F1: menu and quit".** [start-hint.patch](../patches/start-hint.patch) comes from my WRC: Rally Evolved port.
+It stands over the picture for five seconds, once per start, and waits while another note is up. `PS2_START_HINT=0` leaves
+it out. `ps2padtest` checks when it appears.
+
+**No empty console window.** With `--direct` and a console that no other program uses, the Windows EXE lets go of the console,
+starts Python without a window and passes output and exit code on. The method comes from my Wangan Midnight port.
+
+**The engine sound.** The game's sound driver switches voices on, reads the levels of all voices six samples later and reports
+them to the game. A voice that has started and reads level 0 has ended for the game: it gives the voice up and starts the sound
+again. The runtime computes 32 samples at a time, so a voice switched on inside such a batch still answered 0, and every
+second refresh the same sounds began anew. Voices that had been given up played on. In a license test the driver switched on
+up to 690 voices a second. [spu2-fresh-level.patch](../patches/spu2-fresh-level.patch) works the level of such a voice out for
+the moment of the question: 0 to 4 a second in the same ride, and the engine is one tone with its overtones. `ps2soundstarttest`
+plays the game's part without a disc. To look for this in another game, run a race with `PS2_TRACE_KON=1` and count the
+`[kon] ... on` lines per second.
+
+**The crash in the License School.** The game keeps a demonstration ride for each license test on the disc, scrambled with a cipher
+that uses floating point: every byte needs the last bit of a product and a quotient, and each result feeds the next one. The
+runtime rounded quotients to nearest and knew only one case in which the console's multiplier falls short. In the file of the
+third American novice test (7,960 bytes) 54 results were off, and everything after the first of them was garbage. The game
+computes a checksum afterwards but ignores it, takes the length of the ride from the garbage and copies up to 4 GB over its
+memory, until another thread stumbles. [ee-float-bits.patch](../patches/ee-float-bits.patch) follows the console's multiplier and
+divider digit by digit. The checksum in the file is right with it, and the test opens. `ps2floattest` checks the last bits without
+a disc. The behaviour of the hardware was worked out by TellowKrinkle and others for PCSX2; the code here is my own.
+
+**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
+progress and warns about a difference; it does not refuse the image. The session log says what it found.
+
+**Setup without a fixed time limit.** A preparation run ends early only after an hour without a new log line, compiler output
+or vector program.
+
+
 ## 2026-12-23 · European desktop edition (development)
 
 SCES-53372 v1.00 runs at 50 Hz with 640×512 raw frames at 1×. It has a
