@@ -1,0 +1,25 @@
+name: Compare physical queue pacing and retained emergency search windows
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/PlainPlayback.py, .github/workflows/plain-playback.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: |
+          for suite in state focus jitter nearby longer edges early late paced arriving complete partial; do
+            python3 -uB tests/PlainPlayback.py local/runtime/host "$suite"
+          done
+      - run: |
+          for suite in Feedback Transition PalTiming RefillBoundary DoublePause AudioLimits LongClock clocks repeated Fixed7 Steer7 SlowPause uneven; do
+            python3 -uB tests/PlainPlayback.py local/runtime/host "$suite"
+          done
