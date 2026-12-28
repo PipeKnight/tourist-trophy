@@ -131,7 +131,32 @@ static bool movie_jitter(int block, int phase) {
     return exact && !stats.stretched && !stats.dropped && !stats.dry && stats.played > 2 * ps2sound::kRate;
 }
 
+// An empty push at the callback must leave the time of the last available
+// samples alone. The older ring still has 2304 frames at this point.
+static bool empty_push() {
+    std::array<std::int16_t, 2 * 4352> data{};
+    std::array<std::int16_t, 2048> output{};
+    data.fill(1000);
+    for (bool empty : {false, true}) {
+        ps2sound::SoundPipe pipe;
+        pipe.push(data.data(), 4352, 1.);
+        pipe.frame(1.);
+        pipe.render(output.data(), 1024, 1.);
+        pipe.render(output.data(), 1024, 1. + 1024./48000);
+        const double now = 1. + 2048./48000;
+        if (empty) pipe.push(data.data(), 0, now);
+        if (pipe.queued_ms() != 48.) return false;
+        pipe.render(output.data(), 1024, now);
+        const auto stats = pipe.stats();
+        std::printf("empty push %d: tempo %.6f, %llu frames played\n", empty, pipe.tempo(),
+                    static_cast<unsigned long long>(stats.played));
+        if (pipe.tempo() != .2 || stats.played != 3072 || stats.dropped || stats.dry) return false;
+    }
+    return true;
+}
+
 int main() {
+    if (!empty_push()) return 3;
     for (int hz : {50, 60})
         for (bool stretch : {false, true}) {
             if (!check(hz, stretch)) return 1;

@@ -74,3 +74,4 @@ menu-hold.patch
 resume-input.patch
 linux-clock-lead.patch
 capture-timing.patch
+audio-publication.patch
