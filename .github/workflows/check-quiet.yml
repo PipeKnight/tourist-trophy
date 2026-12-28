@@ -2,7 +2,7 @@ name: Check audio pauses near the full-speed threshold
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/InspectSupply.py, .github/workflows/check-quiet.yml]
+    paths: [tests/CheckPhase.py, .github/workflows/check-quiet.yml]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/InspectSupply.py local/runtime/host
+      - run: |
+          failed=0
+          for test in jitter edges arriving paced; do
+            echo "::group::$test"
+            python3 -uB tests/CheckPhase.py local/runtime/host "$test" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
