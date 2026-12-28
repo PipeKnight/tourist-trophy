@@ -69,6 +69,7 @@ void guarded(int batch) {
     auto now = [&]{ return 1. + ticks/48000.; };
     unsigned seed=59;
     expired_reads=0;
+    unsigned high=0;
     for (int i=0; i<4096; ++i) {
         if (i%512==48) p.rewind(now());
         if (i%512==304) p.flush();
@@ -79,10 +80,16 @@ void guarded(int batch) {
                     v=int(seed>>17)-16384;
                 }
                 const double before=p.queued_ms()*48.;
+                const auto old=p.stats().pushed;
                 p.push(input.data(),32,now());
                 offered+=32;
                 const auto queued = p.queued_ms()*48.;
-                if (!(queued>=0 && queued<=24032.001)) {
+                // The consumer may have switched from nominal to contiguous
+                // playback since the last push. Test writes at their own boundary.
+                const auto accepted=p.stats().pushed-old;
+                if (before>24032.001) ++high;
+                if (!(queued>=0 && (accepted==32 ? before<=24000.001 && queued<=24032.001 :
+                                    accepted==0 && before>=23999.999 && queued==before))) {
                     std::fprintf(stderr,"guarded %d request %d push %d queue %.9f -> %.9f speed %.9f\n",
                                  batch,i,k,before,queued,p.tempo());
                     check(false);
@@ -92,7 +99,17 @@ void guarded(int batch) {
             p.frame(now());
         }
         const int request=sizes[(i*7)%std::size(sizes)];
-        if (i%256>=40) p.render(output.data(),request,now());
+        if (i%256>=40) {
+            const double before=p.queued_ms()*48., tempo=p.tempo();
+            const bool searching=p.searching();
+            p.render(output.data(),request,now());
+            const double after=p.queued_ms()*48.;
+            if (after>before+.001) {
+                std::fprintf(stderr,"render %d i=%d size=%d tempo %.9f -> %.9f queue %.9f -> %.9f\n",
+                             batch,i,request,tempo,p.tempo(),before,after);
+                check(searching && !p.searching() && p.tempo()==1. && after-before<=640.001);
+            }
+        }
         ticks+=request;
     }
     const auto stats=p.stats();
@@ -100,9 +117,9 @@ void guarded(int batch) {
         (unsigned long long)peak,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
         (unsigned long long)stats.played,(unsigned long long)stats.dry,(unsigned long long)stats.stretched,
         expired_reads);
-    std::fprintf(stderr,"guarded %d offered %llu accepted %llu dropped %llu discarded %.9f peak %llu\n",
+    std::fprintf(stderr,"guarded %d offered %llu accepted %llu dropped %llu discarded %.9f peak %llu high %u\n",
         batch,(unsigned long long)offered,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
-        stats.discarded,(unsigned long long)peak);
+        stats.discarded,(unsigned long long)peak,high);
     check(stats.pushed+stats.dropped==offered && stats.pushed>8*capacity);
     check(peak>24000 && stats.dropped && stats.dry && stats.stretched && stats.discarded>0);
 }

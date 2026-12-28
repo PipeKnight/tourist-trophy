@@ -20,6 +20,8 @@ def compare(folder, label, pair):
         if (frame < 0 || std::uint64_t(frame) >= head() || head()-frame > kCapacity) ++expired_reads;
         return ring_[""")
     h = "#include <atomic>\ninline thread_local unsigned long long expired_reads = 0;\n"+h
+    h = replace(h,"    PipeStats stats() const;", """    PipeStats stats() const;
+    bool searching() const { return stretcher_.stretching(); }""")
     for suffix,text in zip(("hpp","cpp"),(h,cpp),strict=True):
         (folder/("stretch."+suffix)).write_text(text)
     exe = folder/"probe"
