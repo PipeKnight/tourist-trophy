@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify the two runs and compare their bundled sources
+      - name: Verify the three runs and compare their bundled sources
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

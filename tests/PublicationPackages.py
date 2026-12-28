@@ -11,6 +11,7 @@ import zipfile
 
 main = "68677cd2c11b312fb7f641f12452f0352f5c650c"
 trial = "9220804f908c9dfb429906f60333a0106d635d4b"
+accounting = "9a3fffbbd1013ace149d1a70e279e73d439d9ac2"
 archives = {
     main: (52195210354, "main", {
         "Windows-X64": "6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861",
@@ -21,6 +22,11 @@ archives = {
         "Windows-X64": "b074c2f3f78d90a096ccb04cffff84ed2da8f587aab5fe2c4bfd7ad5bad119e8",
         "Linux-X64": "fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761",
         "macOS-ARM64": "f41bfe66ca2b24c6d39318bfa2d9ab3a87c2134ed2dd6692bfd1b50918f34992",
+    }),
+    accounting: (52232652341, "qa/audio-accounting", {
+        "Windows-X64": "599a8caa813fbceabc99568875b10a300c322835bbb95586c981880d2ba5e03b",
+        "Linux-X64": "5eb1f7714970fea75da2547b2e1425aa5edad43c15e95e442bdfb3795631c433",
+        "macOS-ARM64": "611b06f414ceeb74a13385b1539b370a0e34d1a876a463083834c20fe344bbcf",
     }),
 }
 
@@ -62,7 +68,7 @@ def verify(root, rev):
 
 
 def check(root):
-    old, new = (verify(root, rev) for rev in (main, trial))
+    old, paired, new = (verify(root, rev) for rev in (main, trial, accounting))
     sys.path.insert(0, str(new/"tools"))
     import backend
     import check_artifacts as ca
@@ -74,39 +80,44 @@ def check(root):
             assert len(set(z.namelist())) == len(z.namelist())
             return {k:z.read(k) for k in z.namelist() if k != "tt-disc.exe"}
 
-    previous, current = map(unpack, (old, new))
-    assert previous.keys() == current.keys()
+    previous, published, current = map(unpack, (old, paired, new))
+    assert previous.keys() == published.keys() == current.keys()
+    assert {k for k in published if published[k] != current[k]} == {"runtime.zip"}
     assert {k for k in previous if previous[k] != current[k]} == {"tools/routes.py", "runtime.zip"}
     assert backend.ROOT == new and not backend.BUNDLE.exists()
-    assert len(set(backend.patches())) == len(backend.patches()) == 77
-    assert backend.patches()[-1].name == "audio-publication.patch"
+    assert len(set(backend.patches())) == len(backend.patches()) == 78
+    assert [p.name for p in backend.patches()[-2:]] == ["audio-publication.patch", "audio-accounting.patch"]
+    assert backend.patches()[-1].read_bytes() == Path(__file__).with_name("audio-accounting.patch").read_bytes()
     print("Source revision", backend.revision())
     package.runtime_bundle(root, root)
     before, after = previous["runtime.zip"], current["runtime.zip"]
     rebuilt = (root/"runtime.zip").read_bytes()
-    a, b = map(ca.sources, (before, after))
-    assert len(a) == 242 and a.keys() == b.keys() and ca.sources(rebuilt) == b
+    a, mid, b = map(ca.sources, (before, published["runtime.zip"], after))
+    assert len(a) == 242 and a.keys() == mid.keys() == b.keys() and ca.sources(rebuilt) == b
     mixer = ("host/stretch.hpp", "host/stretch.cpp")
     assert {name for name in a if a[name] != b[name]} == set(mixer)
+    assert {name for name in mid if mid[name] != b[name]} == set(mixer)
     with zipfile.ZipFile(io.BytesIO(after)) as z:
         digest = sha256(b"\0".join(z.read(k) for k in mixer)).hexdigest()
-        assert digest == "2ded61f0c20ebffb7d0f2541bb3df374c2c982843a15fdd51ec00d7823d1d19f"
+        assert digest == "80245eadf918947337a304cd8fd73760b1634bf45881c8daf6c3625f99ddbfb0"
         for k in mixer:
             path = root/"reverse"/k
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(z.read(k))
-    subprocess.run(["git","apply","--no-index","--reverse",backend.patches()[-1]],
-                   cwd=root/"reverse", check=True)
-    assert all(sha256((root/"reverse"/k).read_bytes()).digest() == a[k] for k in mixer)
+    for patch, expected in zip(reversed(backend.patches()[-2:]), (mid, a), strict=True):
+        subprocess.run(["git","apply","--no-index","--reverse",patch], cwd=root/"reverse", check=True)
+        assert all(sha256((root/"reverse"/k).read_bytes()).digest() == expected[k] for k in mixer)
+        print("Exact reversal", patch.name)
     versions = []
-    for label, blob in (("main",before), ("trial",after), ("rebuilt",rebuilt)):
+    for label, blob in (("main",before), ("trial",published["runtime.zip"]), ("accounting",after), ("rebuilt",rebuilt)):
         backend.BUNDLE = root/(label+".zip")
         backend.BUNDLE.write_bytes(blob)
         versions.append(backend.revision())
         print(label, "bundled revision", versions[-1])
     assert versions[0] == "6fb604a36f7d84c6ae360d99dcd046a6d6fd0504fcf5b654aaa03fb227cffb9e"
-    assert versions[0] != versions[1] == versions[2]
-    print("240 unchanged sources; exact mixer pair and reverse patch; only routes.py changed among scripts.")
+    assert versions[1] == "03114b1e87d5100f9b317f0ac40d4c47f052b3b16b382d6f4c290b1e4872cec2"
+    assert len(set(versions)) == 3 and versions[2] == versions[3]
+    print("240 unchanged sources; exact mixer pair and both reverse patches; scripts unchanged since 9220804.")
 
 
 if __name__ == "__main__":
