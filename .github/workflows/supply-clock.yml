@@ -1,21 +1,22 @@
-name: Check low reserve across a full cycle of PAL fields
+name: Compare sound reserve at field and device boundaries
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/FieldCycle.py, .github/workflows/supply-clock.yml]
+    paths: [tests/FieldReserve.py, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/FieldCycle.py local/runtime/host focus
-      - run: python3 -uB tests/FieldCycle.py local/runtime/host jitter
-      - run: python3 -uB tests/FieldCycle.py local/runtime/host longer
-      - run: python3 -uB tests/FieldCycle.py local/runtime/host transition
-      - run: python3 -uB tests/FieldCycle.py local/runtime/host edges
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host focus
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host jitter
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host transition
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host nearby
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host longer
+      - run: python3 -uB tests/FieldReserve.py local/runtime/host edges
