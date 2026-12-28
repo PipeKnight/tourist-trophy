@@ -31,6 +31,7 @@ jobs:
           echo '2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb  public.zip' | sha256sum -c -
           echo 'fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761  paired.zip' | sha256sum -c -
           echo '94799f0c946d0d7e86b6fc12089abce1370b1a3352f3b607a36dad3b0a82ab09  migration.zip' | sha256sum -c -
+          mkdir -p local
           for name in public paired migration; do
             unzip -q "$name.zip" -d "local/$name"
             (cd "local/$name" && sha256sum -c SHA256SUMS && tar -xzf *.tar.gz)
