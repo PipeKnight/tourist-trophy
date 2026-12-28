@@ -37,6 +37,20 @@ class PackageEntries(unittest.TestCase):
                         f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
                 log.write_text(text, encoding="utf-8")
                 verify_session(log, program)
+                lines = text.splitlines(keepends=True)
+                opposite = "--pal" if mode == "--ntsc" else "--ntsc"
+                for bad in (text + f"[mc] card file written: {data / card}\n",
+                            text + lines[0], text.replace(mode, mode + " " + opposite),
+                            text.replace(mode, mode + " --load-state newest"),
+                            text.replace("--memcard " + card, "--memcard other.ps2"),
+                            text + lines[3].replace("600 refreshes", "599 refreshes"),
+                            text + lines[4].replace("600 frames", "599 frames"),
+                            text + lines[-2].replace("dry 0 times", "dry 1 times"),
+                            text + lines[-1].replace(seconds, "0.01"),
+                            text.replace("0.00 s of silence", "0.25 s of silence")):
+                    log.write_text(bad, encoding="utf-8")
+                    with self.subTest(program=program, report=bad), self.assertRaises(RuntimeError):
+                        verify_session(log, program)
                 other = "TouristTrophy.ps2" if program == desktop.EUROPE else "TouristTrophy-PAL.ps2"
                 for bad in ("", mounted*2, mounted.replace(card, other),
                             mounted.replace(str(data), str(data.parent / "other")),

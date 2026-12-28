@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
@@ -128,23 +127,31 @@ def verify_session(log, program=USA):
     if len(mounts) != 1 or Path(mounts[0]) != expected:
         raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
     usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
-    if len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0]):
+    if (len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0])
+            or "[mc] card file written:" in text):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
     cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
-    if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
-            f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached" not in text or
-            f"[pace] {pictures} new pictures in 600 refreshes" not in text):
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or "--load-state" in args or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
+            stops != [f"600 frames, {cycles} cycles: frame limit reached"] or
+            reports != [f"{pictures} new pictures in 600 refreshes"]):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
-    audio = re.search(r"the device got ([\d.]+) s of sound in ([\d.]+) s; the queue ran dry "
-                      r"(\d+) times .*?, (\d+) samples dropped", text)
-    playback = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s", text)
-    if (not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
+    audio = re.search(r"^\[audio\] the device got (\d+\.\d+) s of sound in (\d+\.\d+) s; the queue ran dry "
+                      r"0 times \(about 0\.00 s of silence in between\), 0 samples dropped$", text, re.M)
+    playback = re.search(r"^\[audio\] stretching: (\d+\.\d+) s of game sound played as (\d+\.\d+) s(?:, |$)", text, re.M)
+    if (text.count("[audio] the device got ") != 1 or text.count("[audio] stretching:") != 1 or
+            not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
             not playback or not seconds - 0.27 <= float(playback[1]) <= seconds + 0.02 or
             float(playback[2]) < seconds - 0.27 or
             "[audio] discarded" in text or
-            int(audio[3]) or int(audio[4]) or "device stopped consuming" in text or "took no sound" in text):
+            "device stopped consuming" in text or "took no sound" in text):
         raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
     print(f"{pictures} pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
           f"in {audio[2]} s, no underruns or drops")
@@ -297,29 +304,8 @@ def main():
         simultaneous_bootstrap((installed, portable), root, data, actions["--prepare"])
         check_player("concurrent tool installation")
     if args.interrupt:
-        # Only the child created here and its own build processes. Wait for
-        # Ninja's first EE unit, not an arbitrary time after starting setup.
-        with (root / "interrupted.log").open("wb", buffering=0) as stream, subprocess.Popen(
-                command(installed, "--prepare"), cwd=root, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=os.name != "nt") as child:
-            for line in child.stdout:
-                stream.write(line)
-                if b"Building CXX object" in line and b"unit_" in line:
-                    if os.name == "nt":
-                        # Clang workers can exit between taskkill's enumeration
-                        # and termination. Check the launcher and pipe instead
-                        # of failing on an already-exited grandchild (128).
-                        result = subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)])
-                        if result.returncode not in (0, 128):
-                            result.check_returncode()
-                    else:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    break
-            else:
-                raise RuntimeError("Did not reach compilation of the game")
-            if child.wait(timeout=60) == 0:
-                raise RuntimeError("Expected an interrupted process")
-            stream.write(child.communicate(timeout=60)[0])
+        from interrupt_setup import interrupt
+        interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
         check_player("interruption")
