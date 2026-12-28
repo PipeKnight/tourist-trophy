@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.host }}
     timeout-minutes: 55
     env:
-      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
+      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
       CARGO_BUILD_JOBS: '1'
       MACOSX_DEPLOYMENT_TARGET: '15.0'
@@ -50,6 +50,9 @@ jobs:
             progress-Linux) id=18027179171; digest=d2a436361fe7b6020fb37b7010768a492e611f40e173afaa47b7d9e1e1ccfa6b ;;
             progress-Windows) id=18027288396; digest=5682b5e0f5d8141a03d608d97b9251efc6a7ddf446a71ea24921a69239eaeb8a ;;
             progress-macOS) id=18029855078; digest=b74330a26e8458d24cd3e76edd2bb91d242e93a82c7c8e310cb1b8742dc53b7f ;;
+            pacing-Linux) id=18029322084; digest=6520516e1a45a7a7aff4c5ed1aca9c30da1b4b3db6b3e7b996e84802b9968cac ;;
+            pacing-Windows) id=18029931244; digest=bd61349bd35c451675f628ee3df3ed99de665044924e025031dc3c0946b3ca23 ;;
+            pacing-macOS) id=18028619050; digest=3ac17ecd22780be69ef2e5e6329b66d0ab1a941487e2807d896b63a6070f6bdb ;;
             *) exit 1 ;;
           esac
           case "$TEST_BUILD" in
@@ -57,6 +60,7 @@ jobs:
             candidate) source=$'52201088074\t9220804f908c9dfb429906f60333a0106d635d4b' ;;
             accounting) source=$'52232652341\t9a3fffbbd1013ace149d1a70e279e73d439d9ac2' ;;
             progress) source=$'52240601198\t3851fd533b3775fcbad083d37fde821f7264b434' ;;
+            pacing) source=$'52243641183\t55c9f296016e9aa469567ad216823b7995f6500a' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"
@@ -100,6 +104,6 @@ jobs:
           if [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" != true ]; then
             python -uB tests/DiscEntries.py
           fi
-          if [ "$RUNNER_OS" = Windows ] && { [ "$TEST_BUILD" = accounting ] || [ "$TEST_BUILD" = progress ] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
+          if [ "$RUNNER_OS" = Windows ] && { [[ "$TEST_BUILD" =~ ^(accounting|progress|pacing)$ ]] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
             python -uB tests/DiscRecovery.py
           fi

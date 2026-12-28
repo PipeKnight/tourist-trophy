@@ -15,7 +15,7 @@ from probe import check_compiler
 
 builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
 # Only the two builds above participate in the upgrade/rollback fixture.
-revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d"}
+revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d", "pacing":"8fe481aa9b04"}
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
 
@@ -31,6 +31,14 @@ def verify_slot(slot, build, program):
     assert app.valid(slot) and app.program_in(slot/"game")==program
     marker = slot.parent/("src-"+revisions[build])/".tt-backend"
     assert marker.read_text().startswith(revisions[build])
+    if build == "pacing":
+        from hashlib import sha256
+        host = marker.parent/"host"
+        assert marker.read_text() == "8fe481aa9b04027c43480e641afd6293e7ce6dda7aac755eae2b18156291d160-"+sys.platform
+        assert app.fingerprint(host/"window.cpp") == "0df1fa26b37f657741c8d000943034eacfda063cd92949bfd8c793fc9bf3de59"
+        assert sha256(b"\0".join((host/f"stretch.{s}").read_bytes() for s in ("hpp","cpp"))).hexdigest() == (
+            "80a4f80ed03c100d2042bfa19ed36c9323e74205f1db06891f143c2a5db2338b")
+        print(program, "verified installed 55c9f29 mixer, window and complete bundled revision")
     logs = [(slot/n).read_text(errors="replace") for n in ("warm.log","motegi.log","reload.log")]
     check_setup_logs(*logs)
     for log,frames in zip(logs,(5100 if program==app.EUROPE else 4500,6900,1),strict=True):
