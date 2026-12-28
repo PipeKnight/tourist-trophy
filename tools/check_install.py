@@ -12,6 +12,7 @@ import tempfile
 import time
 import zipfile
 
+from check_runtime import profile_arguments
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
@@ -104,14 +105,30 @@ def check_launch_cache(log, slot, program, count):
     if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
         raise RuntimeError(f"Unexpected vector cache: {log}")
     check_compiler(text, slot / "vu", False, count)
+    # These short QA boots must only use the published warm-up libraries.
+    # A same-count substitution can disappear during the next repair.
+    try:
+        receipt = json.loads((slot / "ready.json").read_bytes())
+        actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
+    except (OSError, ValueError) as err:
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+    if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
+        raise RuntimeError(f"Vector cache differs from receipt: {log}")
     return text
 
 
 def verify_session(log, program=USA):
     """Check the 600-refresh installed-player smoke run, including the output device."""
-    text = log.read_text(errors="replace")
-    if ("[mc] card in slot 1" not in text or not re.search(
-            r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text)):
+    text = log.read_text(encoding="utf-8", errors="replace")
+    # The command line only reports the basename. A damaged card can
+    # also cause the guest to open a different file during startup.
+    card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+    expected = log.resolve().parent.parent / card
+    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", text, re.M)
+    if len(mounts) != 1 or Path(mounts[0]) != expected:
+        raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
+    usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
+    if len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0]):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
@@ -133,15 +150,29 @@ def verify_session(log, program=USA):
           f"in {audio[2]} s, no underruns or drops")
 
 
-def simultaneous_bootstrap(programs, root, data, disc):
+def easy_setup(archive, portable, root, disc, data):
+    """Use the verified download and the two commands supplied in its ZIP."""
+    exe = "TouristTrophy-Windows-x64.exe"
+    with zipfile.ZipFile(archive) as z:
+        if sorted(z.namelist()) != sorted((exe, "recomplauncher.json")):
+            raise RuntimeError("Unexpected ZIP contents")
+        prepare, start = profile_arguments(json.loads(z.read("recomplauncher.json")), exe, disc, data)
+        z.extractall(root)
+    installed = root / exe
+    if fingerprint(installed) != fingerprint(portable):
+        raise RuntimeError("Installed EXE differs from portable download")
+    return installed, {"--prepare": prepare, "--direct": start}
+
+
+def simultaneous_bootstrap(programs, root, data, prepare):
     # Force both launchers through the actual PowerShell download stage.
     # The invalid job count stops Python before either starts compilation.
     jobs = []
     for i, program in enumerate(programs):
         path = root / f"bootstrap-{i}.log"
         with path.open("wb") as stream:
-            child = subprocess.Popen([program, "--disc", disc, "--data-dir", data, "--prepare",
-                                      "--jobs", "0"], cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+            child = subprocess.Popen([program, *prepare, "--jobs", "0"],
+                                     cwd=root, stdout=stream, stderr=subprocess.STDOUT)
         jobs.append((child, path))
     counts = []
     for child, path in jobs:
@@ -209,16 +240,15 @@ def main():
     data = root / "player"
     data.mkdir()
     portable = args.program.resolve(strict=True)
+    disc = args.disc.resolve(strict=True)
+    setup = data / "cache/setup"
     if args.archive.suffix == ".zip":
-        with zipfile.ZipFile(args.archive) as z:
-            if sorted(z.namelist()) != sorted((portable.name, "recomplauncher.json")):
-                raise RuntimeError("Unexpected ZIP contents")
-            z.extractall(root)
-        installed = root / portable.name
-        if fingerprint(installed) != fingerprint(portable):
-            raise RuntimeError("Installed EXE differs from portable download")
+        installed, actions = easy_setup(args.archive, portable, root, disc, data)
+        print("Verified both EXEs; using prepare and start from the Easy Setup ZIP", flush=True)
     else:
         installed = args.archive.resolve(strict=True)
+        actions = {mode: [mode, "--disc", disc, "--data-dir", data, "--setup-dir", setup]
+                   for mode in ("--prepare", "--direct")}
     card = data / ("TouristTrophy-PAL.ps2" if args.pal else "TouristTrophy.ps2")
     shutil.copyfile(args.card, card)
     keys, mod = data / "keys.ini", data / "mods/keep.txt"
@@ -226,11 +256,9 @@ def main():
     mod.parent.mkdir()
     mod.write_text("unrelated player data\n")
     expected = {p: fingerprint(p) for p in (keys, mod, card, args.card)}
-    setup = data / "cache/setup"
 
-    def command(exe, *options):
-        return [exe, "--disc", args.disc.resolve(), "--data-dir", data, "--setup-dir", setup,
-                "--jobs", str(args.jobs), "--api", args.api, *options]
+    def command(exe, mode, *options):
+        return [exe, *actions[mode], "--jobs", str(args.jobs), "--api", args.api, *options]
 
     def check_player(name):
         for path, digest in expected.items():
@@ -266,7 +294,7 @@ def main():
     if args.concurrent:
         if os.name != "nt" or args.archive.suffix != ".zip":
             parser.error("--concurrent requires the Windows EXE and Easy Setup ZIP")
-        simultaneous_bootstrap((installed, portable), root, data, args.disc.resolve(strict=True))
+        simultaneous_bootstrap((installed, portable), root, data, actions["--prepare"])
         check_player("concurrent tool installation")
     if args.interrupt:
         # Only the child created here and its own build processes. Wait for
