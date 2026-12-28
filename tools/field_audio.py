@@ -27,6 +27,8 @@ def field_lengths(events, fields):
 
 def field_offsets(events, pcm, *, first, last):
     """Map the last completed guest field to its byte offset in stereo S16 PCM."""
+    if not 0 <= first < last:
+        raise ValueError("Invalid field interval")
     offsets = {first: 0}
     for frame, count in field_lengths(events, range(first+1, last+1)):
         offsets[frame] = offsets[frame-1]+count
@@ -35,20 +37,44 @@ def field_offsets(events, pcm, *, first, last):
     return offsets
 
 
+def check_span(pcm, *, first, last, pal):
+    """Check a running chip's duration; batch phase is unknown at each endpoint."""
+    fifths = 4800 if pal else 4004
+    if (not 0 <= first < last or len(pcm) % 128 or not any(pcm) or
+            abs(5*len(pcm) - 4*(last-first)*fifths) > 4*5*32):
+        raise ValueError(f"Unexpected SPU2 recording for fields {first} to {last}")
+
+
+def active_tail(reference, offsets, *, start, last, pal):
+    """Bound each measured position relative to a field after oscillator startup."""
+    if not 0 <= start < last or offsets[last] != len(reference) or not 0 <= offsets[start] < len(reference):
+        raise ValueError("Missing audio segment")
+    tail = reference[offsets[start]:]
+    check_span(tail, first=start, last=last, pal=pal)
+    fifths = 4800 if pal else 4004
+    for frame in range(start+1, last+1):
+        for origin in (start, frame-1):
+            diff = offsets[frame]-offsets[origin]
+            if diff % 128 or abs(5*diff - 4*(frame-origin)*fifths) > 4*5*32:
+                raise ValueError(f"Unexpected SPU2 clock at field {frame}")
+    return tail
+
+
+def resume_tail(rewind, prefix, *, first, save, load, last, pal):
+    """Split headless F8 output using a separate run stopped at the load frame."""
+    if not first < save < load < last or not rewind.startswith(prefix):
+        raise ValueError("Unexpected pre-load audio")
+    check_span(prefix, first=first, last=load, pal=pal)
+    tail = rewind[len(prefix):]
+    check_span(tail, first=save, last=last, pal=pal)
+    return tail
+
+
 def quick_pcm(reference, offsets, *, start, pal):
     """Use the continuous timeline to predict startup and live Quick playback."""
-    if offsets[600] != len(reference) or not 0 < offsets[start] < offsets[480] < len(reference):
+    if not 0 < offsets[start] < offsets[480] < len(reference):
         raise ValueError("Missing Quick audio segment")
-    # 48 kHz at 60000/1001 or 50 Hz. The oscillator can start part-way
-    # through boot, so bound the error from a measured field after startup.
-    fifths = 4800 if pal else 4004
-    for frame in range(start+1, 601):
-        diff = offsets[frame]-offsets[start]
-        if abs(5*diff - 4*(frame-start)*fifths) > 4*5*32:
-            raise ValueError(f"Unexpected SPU2 clock at field {frame}")
-    tail = reference[offsets[start]:]
-    if not any(tail):
-        raise ValueError("Silent Quick reference")
+    tail = active_tail(reference, offsets, start=start, last=600, pal=pal)
     return tail, reference[:offsets[480]]+tail
 
 

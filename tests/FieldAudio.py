@@ -6,7 +6,7 @@ import subprocess
 import wave
 
 import StateExchange as exchange
-from field_audio import field_offsets, quick_pcm, verify_quick
+from field_audio import active_tail, check_span, field_offsets, quick_pcm, resume_tail, verify_quick
 
 
 def build():
@@ -145,6 +145,65 @@ def check(mode, reader, writer):
     print(mode,"599 field boundaries exact; six bad traces and wrong region rejected")
 
 
+def ride(mode, reader, writer):
+    """Exercise the headless input test's 120/180/240 field offsets."""
+    pal = mode=="--pal"
+    first = 4290 if pal else 4050
+    save, load, last = first+120, first+180, first+240
+    dest = reader.parent/("ride"+mode)
+    (dest/"states").mkdir(parents=True)
+    state = dest/"ride.state"
+    def run(name, stop, initial=None, keys=None):
+        cmd = [reader if initial else writer,reader.parent/"test.elf",mode,"--no-record",
+               "--frames",str(stop),"--game-dir",dest,"--quick-dir",dest]
+        env = dict(os.environ,**exchange.settings,PS2_DUMP_AUDIO=name+".wav",PS2_NO_BEEP="1")
+        if initial:
+            cmd.extend(["--load-state",initial])
+        else:
+            cmd.extend(["--save-state",f"{first}:{state}"])
+        if keys:
+            env["PS2_TEST_KEYS"]=keys
+        if name=="trace":
+            cmd.append("--window")
+            env["PS2_AUDIO_PUSHLOG"]="trace.txt"
+        result = subprocess.run(cmd,cwd=dest,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                text=True,errors="replace",timeout=120)
+        log = result.stdout
+        cycles = 5898242*stop if pal else 4920116*stop+2*(stop//5)
+        assert not result.returncode and f"stopped after {stop} frames, {cycles} cycles:" in log, log[-2400:]
+        if initial:
+            assert f"[state] loaded frame {save if name=='startup' else first}" in log.splitlines()
+        if keys:
+            assert "[state] quick load " in log and f"(frame {save})" in log
+        with wave.open(str(dest/(name+".wav"))) as wav:
+            assert (wav.getframerate(),wav.getsampwidth(),wav.getnchannels())==(48000,2,2)
+            pcm = wav.readframes(wav.getnframes())
+        print(mode,"ride",name,stop,cycles,len(pcm)//4,sha256(pcm).hexdigest())
+        return pcm
+    run("seed",first+1)
+    original = state.read_bytes()
+    prefix = run("prefix",load,state)
+    rewind = run("rewind",last,state,f"{save}:save,{load}:load")
+    quick, = (dest/"states").glob("quick_*.state")
+    snap = quick.read_bytes()
+    startup = run("startup",last,quick)
+    trace = run("trace",last,state)
+    offsets = field_offsets((dest/"trace.txt").read_text().splitlines(),trace,first=first,last=last)
+    assert prefix==trace[:offsets[load]]
+    args = dict(first=first,save=save,load=load,last=last,pal=pal)
+    assert resume_tail(rewind,prefix,**args)==startup==active_tail(trace,offsets,start=save,last=last,pal=pal)
+    check_span(startup,first=save,last=last,pal=pal)
+    for changed in (prefix[:-128],prefix+b"\0"*128,bytes(len(prefix)),prefix[1:],prefix[::-1]):
+        try:
+            if resume_tail(rewind,changed,**args)!=startup:
+                continue
+        except ValueError:
+            continue
+        raise AssertionError("Corrupt headless boundary accepted")
+    assert state.read_bytes()==original and quick.read_bytes()==snap
+    print(mode,"headless prefix and F8 exact against window trace, five bad prefixes rejected")
+
+
 def delayed(mode, reader, writer):
     pal = mode=="--pal"
     start = 360 if pal else 300
@@ -218,7 +277,7 @@ if __name__=="__main__":
     reader,early,late = build()
     failures = []
     for mode in ("--pal","--ntsc"):
-        for test,writer in ((check,early),(delayed,late)):
+        for test,writer in ((ride,late),(check,early),(delayed,late)):
             try:
                 test(mode,reader,writer)
             except Exception as error:
