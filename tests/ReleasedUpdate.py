@@ -1,0 +1,263 @@
+"""Use the published v0.1.1 and staged launchers, then exchange v12 Quick states."""
+from contextlib import redirect_stdout
+from base64 import b64decode
+from hashlib import sha256
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+from PackageUpdates import app, cards, check_launch_cache, entries, player_hashes, revisions, root, verify_slot
+from check_artifacts import verify_provenance
+from check_runtime import profile_arguments
+from launcher_zip import open_zip
+from probe import check_compiler
+
+
+release = "451f7058ae58e544ae4d26d9866be7fe286c5eed"
+run = 51566694805
+pins = {
+    "linux": (17760151893, "cf7ebb0b0ccc0ed39101c2b4c57c1d25de1c6d4dcd954bb6891afa66f6f8cc48"),
+    "win32": (17760022728, "fee013abe6a13e86c521f90fdf74da9fe7c36ed44eacefea74a15ffb5afabf56"),
+    "darwin": (17760049697, "cb8c9494c8f0663d5f992551195aad3b01a92b33cb03008bd27c70f9d2409bd6"),
+}
+
+
+def fetch_release():
+    def api(path):
+        return subprocess.check_output(["gh", "api", "repos/PipeKnight/tourist-trophy/" + path])
+
+    meta = json.loads(api("releases/tags/v0.1.1"))
+    assert meta["target_commitish"] == release and not meta["draft"] and not meta["prerelease"]
+    published = {p["name"]: p["digest"] for p in meta["assets"]}
+    artifact, expected = pins[sys.platform]
+    source = f"actions/artifacts/{artifact}"
+    job = json.loads(api(source))["workflow_run"]
+    assert (job["id"], job["head_sha"]) == (run, release)
+    data = api(source + "/zip")
+    assert sha256(data).hexdigest() == expected
+    directory = root / "local/released"
+    directory.mkdir()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert len(set(archive.namelist())) == len(archive.namelist()) == 3
+        archive.extractall(directory)
+    files = {p.name: p for p in directory.glob("TouristTrophy*")}
+    assert len(files) == 2 and all("sha256:" + app.fingerprint(p) == published[p.name] for p in files.values())
+    with redirect_stdout(io.StringIO()) as output:
+        verify_provenance(files, release)
+    assert output.getvalue().strip().endswith(f"/actions/runs/{run}")
+    print(output.getvalue(), "Both digests match v0.1.1 release assets")
+    profile = json.loads(api(f"contents/recomplauncher.json?ref={release}"))
+    assert profile["sha"] == "a2d245efbed45a47dd7fa659b1d17e37065f1f37"
+    (directory / "source-profile.json").write_bytes(b64decode(profile["content"]))
+
+
+def programs(build):
+    base = root / "local" / build
+    profile = "recomplauncher.json"
+    if sys.platform == "win32":
+        packed, = base.glob("*.exe")
+        easy, = base.glob("*.zip")
+        with zipfile.ZipFile(easy) as archive:
+            assert sorted(archive.namelist()) == sorted((packed.name, profile))
+            archive.extractall(base / "Easy Setup [test]")
+        unpacked = base / "Easy Setup [test]" / packed.name
+        assert app.fingerprint(packed) == app.fingerprint(unpacked)
+        with open_zip(packed) as archive:
+            payload = archive.read("runtime.zip")
+            backend = archive.read("tools/backend.py")
+        target = packed.name
+        folder = unpacked.parent
+    else:
+        packed, unpacked = entries(build)
+        mac = sys.platform == "darwin"
+        folder = base if mac else unpacked.parent
+        target = "TouristTrophy.app" if mac else packed.name
+        support = folder / ("TouristTrophy.app/Contents/Resources" if mac else "support")
+        payload = (support / "runtime.zip").read_bytes()
+        backend = (support / "tools/backend.py").read_bytes()
+    assert backend == (root / "tools/backend.py").read_bytes().replace(b"\r\n", b"\n")
+    revision = sha256(app.backend.SHA256.encode())
+    revision.update(sha256(backend).digest())
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        assert len(archive.namelist()) == len(set(archive.namelist())) == 242
+        for name in sorted(archive.namelist()):
+            revision.update(name.encode() + b"\0")
+            revision.update(sha256(archive.read(name)).digest())
+    digest = revision.hexdigest()
+    if build == "released":
+        revisions[build] = digest[:12]
+    assert revisions[build] == digest[:12]
+    print(build, "bundled revision", digest)
+    installed = folder / profile
+    if build == "released":
+        source = base / "source-profile.json"
+        if sys.platform == "linux":
+            # The original tarball had no profile. Exercise that release's
+            # documented CLI arguments, leaving the extracted package untouched.
+            assert not installed.exists()
+            print("v0.1.1 Linux: using the source profile for CLI replay; missing in tarball")
+            installed = source
+        else:
+            assert installed.read_bytes() == source.read_bytes()
+    return (packed, unpacked), target, json.loads(installed.read_bytes()), digest
+
+
+def check(stage):
+    from DiscEntries import image
+
+    data = stage / "player"
+    setup = data / "cache/setup"
+    (data / "mods").mkdir(parents=True)
+    (data / "mods/keep.txt").write_text("unchanged")
+    (data / "wheel.ini").write_bytes(b"# calibration marker\n")
+    (data / "keys.ini").write_bytes(b"cross = P, Space\n")
+    discs = {}
+    for program, card in cards.items():
+        disc = discs[program] = stage / f"sprites [{program}].iso"
+        disc.write_bytes(image(program))
+        (data / card).write_bytes(b"\xff" * (16384 * 528))
+    protected = player_hashes(data)
+    packages = {key: programs(key) for key in ("released", "pacing")}
+    (_, old_target, old, _), (_, target, new, _) = packages.values()
+    assert old_target == target and "opens" not in old["start"]
+    assert new == json.loads((root / "recomplauncher.json").read_bytes())
+    assert new == {**old, "start": {**old["start"], "opens": "game"}}
+    print("Actions and settings match the v0.1.1 profile; only start.opens changed")
+    slots, receipts = {}, {}
+
+    def inventory():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("*/ready.json")}
+
+    def verify():
+        assert inventory() == receipts and all(app.valid(p.parent) for p in receipts)
+        assert player_hashes(data) == protected
+
+    def launch(build, program, action, archive=False):
+        binaries, _, profile, digest = packages[build]
+        # Both sets of arguments were compared above, including the program arrays.
+        prepare = action == "prepare"
+        spec = profile["prepare" if prepare else "start"]
+        replacements = {"{input:game}": str(discs[program]), "{data}": str(data),
+                        "{data}/cache/setup": f"{data}/cache/setup"}
+        args = [replacements.get(arg, arg) for arg in spec["args"]]
+        assert args == profile_arguments(new, target, discs[program], data)[0 if prepare else 1]
+        command = [binaries[archive], *args, "--jobs", "1", "--api", "software",
+                   "--presentation", "sdl"]
+        if not prepare:
+            command.extend(["--frames", "10"])
+        before = set((data / "logs").glob("*.log"))
+        p = subprocess.run(command, cwd=stage, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=1500)
+        logs = set((data / "logs").glob("*.log")) - before
+        if action == "refuse":
+            assert p.returncode and "Setup missing or incomplete" in p.stdout and not logs, p.stdout[-2500:]
+        elif prepare:
+            assert not p.returncode and not logs, p.stdout[-2500:]
+            assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
+            now = inventory()
+            receipt, = now.keys() - receipts.keys()
+            slot = slots[build, program] = receipt.parent
+            assert (setup / ("src-" + digest[:12]) / ".tt-backend").read_text() == digest + "-" + sys.platform
+            verify_slot(slot, build, program)
+            receipts[receipt] = now[receipt]
+        else:
+            assert not p.returncode and p.stdout.count("Reusing verified EE build and warmed VU cache") == 1, p.stdout[-2500:]
+            session, = logs
+            text = check_launch_cache(session, slots[build, program], program, 2)
+            assert "[window] presenting through SDL" in text and "[state] loaded" not in text
+            check_guest(text, program)
+        verify()
+        print(build, program, action, binaries[archive].name)
+
+    def check_guest(text, program):
+        cycles = 58982420 if program == app.EUROPE else 49152020
+        assert re.findall(r"^\[ee\] stopped after (.+)$", text, re.M) == [
+            f"10 frames, {cycles} cycles: frame limit reached"]
+        assert re.findall(r"^\[mc\] card in slot 1: (.+)$", text, re.M) == [str(data / cards[program])]
+        assert "[mc] card file written:" not in text and "[mc] card use so far:" not in text
+
+    def quick(build, program, action, frame):
+        slot = slots[build, program]
+        home = data / program if program == app.EUROPE else data
+        card = data / cards[program]
+        states = home / "states"
+        before = set(states.glob("quick_*.state"))
+        command = [slot / "build" / app.RUNNER, program, app.video_mode(program), "--disc", discs[program],
+                   "--memcard", card, "--game-dir", data, "--quick-dir", home, "--frames", "10", "--no-record"]
+        compiler = (data / "cache/portable/llvm-mingw/bin/clang++.exe" if os.name == "nt"
+                    else Path(shutil.which("clang++")))
+        assert compiler.is_file()
+        env = app.environment(slot, compiler, "software")
+        env.update(PS2_NO_LOG_COPY="1", PS2_SDL_RENDERER="1", PS2_PEEK="101000,4", PS2_KEYS=str(data / "keys.ini"))
+        if action == "startup":
+            command.extend(["--load-state", "newest"])
+        else:
+            command.append("--window")
+            env["PS2_TEST_KEYS"] = f"{frame}:save,7:load" if action == "save" else "7:load"
+        p = subprocess.run(command, cwd=slot / "game", env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=90)
+        log = p.stdout
+        print(build, program, action, frame, *[s for s in log.splitlines() if s.startswith(("[state]", "[peek]"))])
+        assert p.returncode == 0 and "[peek] 00101000: 00005AA5" in log, log[-2400:]
+        check_guest(log, program)
+        check_compiler(log, slot / "vu", False, 2)
+        current = set(states.glob("quick_*.state"))
+        state, = [s for s in current if f"_f{frame:06d}" in s.name]
+        if action == "save":
+            assert current - before == {state} and f"[state] quick save {state} " in log
+            with state.open("rb") as stream:
+                assert stream.read(12) == b"PS2STATE" + (12).to_bytes(4, "little")
+            copy = state.with_suffix(".state.ps2")
+            assert app.fingerprint(copy) == protected[card]
+            protected.update({state: app.fingerprint(state), copy: app.fingerprint(copy)})
+        else:
+            assert current == before
+        if action == "startup":
+            assert f"[state] loaded frame {frame}" in log.splitlines()
+        else:
+            assert f"[state] quick load {state} (frame {frame})" in log and f"in {17-frame} refreshes" in log
+        verify()
+
+    for build in packages:
+        for program in cards:
+            launch(build, program, "refuse", True)
+            launch(build, program, "prepare")
+            launch(build, program, "direct", True)
+            if build == "pacing":
+                previous, current = (slots[b, program] for b in packages)
+                for name in (program, app.DEPENDENCIES):
+                    assert (previous / "game" / name).read_bytes() == (current / "game" / name).read_bytes()
+                def units(path):
+                    return json.loads((path / "game/translation.json").read_bytes())["units"]
+                assert units(previous) == units(current)
+                assert app.fingerprint(previous / "build" / app.RUNNER) != app.fingerprint(current / "build" / app.RUNNER)
+                quick(build, program, "startup", 3)
+                quick(build, program, "live", 3)
+            quick(build, program, "save", 3 if build == "released" else 4)
+    for build in packages:
+        for program in reversed(cards):
+            launch(build, program, "direct")
+            quick(build, program, "startup", 4)
+            quick(build, program, "live", 4)
+    assert len(set(slots.values())) == 4 and len(list(data.rglob("quick_*.state"))) == 4
+    assert len(list((data / "logs").glob("*.log"))) == 8
+    print("v0.1.1 and 55c9f29: four slots, eight direct starts, six startup and ten live loads; profiles intact.")
+
+
+if __name__ == "__main__":
+    if not __debug__ or os.environ.get("TEST_BUILD") != "pacing":
+        raise SystemExit("Require the pinned pacing packages with assertions")
+    if sys.argv[1:] == ["fetch"]:
+        fetch_release()
+    elif not sys.argv[1:]:
+        with tempfile.TemporaryDirectory(prefix="TT [update] ", dir=root / "local") as name:
+            check(Path(name).resolve())
+    else:
+        raise SystemExit("Unexpected arguments")
