@@ -10,7 +10,7 @@ from check_install import check_launch_cache, player_hashes, verify_preparation,
 from probe import check_compiler
 
 
-def verify_launch(log, slot, program):
+def verify_launch(log, slot, program, *, legacy=False):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
@@ -26,7 +26,7 @@ def verify_launch(log, slot, program):
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
     check_launch_cache(log, slot, program, count)
-    verify_session(log, program)
+    verify_session(log, program, legacy=legacy)
 
 
 def main():
@@ -38,6 +38,8 @@ def main():
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
+    parser.add_argument("--previous-current", action="store_true",
+                        help="the previous package already uses the 1.0.0 EE and SPU2 corrections")
     reuse = parser.add_mutually_exclusive_group()
     reuse.add_argument("--reuse", action="store_true",
                        help="require a packaging-only update to reuse the existing installation")
@@ -94,7 +96,8 @@ def main():
             # A later preparation or launch can change the set of libraries.
             # Capture failures now, but still exercise rollback and forward.
             try:
-                verify_launch(log, expected.parent, program)
+                legacy = expected == old and not args.reuse and not args.previous_current
+                verify_launch(log, expected.parent, program, legacy=legacy)
             except RuntimeError as error:
                 failures.append(f"{name}: {error}")
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)

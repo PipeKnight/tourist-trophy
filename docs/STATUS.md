@@ -22,9 +22,11 @@ starts Python without a window and passes output and exit code on. The method co
 **The engine sound.** The game's sound driver switches voices on, reads the levels of all voices six samples later and reports
 them to the game. A voice that has started and reads level 0 has ended for the game: it gives the voice up and starts the sound
 again. The runtime computes 32 samples at a time, so a voice switched on inside such a batch still answered 0, and every
-second refresh the same sounds began anew. Voices that had been given up played on. In a license test the driver switched on
-up to 690 voices a second. [spu2-start-level.patch](../patches/spu2-start-level.patch) works the level of such a voice out for
-the moment of the question: 0 to 4 a second in the same ride, and the engine is one tone with its overtones. `ps2soundstarttest`
+second refresh the same sounds began anew. Voices that had been given up played on.
+[spu2-start-level.patch](../patches/spu2-start-level.patch) computes the level at the time of the read.
+On the same US license ride, from frame 2600 to 4000, I counted 15,447 voice starts on 0.1.1 and 42 with the change.
+The first second included 746 starts on 0.1.1 and 30 with the change. In each remaining one-second interval
+the corrected build started at most three voices. `ps2soundstarttest`
 plays the game's part without a disc. To look for this in another game, run a race with `PS2_TRACE_KON=1` and count the
 `[kon] ... on` lines per second.
 

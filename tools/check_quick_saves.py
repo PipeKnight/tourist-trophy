@@ -11,6 +11,7 @@ import sys
 import tempfile
 import wave
 
+from check_install import card_cycles
 from check_timing import check_adapter
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_capture_times, check_compiler, verify
@@ -193,6 +194,7 @@ def main(argv=None, *, before_launch=None):
         for item in ("slot", "disc", "card"):
             parser.add_argument(f"{region}_{item}", type=Path)
     parser.add_argument("work", type=Path)
+    parser.add_argument("--legacy", action="store_true", help="both slots predate the 1.0.0 EE and SPU2 corrections")
     parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "metal", "software"))
     parser.add_argument("--adapter", help="require the selected hardware adapter on every launch")
     parser.add_argument("--intel-dx12", action="store_true",
@@ -225,8 +227,8 @@ def main(argv=None, *, before_launch=None):
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         parser.error("Add the runner's Clang++ to PATH")
-    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, 2949134438),
-                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360, 3538960588)}
+    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, card_cycles(USA, legacy=args.legacy)),
+                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360, card_cycles(EUROPE, legacy=args.legacy))}
     for program, (slot, _, card, _, _) in editions.items():
         if not valid(slot) or program_in(slot / "game") != program:
             parser.error(f"Expected a verified {program} slot")

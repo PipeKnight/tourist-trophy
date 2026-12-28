@@ -17,6 +17,13 @@ from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
+def card_cycles(program, *, legacy=False):
+    """600 refreshes on the regional reference card, before and after the EE/SPU2 corrections."""
+    if legacy:
+        return {USA: 2949134438, EUROPE: 3538960588}[program]
+    return {USA: 2949134780, EUROPE: 3538960546}[program]
+
+
 def player_hashes(data):
     # POSIX keeps the card lock inode and writes each new owner's PID to
     # it. Exclude only those two runtime files, not unrelated *.lock files.
@@ -142,7 +149,7 @@ def verify_libraries(slot):
         raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
-def verify_session(log, program=USA):
+def verify_session(log, program=USA, *, legacy=False):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
     # The command line only reports the basename. A damaged card can
@@ -158,7 +165,8 @@ def verify_session(log, program=USA):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
-    cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
+    cycles = card_cycles(program, legacy=legacy)
+    pictures, seconds = (595, 11.86) if program == EUROPE else (594, 9.86)
     starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)

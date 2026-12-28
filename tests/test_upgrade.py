@@ -12,6 +12,46 @@ from tools import desktop, check_upgrade
 
 
 class UpgradeEvidence(unittest.TestCase):
+    def test_rollback_uses_the_previous_card_clock(self):
+        with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
+            root = Path(tmp).resolve()
+            data = root / "player"
+            logs = data / "logs"
+            logs.mkdir(parents=True)
+            (data / "mods").mkdir()
+            for path in (root / "previous", root / "candidate", root / "disc.iso",
+                         data / "TouristTrophy.ps2", data / "keys.ini", data / "mods/keep.txt"):
+                path.touch()
+            setup = data / "cache/setup"
+            for slot in (setup / "old", setup / "new"):
+                (slot / "game").mkdir(parents=True)
+                (slot / "game" / desktop.USA).touch()
+                for name in ("ready.json", "motegi.log", "reload.log"):
+                    (slot / name).touch()
+
+            def execute(cmd, **kwargs):
+                kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
+                if "--direct" in cmd:
+                    (logs / f"{len(list(logs.iterdir()))}.log").touch()
+                return subprocess.CompletedProcess(cmd, 0)
+
+            argv = ["check_upgrade.py", *map(str, (root / "previous", root / "candidate",
+                                                  root / "disc.iso", data)),
+                    "--previous-slot", "old", "--candidate-slot", "new"]
+            for options, expected in (([], [True, False, True, False]),
+                                      (["--previous-current"], [False] * 4)):
+                with (self.subTest(options=options), patch.object(sys, "argv", argv + options),
+                      patch.object(check_upgrade, "valid", return_value=True),
+                      patch.object(check_upgrade, "verify_preparation"),
+                      patch.object(check_upgrade, "check_launch_cache") as cache,
+                      patch.object(check_upgrade, "verify_session") as session,
+                      patch.object(check_upgrade.subprocess, "run", execute),
+                      contextlib.redirect_stdout(io.StringIO())):
+                    check_upgrade.main()
+                    self.assertEqual([call.args[1].name for call in cache.call_args_list],
+                                     ["old", "new", "old", "new"])
+                    self.assertEqual([call.kwargs["legacy"] for call in session.call_args_list], expected)
+
     def test_temporary_cache_change_survives_rollback_in_report(self):
         self.check_transient("extra", "Unexpected vector cache load report")
 
@@ -81,5 +121,6 @@ class UpgradeEvidence(unittest.TestCase):
                 check_upgrade.main()
             self.assertEqual(calls, ["previous", "candidate", "candidate", "previous", "candidate"])
             self.assertEqual(session.call_count, 3)
+            self.assertTrue(all(not call.kwargs["legacy"] for call in session.call_args_list))
             self.assertFalse(extra.exists())
             self.assertEqual(desktop.fingerprint(library), receipt["vu/" + library.name])

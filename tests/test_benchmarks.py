@@ -50,9 +50,9 @@ class PackageEntries(unittest.TestCase):
             data = Path(tmp).resolve() / "player"
             log = data / "logs/session.log"
             log.parent.mkdir(parents=True)
-            for program, card, mode, cycles, pictures, seconds in (
-                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 2949134438, 594, "9.86"),
-                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960588, 595, "11.86")):
+            for program, card, mode, cycles, old_cycles, pictures, seconds in (
+                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 2949134780, 2949134438, 594, "9.86"),
+                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960546, 3538960588, 595, "11.86")):
                 mounted = f"[mc] card in slot 1: {data / card}\n"
                 reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
                 text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
@@ -64,6 +64,12 @@ class PackageEntries(unittest.TestCase):
                         f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
                 log.write_text(text, encoding="utf-8")
                 verify_session(log, program)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
+                    verify_session(log, program, legacy=True)
+                log.write_text(text.replace(str(cycles), str(old_cycles)), encoding="utf-8")
+                verify_session(log, program, legacy=True)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
+                    verify_session(log, program)
                 lines = text.splitlines(keepends=True)
                 opposite = "--pal" if mode == "--ntsc" else "--ntsc"
                 for bad in (text + f"[mc] card file written: {data / card}\n",
@@ -196,8 +202,8 @@ class PackageEntries(unittest.TestCase):
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
-                    check_upgrade.verify_launch(log, slot, program)
-                    verify.assert_called_once_with(log, program)
+                    check_upgrade.verify_launch(log, slot, program, legacy=count == 69)
+                    verify.assert_called_once_with(log, program, legacy=count == 69)
                     if count == 69:
                         for broken in (warm.replace("3.0 s", "error"), warm.replace("switched in", "failed"),
                                        warm.replace("4500 frames", "4400 frames"), warm.replace("69 new", "68 new")):
