@@ -431,7 +431,8 @@ def check(work, jobs, entries=None, x11=None):
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
-        env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
+        env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_VU_LIVE_JOBS=str(min(jobs, 2)),
+                   PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
         runner = build / ("ps2run" + EXE)
         with (stage / "boot.log").open("wb") as stream:
