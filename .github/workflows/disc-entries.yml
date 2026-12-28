@@ -2,7 +2,7 @@ name: Both packaged disc readers and profile commands with synthetic sprites
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, .github/workflows/disc-entries.yml]
+    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, tests/InterruptTree.py, tools/interrupt_setup.py, .github/workflows/disc-entries.yml]
 permissions:
   contents: read
   actions: read
@@ -105,5 +105,6 @@ jobs:
             python -uB tests/DiscEntries.py
           fi
           if [ "$RUNNER_OS" = Windows ] && { [[ "$TEST_BUILD" =~ ^(accounting|progress|pacing)$ ]] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
+            python -uB tests/InterruptTree.py
             python -uB tests/DiscRecovery.py
           fi

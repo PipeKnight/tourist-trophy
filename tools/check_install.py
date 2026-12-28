@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
@@ -305,29 +304,8 @@ def main():
         simultaneous_bootstrap((installed, portable), root, data, actions["--prepare"])
         check_player("concurrent tool installation")
     if args.interrupt:
-        # Only the child created here and its own build processes. Wait for
-        # Ninja's first EE unit, not an arbitrary time after starting setup.
-        with (root / "interrupted.log").open("wb", buffering=0) as stream, subprocess.Popen(
-                command(installed, "--prepare"), cwd=root, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=os.name != "nt") as child:
-            for line in child.stdout:
-                stream.write(line)
-                if b"Building CXX object" in line and b"unit_" in line:
-                    if os.name == "nt":
-                        # Clang workers can exit between taskkill's enumeration
-                        # and termination. Check the launcher and pipe instead
-                        # of failing on an already-exited grandchild (128).
-                        result = subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)])
-                        if result.returncode not in (0, 128):
-                            result.check_returncode()
-                    else:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    break
-            else:
-                raise RuntimeError("Did not reach compilation of the game")
-            if child.wait(timeout=60) == 0:
-                raise RuntimeError("Expected an interrupted process")
-            stream.write(child.communicate(timeout=60)[0])
+        from interrupt_setup import interrupt
+        interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
         check_player("interruption")
