@@ -16,16 +16,11 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - run_id: '51982530510'
-            revision: 99b14667edd09bac7776a78d3badc2ceae8a47ad
-            apple: 2c2b9a9365f32c1ee4b44709b3ba5587803e7d429287c6e93c7197823ecc59f1
-            linux: 5ff86a85f450da962a9042a7918e9c3a8a025edd773d242833cececc780de67f
-            windows: c4a616c83628264eabecb3d69111503de55afa0860260886fafdbcf9774b717c
-          - run_id: '51985017755'
-            revision: 60aed528f9996455a41713e55b9884684697ebfb
-            apple: aa6c18a4b56b928d1c5841443330ed28f95bc04bf07b39f36d7b258ae6eb1130
-            linux: c83277505a6c3fdf2f84fb8e2ca59314ada10c0e5c7d578d08bf5b940e4df2c9
-            windows: ff63bec4bfe0b54819574a52cbc9519c67193fbc52f730bc72eac871e57561cf
+          - run_id: '52195210354'
+            revision: 68677cd2c11b312fb7f641f12452f0352f5c650c
+            apple: 8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6
+            linux: 2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb
+            windows: 6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,4 +58,26 @@ jobs:
           python3 -uB tools/check_artifacts.py local/artifacts --commit "$REV" | tee verified.txt
           grep -Fx 'Both ZIP profiles match; 242 matching Windows/Linux/macOS runtime files' verified.txt
           grep -F "Verified 6 packages from $REV:" verified.txt | grep -E "/runs/$RUN(,|$)"
+          gh api "$api/artifacts/17967807391/zip" > previous.zip
+          echo '3012573f8ef0060f6d2e29d24d4a1f4753be52ee4651659a3f687d8b7abcec11  previous.zip' | sha256sum -c -
+          unzip -q previous.zip -d local/previous
+          PYTHONPATH=tools python3 -uB - <<'PY'
+          from pathlib import Path
+          import backend
+          import check_artifacts as ca
+          def compare(folder, expected):
+              path = Path(folder) / ca.EXE
+              assert ca.fingerprint(path) == expected
+              with ca.open_zip(path) as archive:
+                  payload = archive.read("runtime.zip")
+                  backend.BUNDLE = Path(folder)/"runtime.zip"
+                  backend.BUNDLE.write_bytes(payload)
+                  assert backend.revision() == "6fb604a36f7d84c6ae360d99dcd046a6d6fd0504fcf5b654aaa03fb227cffb9e"
+                  return ca.sources(payload), {k:archive.read(k) for k in archive.namelist()
+                                               if k not in ("runtime.zip", "tt-disc.exe")}
+          old = compare("local/previous", "f309f4ac67b3d68fee5b428df8dd51f147f119a4b35fc26c2fd778ddc11c02dd")
+          new = compare("local/artifacts/TouristTrophy-Windows-X64", "cf53344ef8bb9cc4c09e9f92328800a2126dee961c1e39d26db4aabdc65592ca")
+          assert len(old[0]) == 242 and new == old
+          print("Both bundled revisions, 242 sources and support scripts match 5458df5.")
+          PY
         shell: bash
