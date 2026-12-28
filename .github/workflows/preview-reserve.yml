@@ -1,0 +1,26 @@
+name: Compare contiguous playback and search reserve after a late field
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/PreviewReserve.py, .github/workflows/preview-reserve.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/PreviewReserve.py local/runtime/host state
+      - run: python3 -uB tests/PreviewReserve.py local/runtime/host focus
+      - run: python3 -uB tests/PreviewReserve.py local/runtime/host jitter
+      - if: ${{ !cancelled() }}
+        run: python3 -uB tests/PreviewReserve.py local/runtime/host nearby
+      - run: |
+          for suite in longer paced early late arriving partial complete edges PalTiming; do
+            python3 -uB tests/PreviewReserve.py local/runtime/host "$suite"
+          done
