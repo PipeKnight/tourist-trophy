@@ -15,9 +15,9 @@ jobs:
       matrix:
         host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.host }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
-      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
+      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -43,12 +43,18 @@ jobs:
             candidate-Linux) id=18011258998; digest=fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761 ;;
             candidate-Windows) id=18013425106; digest=b074c2f3f78d90a096ccb04cffff84ed2da8f587aab5fe2c4bfd7ad5bad119e8 ;;
             candidate-macOS) id=18013600669; digest=f41bfe66ca2b24c6d39318bfa2d9ab3a87c2134ed2dd6692bfd1b50918f34992 ;;
+            accounting-Linux) id=18025915731; digest=5eb1f7714970fea75da2547b2e1425aa5edad43c15e95e442bdfb3795631c433 ;;
+            accounting-Windows) id=18025565875; digest=599a8caa813fbceabc99568875b10a300c322835bbb95586c981880d2ba5e03b ;;
+            accounting-macOS) id=18026076935; digest=611b06f414ceeb74a13385b1539b370a0e34d1a876a463083834c20fe344bbcf ;;
             *) exit 1 ;;
           esac
-          if [ "$TEST_BUILD" = candidate ]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
-              grep -Fx $'52201088074\t9220804f908c9dfb429906f60333a0106d635d4b'
-          fi
+          case "$TEST_BUILD" in
+            previous) source=$'52195210354\t68677cd2c11b312fb7f641f12452f0352f5c650c' ;;
+            candidate) source=$'52201088074\t9220804f908c9dfb429906f60333a0106d635d4b' ;;
+            accounting) source=$'52232652341\t9a3fffbbd1013ace149d1a70e279e73d439d9ac2' ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
+            grep -Fx "$source"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > packages.zip
           if [ "$RUNNER_OS" = macOS ]; then hash=(shasum -a 256); else hash=(sha256sum); fi
           echo "$digest  packages.zip" | "${hash[@]}" -c -
@@ -56,8 +62,8 @@ jobs:
           python -m zipfile -e packages.zip "local/$TEST_BUILD"
           cd "local/$TEST_BUILD"
           "${hash[@]}" -c SHA256SUMS
-          if [ "$TEST_BUILD" = candidate ]; then
-            echo 'QA branch 9220804 has no release attestations'
+          if [ "$TEST_BUILD" != previous ]; then
+            echo "QA build $source has no release attestations"
             exit 0
           fi
           for file in TouristTrophy*; do
@@ -86,4 +92,9 @@ jobs:
             sudo apt-get install -y libsdl2-dev ninja-build
             (cd "$dir" && tar -xzf *.tar.gz && chmod +x *.AppImage)
           fi
-          python -uB "tests/${{ contains(github.event.head_commit.message, '[recovery]') && 'DiscRecovery' || 'DiscEntries' }}.py"
+          if [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" != true ]; then
+            python -uB tests/DiscEntries.py
+          fi
+          if [ "$RUNNER_OS" = Windows ] && { [ "$TEST_BUILD" = accounting ] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
+            python -uB tests/DiscRecovery.py
+          fi

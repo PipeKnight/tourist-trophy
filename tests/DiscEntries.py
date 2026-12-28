@@ -79,6 +79,7 @@ def image(program, *, changed=False, version="1.00", wrong=False):
 
 
 def check(stage, build):
+    assert build in ("previous","candidate","accounting")
     data = stage/"player"
     setup = data/"cache/setup"
     (data/"mods").mkdir(parents=True)
@@ -137,7 +138,7 @@ def check(stage, build):
     for program, disc in discs.items():
         prepare, direct = commands[program]
         before = set((data/"logs").glob("*.log"))
-        if build=="candidate" and os.name=="posix":
+        if build!="previous" and os.name=="posix":
             # Only the extracted launcher's new session. Keep the mounted image
             # and previously prepared edition available throughout recovery.
             with subprocess.Popen([unpacked,*prepare,*common],cwd=stage,stdout=subprocess.PIPE,
@@ -179,7 +180,8 @@ def check(stage, build):
         assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
         assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
         cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
-        assert f"10 frames, {cycles} cycles: frame limit reached" in log
+        assert re.findall(r"^\[ee\] stopped after (.+)$",log,re.M)==[
+            f"10 frames, {cycles} cycles: frame limit reached"]
         assert "[window] presenting through SDL" in log
         assert snapshot()==receipts and all(app.valid(s) for s in slots.values())
         print(exe.name,program,"direct, two VU programs, correct card and 10 SDL refreshes")
@@ -188,7 +190,7 @@ def check(stage, build):
         for program in discs:
             launch(exe, program)
     print("Both packaged readers: 8 bad inspections, 2 cold installs, 2 changed dependencies and 4 starts passed.")
-    if build=="candidate":
+    if build!="previous":
         for program, slot in slots.items():
             path = slot/"ready.json"
             inventory = json.loads(receipts.pop(path)[0])

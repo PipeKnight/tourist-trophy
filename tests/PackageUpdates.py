@@ -14,6 +14,8 @@ from check_runtime import fixture, launcher_arguments, ntsc_cycles, PAL_FIELD
 from probe import check_compiler
 
 builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
+# Only the two builds above participate in the upgrade/rollback fixture.
+revisions = {**builds, "accounting":"f7491aae1178"}
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
 
@@ -27,8 +29,8 @@ def entries(build):
 
 def verify_slot(slot, build, program):
     assert app.valid(slot) and app.program_in(slot/"game")==program
-    marker = slot.parent/("src-"+builds[build])/".tt-backend"
-    assert marker.read_text().startswith(builds[build])
+    marker = slot.parent/("src-"+revisions[build])/".tt-backend"
+    assert marker.read_text().startswith(revisions[build])
     logs = [(slot/n).read_text(errors="replace") for n in ("warm.log","motegi.log","reload.log")]
     check_setup_logs(*logs)
     for log,frames in zip(logs,(5100 if program==app.EUROPE else 4500,6900,1),strict=True):
