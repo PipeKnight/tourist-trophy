@@ -39,6 +39,10 @@ original checklist link. Results below identify the build tested.
   and [arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297451424)
   passed both launchers, synthetic cold setup, direct start, interruption,
   repair and detection of a changed IOP driver. See the [package and movie results](#regional-boot-comparison).
+- [x] **Synthetic update and rollback between v0.1.1 and `485a9da`:**
+  [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52298104059)
+  kept both regional disc comparisons, loaded v12 quick saves in both
+  directions and preserved the player files. Retail state tests are separate.
 - [x] **1.0.0 installer and display tests:** [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286439306)
   passed on `d547c3e`, including the Linux full-screen and software
   display checks. The [package checks](#package-and-apple-silicon-checks)
@@ -139,8 +143,9 @@ original checklist link. Results below identify the build tested.
   passed both regional checks, including repair and relaunch.
 - [ ] **Packaged readers `55c9f29`:** Linux and Windows passed, with
   a separate [Windows interruption test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981528)
-  after a failure in the test harness. The macOS recovery job did
-  not acquire a runner in either attempt.
+  after a failure in the test harness. The two initial Apple jobs and
+  [three further attempts](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286215503)
+  did not acquire a runner.
 - [x] **Packaged readers `68677cd`:** [all six entry points](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081)
   processed two synthetic images with the bundled disc utility. Windows,
   Linux and Apple Silicon completed six cold preparations and 12 direct
@@ -2544,6 +2549,26 @@ interruptions. Each retry had one owner and one waiting launcher.
 Repair took 24.5 s for the US fixture and 24.8 s for Europe. Both
 reused their original slot, restored the generated unit and completed
 two short SDL sessions. These times are for single-unit fixtures.
+
+I then tested the published v0.1.1 launchers alongside `485a9da` with
+two synthetic images in one profile on each of
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52298104059/job/161737871746),
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52298104059/job/161737872003)
+and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52298104059/job/161737872088).
+Each host refused eight direct starts: four before preparation and four
+after a change to PADMAN alone. Each installed four separate builds,
+reused them for eight direct starts, loaded six quick saves at startup
+and completed ten live loads. The newer runner opened the v0.1.1 saves
+and v0.1.1 opened the newer saves. The test compared the contents and
+modification times of both regional disc records after each subsequent
+step, including rollback. Both records and all protected files survived.
+
+On the US disc, loading a copy of the frame-5900 state with the original
+79 button presses reproduced the third test failure on v0.1.1. The
+process returned zero, but the game stopped at frame 6,048, cycle
+29,730,200,141 with `missing code at 0x00000000 (ra 0x005048B4)`.
+The first two replacement attempts stopped before boot because the
+shared installation was being rebuilt. They give no gameplay result.
 
 On the US license ride I recounted the guest key-on events from two
 Linux logs with the same frame-2600 state, input and frame-4000 stop.
