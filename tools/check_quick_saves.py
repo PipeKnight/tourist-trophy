@@ -10,7 +10,7 @@ import tempfile
 import wave
 
 from check_timing import check_adapter
-from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
+from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, quick_directory, valid, video_mode
 from probe import check_compiler, verify
 from routes import matches_device
 
@@ -124,7 +124,7 @@ def main():
             parser.error(f"Expected a verified {program} slot")
         temp = root / program
         shutil.copytree(slot / "vu", temp / "vu", ignore=shutil.ignore_patterns("work-*"))
-        quick = data / program if program == EUROPE else data
+        quick = quick_directory(data, program)
         quick.mkdir(exist_ok=True)
         name = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
         shutil.copyfile(card, data / name)
@@ -133,7 +133,7 @@ def main():
     def run(program, action):
         slot, disc, _, start, cycles = editions[program]
         temp = root / program
-        quick = data / program if program == EUROPE else data
+        quick = quick_directory(data, program)
         card = data / ("TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2")
         out = temp / action
         out.mkdir()
@@ -188,7 +188,7 @@ def main():
             if uploads != int(action == "load"):
                 raise RuntimeError(f"Unexpected startup submissions during {action}: {out}")
         check_compiler(log, temp / "vu", False, 76 if program == EUROPE else 75)
-        state, = ((data / program if program == EUROPE else data) / "states").glob("quick_*.state")
+        state, = (quick_directory(data, program) / "states").glob("quick_*.state")
         snapshot = state.with_suffix(".state.ps2")
         frame = int(re.search(r"_f(\d+)\.state$", state.name)[1])
         if (frame != start or fingerprint(snapshot) != protected[card] or

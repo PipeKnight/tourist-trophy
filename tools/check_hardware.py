@@ -28,8 +28,8 @@ def check_reference(out, first, last, workload):
         raise RuntimeError("Expected a cardless race checkpoint")
     if not re.search(r"\[gpu\] .*dispatches: .* decode [1-9]\d*", log):
         raise RuntimeError("Expected texture predecode on the continuous ride")
-    if checkpoint_version(out / "checkpoint.state") != 12:
-        raise RuntimeError("The installed build did not save a v12 checkpoint")
+    if checkpoint_version(out / "checkpoint.state") != 13:
+        raise RuntimeError("The installed build did not save a ps2nr v13 checkpoint")
     count = (last - first) * (960 if workload == "tsukuba" else 800)
     check_audio(out, count, workload, continuous=True)
     print(f"Continuous ride: {count} matched stereo frames. Inspect the ride in {out}", flush=True)

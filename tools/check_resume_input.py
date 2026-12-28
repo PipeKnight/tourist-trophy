@@ -25,8 +25,8 @@ def main():
     args = parser.parse_args()
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     slot, disc, initial, work = (p.resolve(strict=True) for p in (args.slot, args.disc, args.state, args.work))
-    if not compiler or not valid(slot) or work.is_relative_to(slot) or checkpoint_version(initial) != 12:
-        parser.error("Use a verified installation, its compiler, a v12 checkpoint and a separate workspace")
+    if not compiler or not valid(slot) or work.is_relative_to(slot) or checkpoint_version(initial) != 13:
+        parser.error("Use a verified installation, its compiler, a ps2nr v13 checkpoint and a separate workspace")
     if args.api == "software":
         if args.adapter or args.low_power:
             parser.error("Software runs have no GPU selection")

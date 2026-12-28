@@ -80,9 +80,12 @@ that a fresh process can load the compiled programs before enabling play.
   release pedals before driving. A combined axis cannot give independent
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
-  quick state. Each disc region has its own quick saves. This build reads
-  v0.1.0 states; v0.1.0 cannot read the new states. Use the game's memory
-  card for progress across builds.
+  quick state. This experimental ps2nr build keeps its saves in
+  `quick-ps2nr-v13-SCUS_975.02/states` (US) and
+  `quick-ps2nr-v13-SCES_533.72/states` (Europe). Older quick saves stay
+  in their original folders. Load them in the version that created them
+  and save to the in-game memory card before switching builds. Quick
+  saves from v0.1.1 cannot load on this branch.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9

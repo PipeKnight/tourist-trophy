@@ -87,7 +87,7 @@ def main():
                 if (not loaded or Path(loaded[1]) != cache or
                         "Reusing verified EE build" not in text or
                         f"--memcard {cards[edition]} " not in log_text or
-                        f"--quick-dir {EUROPE if edition == EUROPE else data.name} " not in log_text):
+                        f"--quick-dir quick-ps2nr-v13-{edition} " not in log_text):
                     raise RuntimeError(f"Wrong card, quick saves or cache: {session}")
                 check_compiler(log_text, cache, False, 76 if edition == EUROPE else 75)
                 verify_session(session, edition)
