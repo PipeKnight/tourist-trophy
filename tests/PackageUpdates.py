@@ -1,0 +1,141 @@
+"""Use the packaged POSIX launchers with a synthetic disc reader, EE and erased cards."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root/"tools"))
+import desktop as app
+from check_install import check_launch_cache, check_setup_logs, player_hashes
+from check_runtime import fixture, launcher_arguments, ntsc_cycles, PAL_FIELD
+from probe import check_compiler
+
+builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
+cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
+
+
+def entries(build):
+    base = root/"local"/build
+    if sys.platform=="darwin":
+        name = "TouristTrophy.app/Contents/MacOS/TouristTrophy"
+        return base/"volume"/name,base/name
+    return base/"TouristTrophy-Linux-x64.AppImage",base/"TouristTrophy/AppRun"
+
+
+def verify_slot(slot, build, program):
+    assert app.valid(slot) and app.program_in(slot/"game")==program
+    marker = slot.parent/("src-"+builds[build])/".tt-backend"
+    assert marker.read_text().startswith(builds[build])
+    logs = [(slot/n).read_text(errors="replace") for n in ("warm.log","motegi.log","reload.log")]
+    check_setup_logs(*logs)
+    for log,frames in zip(logs,(5100 if program==app.EUROPE else 4500,6900,1),strict=True):
+        cycles = frames*PAL_FIELD if program==app.EUROPE else ntsc_cycles(frames)
+        assert f"{frames} frames, {cycles} cycles: frame limit reached" in log
+        assert "--memcard" not in log and "--load-state" not in log
+    check_compiler(logs[-1],slot/"vu",False,2)
+    assert not list(slot.rglob("*.ps2"))
+
+
+def check(stage):
+    data = stage/"player"
+    setup = data/"cache/setup"
+    (data/"mods").mkdir(parents=True)
+    (data/"mods/keep.txt").write_text("unchanged")
+    (data/"keys.ini").write_bytes(b"cross = P, Space\n")
+    for program,card in cards.items():
+        (stage/(program+".iso")).write_bytes(bytes(17*2048))
+        (stage/program).write_bytes(fixture(512 if program==app.EUROPE else 448))
+        (data/card).write_bytes(b"\xff"*(16384*528))
+        quick = data/program if program==app.EUROPE else data
+        (quick/"states").mkdir(parents=True)
+        (quick/"states/keep.txt").write_text(program)
+    reader = stage/"fixture reader"
+    reader.write_text('#!/bin/sh\nset -eu\nfile=${1%.iso}\ncp "$file" "$2/$(basename "$file")"\n'
+                      'cp "$(dirname "$0")/dependencies" "$2/dependencies.sha256"\n')
+    reader.chmod(0o755)
+    dependency = stage/"dependencies"
+    dependency.write_text("Synthetic EE fixture; no IOP dependencies\n")
+    protected = player_hashes(data)
+    slots, receipts = {}, {}
+
+    def snapshot():
+        return {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in setup.glob("*/ready.json")}
+
+    def run(build,program,action,*,image):
+        prepare = action=="prepare"
+        packed, unpacked = entries(build)
+        args = launcher_arguments(unpacked,stage/(program+".iso"),data)
+        command = [packed if image else unpacked,*args[0 if prepare else 1],
+                   "--disc-tool",reader,"--jobs","2","--api","software","--presentation","sdl"]
+        if not prepare:
+            command.extend(["--frames","10"])
+        print(build,program,action,"image" if image else "archive",flush=True)
+        before = set((data/"logs").glob("*.log"))
+        p = subprocess.run(command,cwd=stage,timeout=1400,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                           text=True,errors="replace")
+        logs = set((data/"logs").glob("*.log"))-before
+        assert protected==player_hashes(data)
+        if action=="refuse":
+            assert p.returncode and "Setup missing or incomplete" in p.stdout and not logs,p.stdout[-2500:]
+        else:
+            assert not p.returncode,p.stdout[-2500:]
+            if prepare:
+                assert not logs and p.stdout.count("Verified reuse of 2 compiled vector programs")==1
+                path, = snapshot().keys()-receipts.keys()
+                verify_slot(path.parent,build,program)
+                key = (build,program)
+                assert slots.setdefault(key,path.parent)==path.parent
+                receipts[path] = snapshot()[path]
+            else:
+                assert p.stdout.count("Reusing verified EE build and warmed VU cache")==1
+                session, = logs
+                slot = slots[build,program]
+                log = check_launch_cache(session,slot,program,2)
+                assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
+                assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
+                cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
+                assert f"10 frames, {cycles} cycles: frame limit reached" in log
+                assert "[window] presenting through SDL" in log
+        assert snapshot()==receipts and all(app.valid(p.parent) for p in receipts)
+
+    for build in builds:
+        for program in cards:
+            run(build,program,"refuse",image=False)
+            run(build,program,"prepare",image=True)
+            run(build,program,"direct",image=False)
+    assert len(set(slots.values()))==4
+    for program in cards:
+        old,new = (slots[build,program] for build in builds)
+        def units(slot):
+            return json.loads((slot/"game/translation.json").read_bytes())["units"]
+        assert units(old)==units(new) and app.fingerprint(old/"build"/app.RUNNER)!=app.fingerprint(new/"build"/app.RUNNER)
+        dependency.write_text("Changed synthetic IOP without changing the executable\n")
+        run("candidate",program,"refuse",image=True)
+        dependency.write_text("Synthetic EE fixture; no IOP dependencies\n")
+        saved = receipts.pop(new/"ready.json")[0]
+        inventory = json.loads(saved)
+        lib = next(new/k for k in inventory if k.startswith("vu/"))
+        lib.rename(stage/(program+".removed"))
+        unit = next((new/"game/generated").glob("unit_*.cpp"))
+        unit.write_bytes(b"damaged")
+        (new/"build"/app.RUNNER).rename(stage/(program+".runner"))
+        run("candidate",program,"refuse",image=False)
+        run("previous",program,"direct",image=True)
+        run("candidate",program,"prepare",image=False)
+        assert units(old)==units(new) and app.fingerprint(unit)==inventory[unit.relative_to(new).as_posix()]
+        run("candidate",program,"direct",image=True)
+        run("previous",program,"direct",image=False)
+        run("candidate",program,"direct",image=False)
+    assert len(list((data/"logs").glob("*.log")))==12
+    print("Four distinct slots, four cold builds, two repairs, eight rejected launches and 12 verified sessions.")
+    print("Both erased cards mounted unchanged. The synthetic program does no card I/O.")
+
+
+if __name__=="__main__":
+    if not __debug__:
+        raise SystemExit("Require assertions")
+    with tempfile.TemporaryDirectory(prefix="TT [QA] ",dir=root/"local") as name:
+        check(Path(name))

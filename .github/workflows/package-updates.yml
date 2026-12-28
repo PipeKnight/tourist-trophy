@@ -1,0 +1,81 @@
+name: Prepare, upgrade, roll back and repair both packaged regions
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/PackageUpdates.py, .github/workflows/package-updates.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profiles:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - host: ubuntu-24.04
+            previous: '18009777942'
+            original: 2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb
+            candidate: '18011258998'
+            updated: fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761
+          - host: macos-26
+            previous: '18010282951'
+            original: 8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6
+            candidate: '18013600669'
+            updated: f41bfe66ca2b24c6d39318bfa2d9ab3a87c2134ed2dd6692bfd1b50918f34992
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 35
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify original archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/artifacts"
+          gh api "$api/${{ matrix.previous }}/zip" > previous.zip
+          gh api "$api/${{ matrix.candidate }}/zip" > candidate.zip
+          echo '${{ matrix.original }}  previous.zip' | shasum -a 256 -c -
+          echo '${{ matrix.updated }}  candidate.zip' | shasum -a 256 -c -
+          mkdir -p local
+          for name in previous candidate; do
+            unzip -q "$name.zip" -d "local/$name"
+            (cd "local/$name" && shasum -a 256 -c SHA256SUMS)
+          done
+      - name: Compare original entry points on one profile
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            test "$(uname -m)" = arm64
+            command -v ninja || brew install ninja
+            brew list sdl2 >/dev/null 2>&1 || brew install sdl2
+            export CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"
+            trap 'for f in local/*/volume; do hdiutil detach -quiet "$f"; done' EXIT
+            for name in previous candidate; do
+              dir="$PWD/local/$name"
+              hdiutil attach -readonly -nobrowse -mountpoint "$dir/volume" "$dir"/*.dmg
+              unzip -q "$dir"/*-macOS-arm64.zip -d "$dir"
+              codesign --verify --strict "$dir/TouristTrophy.app"
+              diff -qr "$dir/volume/TouristTrophy.app" "$dir/TouristTrophy.app"
+            done
+          else
+            sudo apt-get update
+            sudo apt-get install -y libsdl2-dev ninja-build
+            for name in previous candidate; do
+              (cd "local/$name" && tar -xzf *.tar.gz && chmod +x *.AppImage)
+            done
+          fi
+          python -uB tests/PackageUpdates.py
