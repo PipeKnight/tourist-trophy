@@ -1,0 +1,17 @@
+name: Check search history at the ring capacity boundary
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: ['tests/RetainedAudio.*', .github/workflows/retained-audio.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/RetainedAudio.py local/runtime/host
