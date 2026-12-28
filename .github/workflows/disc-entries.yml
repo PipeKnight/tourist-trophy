@@ -2,7 +2,7 @@ name: Both packaged disc readers and profile commands with synthetic sprites
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/DiscEntries.py, .github/workflows/disc-entries.yml]
+    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, .github/workflows/disc-entries.yml]
 permissions:
   contents: read
   actions: read
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        host: [ubuntu-24.04, windows-2022, macos-15]
+        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.host }}
     timeout-minutes: 35
     env:
@@ -73,4 +73,4 @@ jobs:
             sudo apt-get install -y libsdl2-dev ninja-build
             (cd "$dir" && tar -xzf *.tar.gz && chmod +x *.AppImage)
           fi
-          python -uB tests/DiscEntries.py
+          python -uB "tests/${{ contains(github.event.head_commit.message, '[recovery]') && 'DiscRecovery' || 'DiscEntries' }}.py"
