@@ -5,6 +5,7 @@ on:
     paths: [tests/WindowsLock.py, tools/desktop.py]
 permissions:
   contents: read
+  actions: read
 jobs:
   byte-lock:
     runs-on: windows-2022
@@ -17,3 +18,34 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -uB tests/WindowsLock.py
+      - name: Compare both embedded launcher scripts using real competing processes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -uB - <<'PY'
+          import hashlib, io, json, os, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          from launcher_zip import open_zip
+          for artifact, run, revision, digest in (
+              (18048873120, 52291164676, "485a9dab1b0a8ebe9670911d0e7242a17626ee43",
+               "8fc52dc7c8e44215478d4c589e5d271e33c32de231393beb0abc0f540a25f209"),
+              (18055820720, 52303923398, "2ae608578b20c578bc538af73a1c4df1714a2a1f",
+               "20421d597df0df052591b3717a035af35542e9259c616d86ebe4891110cd72a6")):
+              api = ["gh", "api", f"repos/PipeKnight/tourist-trophy/actions/artifacts/{artifact}"]
+              record = json.loads(subprocess.check_output(api))
+              assert record["workflow_run"]["id"] == run and record["workflow_run"]["head_sha"] == revision
+              data = subprocess.check_output([*api[:-1], api[-1]+"/zip"])
+              assert hashlib.sha256(data).hexdigest() == digest
+              with tempfile.TemporaryDirectory(prefix="TT [lock] ") as tmp:
+                  with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                      exe = Path(archive.extract("TouristTrophy-Windows-x64.exe", tmp))
+                  with open_zip(exe) as z:
+                      z.extractall(tmp)
+                  tools = Path(tmp).resolve()/"tools"
+                  for script in tools.glob("*.py"):
+                      assert script.read_bytes() == subprocess.check_output(["git","show",revision+":tools/"+script.name])
+                  subprocess.run([sys.executable, "-uB", "tests/WindowsLock.py"], check=True,
+                                 env=dict(os.environ, TT_LOCK_TOOLS=str(tools)))
+          PY
