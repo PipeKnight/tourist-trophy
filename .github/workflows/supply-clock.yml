@@ -1,25 +1,21 @@
-name: Compare one-sample deadlines on shifted audio clocks
+name: Check low reserve across a full cycle of PAL fields
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/SupplyClock.py, tests/SupplyClock.cpp, tests/AcceptedAudio.py, tests/AcceptedAudio.cpp, tests/InspectDeadline.py, .github/workflows/supply-clock.yml]
+    paths: [tests/FieldCycle.py, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/InspectDeadline.py local/runtime/host
-      - run: |
-          python3 -uB - <<'PY'
-          import sys
-          from pathlib import Path
-          sys.path.insert(0,"tests")
-          import InspectDeadline, CheckArrival
-          CheckArrival.run(Path("local/runtime/host"),"jitter",InspectDeadline.guarded)
-          PY
+      - run: python3 -uB tests/FieldCycle.py local/runtime/host focus
+      - run: python3 -uB tests/FieldCycle.py local/runtime/host jitter
+      - run: python3 -uB tests/FieldCycle.py local/runtime/host longer
+      - run: python3 -uB tests/FieldCycle.py local/runtime/host transition
+      - run: python3 -uB tests/FieldCycle.py local/runtime/host edges
