@@ -2,7 +2,7 @@ name: Check search history at the ring capacity boundary
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/RetainedAudio.*', 'tests/DeviceDepth.*', .github/workflows/retained-audio.yml]
+    paths: ['tests/RetainedAudio.*', 'tests/DeviceDepth.*', 'tests/AccountingProgress.*', .github/workflows/retained-audio.yml]
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/DeviceDepth.py local/runtime/host
-      - if: "!contains(github.event.head_commit.message, '[depth-only]')"
+      - run: python3 -uB tests/AccountingProgress.py local/runtime/host
+      - if: "!contains(github.event.head_commit.message, '[progress-only]')"
+        run: python3 -uB tests/DeviceDepth.py local/runtime/host
+      - if: "!contains(github.event.head_commit.message, '[depth-only]') && !contains(github.event.head_commit.message, '[progress-only]')"
         run: python3 -uB tests/RetainedAudio.py local/runtime/host
