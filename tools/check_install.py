@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
-from probe import check_compiler
+from probe import check_compiler, check_load, compiled_batches
 from retail_clocks import Observations, check_cycles
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
@@ -25,6 +25,46 @@ def player_hashes(data):
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
 
 
+def check_route(text, program, frames, pictures, route):
+    """Only one cardless boot can supply the timing and coverage for a route."""
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--frames") != 1 or args[-1] == "--frames" or
+            args[args.index("--frames")+1] != str(frames) or
+            "--memcard" in args or "--load-state" in args or "[mc] card in slot" in text or
+            args.count("--press") != len(route) or
+            [v for k,v in zip(args,args[1:]) if k == "--press"] != list(route) or
+            (pictures and (reports != [f"{pictures} new pictures in {frames} refreshes"] or
+                           text.count("new pictures in") != 1))):
+        raise RuntimeError(f"Unexpected {program} setup route at {frames} frames")
+    return args
+
+
+def setup_attempt(text, args, reload):
+    """Match the temporary directory and VU worker across all three boots."""
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", text, re.M)
+    workers = re.findall(r"^\[vu-live [^\]\r\n]+\] compiling vector programs .+, into (.+)$", text, re.M)
+    if len(settings) != 1 or len(workers) != 1 or args.count("--no-record") != 1:
+        raise RuntimeError("Missing or repeated setup environment, worker or recording flag")
+    flags = settings[0].split()
+    required = {"PS2_EE_LIVE": "0", "PS2_VU_LIVE_DRAIN": "1", "PS2_VU_LIVE": "vu"}
+    if reload:
+        required["PS2_GS"] = "cpu"
+    for key, value in required.items():
+        if [f for f in flags if f.startswith(key + "=")] != [key + "=" + value]:
+            raise RuntimeError(f"Expected {key}={value} during setup")
+    for flag in ("--game-dir", "--quick-dir"):
+        if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag)+1].startswith("--"):
+            raise RuntimeError(f"Expected one setup {flag}")
+    stage = args[args.index("--game-dir")+1]
+    if stage != args[args.index("--quick-dir")+1]:
+        raise RuntimeError("Different temporary game and Quick directories")
+    return stage, Path(workers[0])
+
+
 def verify_preparation(slot, *, observations=None):
     """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
     program = program_in(slot / "game")
@@ -35,33 +75,32 @@ def verify_preparation(slot, *, observations=None):
         first = (4500, 4494, LAGUNA)
         motegi, count, total = (6900, 6894), 69, 75
 
+    attempts = set()
+
     def boot(name, frames, pictures, route):
-        text = (slot / name).read_text(errors="replace")
-        starts = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
-        args = starts[0].split() if len(starts) == 1 else []
-        if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
-                [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
-                args.count("--frames") != 1 or args[-1] == "--frames" or
-                args[args.index("--frames")+1] != str(frames) or
-                "--memcard" in text or "--load-state" in text or
-                re.findall(r"--press (\S+)", text) != list(route) or
-                (pictures and f"[pace] {pictures} new pictures in {frames} refreshes" not in text)):
-            raise RuntimeError(f"Unexpected {program} setup route: {slot / name}")
+        text = (slot / name).read_text(encoding="utf-8", errors="replace")
+        args = check_route(text, program, frames, pictures, route)
+        attempts.add(setup_attempt(text, args, name == "reload.log"))
         check_cycles(text, program, name, frames, observations=observations)
         return text
 
     start = boot("warm.log", *first)
     second = boot("motegi.log", *motegi, cardless_motegi(program))
     reload = boot("reload.log", 1, 0, ())
-    batches = r"\[vu-live \+[\d.]+s\] (\d+) new vector programs compiled in [^\n]+, switched in\n"
-    initial = list(map(int, re.findall(batches, start)))
-    added = list(map(int, re.findall(batches, second)))
-    if ("compiled vector programs from" in start or sum(initial) != count or sum(added) != total - count or
-            f"loaded {count} compiled vector programs from {len(initial)} files in " not in second or
+    if len(attempts) != 1 or next(iter(attempts))[1] != slot / "vu":
+        raise RuntimeError(f"Different setup attempts or VU caches: {slot}")
+    initial = [int(n) for _, n in compiled_batches(start)]
+    added = [int(n) for _, n in compiled_batches(second)]
+    check_load(start, slot / "vu", 0)
+    check_load(second, slot / "vu", len(initial), count)
+    if (sum(initial) != count or sum(added) != total - count or
+            start.count("new vector programs compiled") != len(initial) or
+            second.count("new vector programs compiled") != len(added) or
             len(initial) + len(added) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
             list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
     check_compiler(reload, slot / "vu", False, total)
+    verify_libraries(slot)
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
 
 
@@ -83,14 +122,18 @@ def check_launch_cache(log, slot, program, count, *, isolated=True):
     if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
         raise RuntimeError(f"Unexpected vector cache: {log}")
     check_compiler(text, slot / "vu", False, count)
+    verify_libraries(slot)
+    return text
+
+
+def verify_libraries(slot):
     try:
         receipt = json.loads((slot / "ready.json").read_bytes())
         actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
     except (OSError, ValueError) as err:
-        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {slot}") from err
     if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
-        raise RuntimeError(f"Vector cache differs from receipt: {log}")
-    return text
+        raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
 def verify_session(log, program=USA, *, legacy=False, observations=None):
@@ -115,6 +158,8 @@ def verify_session(log, program=USA, *, legacy=False, observations=None):
     reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
     if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or "--load-state" in args or
             [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != "600" or
+            args.count("--no-record") != 1 or "--press" in args or
             args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
             reports != [f"{pictures} new pictures in 600 refreshes"]):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")

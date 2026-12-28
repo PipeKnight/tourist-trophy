@@ -30,15 +30,20 @@ class PackageEntries(unittest.TestCase):
                 vu.mkdir()
                 for n in (1, 2):
                     (vu / f"0000000{n}-batch{desktop.LIB}").write_bytes(b"fixture")
+                (slot / "ready.json").write_text(json.dumps({
+                    "vu/" + p.name: desktop.fingerprint(p) for p in vu.iterdir()}))
                 for name, frames, route, loaded, built in (
                         ("warm.log", first, inputs, 0, count),
                         ("motegi.log", 6900, cardless_motegi(program), count, total-count),
                         ("reload.log", 1, (), total, 0)):
                     cmd = f"ps2run {program} --disc test.iso {desktop.video_mode(program)} --frames {frames}"
+                    cmd += " --game-dir tmp123 --quick-dir tmp123 --no-record"
                     text = f"[run] started with: {cmd}" + "".join(f" --press {x}" for x in route) + "\n"
+                    text += "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_VU_LIVE_DRAIN=1 PS2_VU_LIVE=vu PS2_GS=cpu\n"
                     if loaded:
                         text += (f"[vu-live +0.2s] loaded {loaded} compiled vector programs "
-                                 f"from {1 if built else 2} files in {vu}\n")
+                                  f"from {1 if built else 2} files in {vu}\n")
+                    text += f"[vu-live +0.2s] compiling vector programs with clang, into {vu}\n"
                     if built:
                         text += (f"[vu-live +0.3s] {built} new vector programs compiled in 0.1 s, switched in\n"
                                  f"[pace] {frames-(6 if program==desktop.USA else 5)} new pictures in {frames} refreshes\n")
@@ -65,6 +70,41 @@ class PackageEntries(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "Unexpected"):
                     verify_preparation(slot, observations=Observations())
                 V13_CYCLES.clear()
+                for library in vu.iterdir():
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        verify_preparation(slot, observations=Observations())
+                    library.write_bytes(b"fixture")
+                for name in ("warm.log","motegi.log","reload.log"):
+                    report = slot / name
+                    good = report.read_text()
+                    report.unlink()
+                    with self.assertRaises(FileNotFoundError):
+                        verify_preparation(slot, observations=Observations())
+                    corrupt = [good.replace("--frames", "--pal --frames"),
+                               good.replace("tmp123", "tmp321"),
+                               good.replace("--quick-dir tmp123", "--quick-dir other"),
+                               good.replace("--no-record", "--memcard other.ps2"),
+                               good.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
+                               good.replace("PS2_VU_LIVE_DRAIN=1", "PS2_VU_LIVE_DRAIN=1 PS2_VU_LIVE_DRAIN=0"),
+                               good.replace("into ", "into wrong-"),
+                               good+"[mc] card in slot 1: other.ps2\n"]
+                    if name != "reload.log":
+                        corrupt += [good+"[pace] 1 new pictures in 2 refreshes\n",
+                                    good.replace("--press", "--other", 1) + "--press " + inputs[0] + "\n",
+                                    good+"[vu-live +0.3s] 2 new vector programs compiled in 0.1 s\n",
+                                    good.replace("0.1 s, switched in", "broken, switched in")]
+                    else:
+                        corrupt.append(good.replace("PS2_GS=cpu", "PS2_GS=gpu"))
+                    if name != "warm.log":
+                        loaded, = [s for s in good.splitlines() if "compiled vector programs from" in s]
+                        corrupt += [good+loaded+"\n", good.replace(str(vu), "other"),
+                                    good.replace(loaded+"\n", "") + loaded+"\n"]
+                    for bad in corrupt:
+                        report.write_text(bad)
+                        with self.assertRaises(RuntimeError):
+                            verify_preparation(slot, observations=Observations())
+                    report.write_text(good)
                 for bad in (text*2, text.replace("--frames 1","--frames 2"),
                             text.replace("--disc","--disc test.iso --disc"),
                             text.replace("--disc","--load-state newest --disc"),
@@ -84,7 +124,7 @@ class PackageEntries(unittest.TestCase):
                 V13_CYCLES[program,"card",600] = 123456
                 mount = f"[mc] card in slot 1: {data / card}\n"
                 reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
-                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card} --frames 600 --no-record\n"
                         f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
                         f"{mount}[pace] {pictures} new pictures in 600 refreshes\n"
                         "[ee] stopped after 600 frames, 123456 cycles: frame limit reached\n"
@@ -101,7 +141,10 @@ class PackageEntries(unittest.TestCase):
                             text + reads.replace("0 page writes","1 page writes"),
                             text + f"[mc] card file written: {data / card}\n",
                             text + lines[0], text.replace(mode, "--ntsc --pal"),
-                            text.replace(mode, mode + " --load-state newest"),
+                             text.replace(mode, mode + " --load-state newest"),
+                             text.replace("--frames 600", "--frames 599"),
+                             text.replace("--frames 600", "--frames 600 --frames 600"),
+                             text.replace("--no-record", "--press 400:cross:12"),
                             text.replace("--memcard " + card, "--memcard other.ps2"),
                             text + lines[3].replace("600 refreshes", "599 refreshes"),
                             text + lines[4].replace("600 frames", "599 frames"),
@@ -121,10 +164,12 @@ class PackageEntries(unittest.TestCase):
             library.write_bytes(b"fixture")
             (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
             log = slot / "session.log"
-            (slot / "warm.log").write_text(
-                f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
+            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500"
+                + "".join(f" --press {x}" for x in LAGUNA) + "\n"
                 "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
+                "[pace] 4494 new pictures in 4500 refreshes\n"
                 "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
+            (slot / "warm.log").write_text(warm)
             for program, count, card, quick in (
                     (desktop.USA, 69, "TouristTrophy.ps2", "player"),
                     (desktop.USA, 75, "TouristTrophy.ps2", "player"),
@@ -151,7 +196,19 @@ class PackageEntries(unittest.TestCase):
                         with self.assertRaises(RuntimeError):
                             check_upgrade.verify_launch(log, slot, program)
                     log.write_text(command + loaded, encoding="utf-8")
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        check_upgrade.verify_launch(log, slot, program)
+                    library.write_bytes(b"fixture")
+                    with self.assertRaises(ValueError):
+                        check_upgrade.verify_launch(log, slot, program, isolated=True, shared_v13=True)
                     if count == 69:
+                        for bad in (warm.replace("--ntsc", "--pal"), warm.replace("4500", "4499", 1),
+                                    warm + warm.splitlines()[0] + "\n", warm + warm.splitlines()[-1] + "\n"):
+                            (slot / "warm.log").write_text(bad)
+                            with self.assertRaises((RuntimeError, ValueError)):
+                                check_upgrade.verify_launch(log, slot, program)
+                        (slot / "warm.log").write_text(warm)
                         with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
                             check_upgrade.verify_launch(log, slot, program, shared_v13=True)
                         continue

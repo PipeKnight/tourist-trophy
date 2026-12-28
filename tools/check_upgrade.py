@@ -6,13 +6,17 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, check_route, player_hashes, verify_preparation, verify_session
 from probe import check_compiler
+from retail_clocks import check_cycles
+from routes import LAGUNA
 
 
 def verify_launch(log, slot, program, *, isolated=False, shared_v13=False):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
     pal = program == EUROPE
+    if isolated and shared_v13:
+        raise ValueError("Choose one Quick directory layout")
     legacy = not (isolated or shared_v13)
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
     count = 76 if pal else 75
@@ -21,8 +25,9 @@ def verify_launch(log, slot, program, *, isolated=False, shared_v13=False):
     if legacy and not pal and not motegi and not reload:
         warm = (slot / "warm.log").read_text(encoding="utf-8", errors="replace")
         count, _ = check_compiler(warm, slot / "vu", True)
-        if (count != 69 or f" {program} --disc " not in warm or
-                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached" not in warm):
+        check_route(warm, program, 4500, 4494, LAGUNA)
+        check_cycles(warm, program, "warm.log", 4500, legacy_cycles=22118473697)
+        if count != 69:
             raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
