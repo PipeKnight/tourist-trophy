@@ -59,7 +59,15 @@ original checklist link. Results below identify the build tested.
   each passed four slots, eight direct starts, six startup loads and
   ten live loads. Both comparison records survived rollback. The second
   entry point reused each installation without scanning the volume again.
-  Apple Silicon remains open for this synthetic update test.
+  The first [Apple job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794700170)
+  received no runner. The retry remains open.
+- [x] **Retail test tools, December 28:** [Ubuntu job 161828726478](https://github.com/PipeKnight/tourist-trophy/actions/runs/52324893123/job/161828726478)
+  passed 57 Python tests. The tree comparison against `2ae6085` allowed
+  changes only to the report, test files, six QA scripts and the workflow.
+  The new controls rejected a second card mount, replacement of all four
+  card copies together, altered input, state, image and PCM files, and a
+  WAV header claiming a missing stereo frame. Four identical unverified
+  stops still exited 3. This job used synthetic data and built no packages.
 - [x] **Waiting for Windows setup:** [two real processes](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225153/job/161778722693)
   exercised the embedded scripts from both EXEs. With an accelerated
   waiter clock, `485a9da` timed out at 1,800 seconds despite a new VU
