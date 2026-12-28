@@ -153,7 +153,7 @@ def check(stage):
     def launch(build, program, action, archive=False):
         binaries, _, profile, digest = packages[build]
         # Both sets of arguments were compared above, including the program arrays.
-        prepare = action == "prepare"
+        prepare = action in ("prepare", "reuse")
         spec = profile["prepare" if prepare else "start"]
         replacements = {"{input:game}": str(discs[program]), "{data}": str(data),
                         "{data}/cache/setup": f"{data}/cache/setup"}
@@ -176,6 +176,13 @@ def check(stage):
             if cold_tools:
                 assert not (data / "cache/portable/llvm-mingw/bin/clang++.exe").exists()
             print("Refused:", expected)
+        elif action == "reuse":
+            assert build == "volume" and not p.returncode and not logs, p.stdout[-2500:]
+            assert p.stdout.count("Reusing verified EE build and warmed VU cache") == 1
+            assert p.stdout.count("WARNING: The game data on this disc image") == 1
+            assert "Checking the game data on the disc image:" not in p.stdout
+            assert setup / f"disc-contents-{program}.json" in comparisons
+            verify_slot(slots[build, program], build, program)
         elif prepare:
             assert not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
@@ -286,6 +293,11 @@ def check(stage):
             quick(build, program, "save", 3 if build == "released" else 4)
     for build in packages:
         for program in reversed(cards):
+            if build == "volume":
+                # The published release just loaded a new state in each
+                # region. Reopen setup via the other entry point before
+                # moving forward. Both comparison records must survive.
+                launch(build, program, "reuse", True)
             launch(build, program, "direct")
             quick(build, program, "startup", 4)
             quick(build, program, "live", 4)
