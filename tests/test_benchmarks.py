@@ -11,12 +11,50 @@ from tools import desktop  # make the standalone tool imports available
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
-from check_install import verify_preparation, verify_session
+from check_install import preserve_preparation, verify_preparation, verify_session
 from retail_clocks import Observations, V13_CYCLES, check_cycles
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
 class PackageEntries(unittest.TestCase):
+    def test_setup_evidence_survives_repair(self):
+        import ps2nr_sdk as sdk
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / ("src-" + "a"*12)
+            source.mkdir()
+            (source / ".tt-backend").write_text("a"*64 + "-linux")
+            (source / "PIPEKNIGHT").write_text(f"{sdk.GAME}\n{sdk.REV}\n")
+            path = source / "test.cpp"
+            path.write_bytes(b"fixture")
+            slot = root / "slot"
+            slot.mkdir()
+            receipt = slot / "ready.json"
+            receipt.write_bytes(b"{}")
+            capture = Observations()
+            with patch.dict(sdk.SOUND_SOURCES, {path.name:desktop.fingerprint(path)}, clear=True):
+                for stage in ("initial", "repaired"):
+                    for name in ("warm.log", "motegi.log", "reload.log"):
+                        log = slot / name
+                        log.write_bytes(stage.encode() + b"\r\n")
+                        capture.record(log.read_text(), desktop.USA, name, 1, 7)
+                    preserve_preparation(slot, root / stage, capture, (path, receipt))
+                    with self.assertRaises(FileExistsError):
+                        preserve_preparation(slot, root / stage, capture, (path, receipt))
+                    receipt.write_bytes(b'{"new": 1}')
+                self.assertEqual((root / "initial/ready.json").read_bytes(), b"{}")
+                self.assertEqual((root / "initial/reload.log").read_bytes(), b"initial\r\n")
+                proof = json.loads((root / "repaired/evidence.json").read_text())
+                self.assertEqual(proof["observations"], capture.rows[3:])
+                self.assertEqual(proof["files"]["reload.log"], desktop.fingerprint(log))
+                log.write_bytes(b"changed")
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    preserve_preparation(slot, root / "bad", capture, (path,))
+                path.write_bytes(b"legacy")
+                with self.assertRaisesRegex(RuntimeError, "pinned"):
+                    preserve_preparation(slot, root / "bad", capture, (path,))
+                self.assertFalse((root / "bad").exists())
+
     def test_clock_observations(self):
         for program, first, inputs, count, total in (
                 (desktop.USA, 4500, LAGUNA, 69, 75),

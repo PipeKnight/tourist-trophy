@@ -215,7 +215,11 @@ to the earlier launcher in a cross-version comparison.
 
 To collect the initial stops, add `--observe-clocks` to `check_install.py`
 or `check_resume_input.py`. The installer records warm-up, Motegi, CPU
-reload and card boot twice each, including repair. The input check records
+reload and card boot twice each, including repair. Before repair overwrites
+the setup logs, the installer checks the SDK revision and the four patched
+sound and state files. It keeps both sets of raw setup logs, receipts,
+launcher digests and observations in `initial-setup` and `repaired-setup`
+under the private QA directory. The input check records
 the four final ride stops. Each line contains a digest of the decoded log
 with normalized line endings. A complete, consistent collection exits
 with code 3 and leaves the reference table untouched. Retain the logs,

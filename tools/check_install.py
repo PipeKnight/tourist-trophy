@@ -1,5 +1,6 @@
 """Cold install, warm start and damaged-cache repair in a new disposable profile."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -102,6 +103,40 @@ def verify_preparation(slot, *, observations=None):
     check_compiler(reload, slot / "vu", False, total)
     verify_libraries(slot)
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
+
+
+def preserve_preparation(slot, destination, observations, launchers):
+    """Keep the original logs and receipt before repair replaces them."""
+    from ps2nr_sdk import GAME, REV, SOUND_SOURCES
+
+    source, = slot.parent.glob("src-*/.tt-backend")
+    revision = source.read_text(encoding="ascii")
+    if (source.parent.name != "src-" + revision[:12] or
+            not re.fullmatch(r"[a-f0-9]{64}-(win32|darwin|linux)", revision) or
+            (source.parent / "PIPEKNIGHT").read_text().splitlines() != [GAME, REV] or
+            any(fingerprint(source.parent / name) != expected for name, expected in SOUND_SOURCES.items())):
+        raise RuntimeError("Expected the pinned ps2nr SDK with the v13 sound patch")
+    rows = observations.rows[-3:]
+    if [r["route"] for r in rows] != ["warm.log", "motegi.log", "reload.log"]:
+        raise RuntimeError("Incomplete preparation observations")
+    payloads = {"ready.json": (slot / "ready.json").read_bytes()}
+    for row in rows:
+        name = row["route"]
+        payloads[name] = (slot / name).read_bytes()
+        text = payloads[name].decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != row["log_sha256"]:
+            raise RuntimeError(f"Preparation log changed after observation: {name}")
+    proof = dict(slot=slot.name, sdk=REV, revision=revision, observations=rows,
+                 launchers=[fingerprint(p) for p in launchers],
+                 files={k: hashlib.sha256(v).hexdigest() for k,v in payloads.items()})
+    destination.mkdir()
+    for name, data in payloads.items():
+        target = destination / name
+        target.write_bytes(data)
+        if fingerprint(target) != proof["files"][name]:
+            raise RuntimeError(f"Could not preserve {name}")
+    (destination / "evidence.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print(f"Preserved setup observations in {destination}", flush=True)
 
 
 def check_launch_cache(log, slot, program, count, *, isolated=True):
@@ -312,6 +347,8 @@ def main():
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
     verify_preparation(slot, observations=observations)
+    if observations is not None:
+        preserve_preparation(slot, root / "initial-setup", observations, (portable, args.archive))
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
                                (installed, "direct", ("--direct", "--frames", "600", "--controls",
@@ -334,6 +371,8 @@ def main():
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
     verify_preparation(slot, observations=observations)
+    if observations is not None:
+        preserve_preparation(slot, root / "repaired-setup", observations, (portable, args.archive))
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     logs = sorted((data / "logs").glob("*.log"))
     if len(logs) != 2:
