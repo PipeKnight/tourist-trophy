@@ -21,13 +21,14 @@ jobs:
   native:
     strategy:
       fail-fast: false
-      # At most five compiler workers; leave one for a serial QA build.
-      max-parallel: 2
+      # Use one host at a time for the concurrent mixer and package checks.
+      max-parallel: ${{ github.ref == 'refs/heads/qa/audio-accounting' && 1 || 2 }}
       matrix:
-        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
+        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner || (github.ref == 'refs/heads/qa/audio-accounting' && 'macos-15') || 'macos-26' }}"]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
+      TT_WINDOWS_JOBS: ${{ github.ref == 'refs/heads/qa/audio-accounting' && '2' || '3' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -58,7 +59,7 @@ jobs:
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          python tools/build.py --tools-only --jobs 3
+          python tools/build.py --tools-only --jobs %TT_WINDOWS_JOBS%
       - name: Build Linux x64 and macOS arm64 tools
         if: runner.os != 'Windows'
         run: |
@@ -130,7 +131,7 @@ jobs:
           if ([ToolIntegrity]::Matches($probe, 'ninja')) { throw 'Corrupt tool accepted' }
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
           $env:CXX = 'clang++'
-          python local/support/tools/check_runtime.py local/desktop
+          python local/support/tools/check_runtime.py local/desktop --jobs $env:TT_WINDOWS_JOBS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$tools/python/python.exe" -I -B tests/WindowsSetup.py local/support
       - name: Attest public main builds
