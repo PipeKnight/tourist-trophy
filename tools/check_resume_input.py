@@ -1,16 +1,42 @@
 """Verify released throttle after F8 and a fresh load in a private Laguna or Tsukuba ride."""
 import argparse
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
+from check_install import verify_preparation
 from check_quick_saves import pcm
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, verify
+
+
+def stop_cycles(log, end):
+    stops = re.findall(r"^\[ee\] stopped after (.*)$", log, re.M)
+    if len(stops) == 1:
+        match = re.fullmatch(rf"{end} frames, ([1-9][0-9]*) cycles: frame limit reached", stops[0])
+        if match:
+            return int(match[1])
+    raise RuntimeError(f"Expected a single frame-limit stop at {end}")
+
+
+def observe(stage, program, end, results):
+    """Keep unknown clocks separate from passing regression tests."""
+    if set(results) != {"rewind", "neutral", "held", "idle"}:
+        raise RuntimeError("Missing resume-input control")
+    evidence = dict(program=program, end=end, runs=results)
+    with (stage / "observations.json").open("x", encoding="utf-8") as file:
+        json.dump(evidence, file, indent=2)
+    clocks = {row["cycles"] for row in results.values()}
+    if len(clocks) != 1:
+        raise RuntimeError(f"Resume-input clocks disagree: {results}")
+    print(f"Unverified {program} observation: {end} frames, {clocks.pop()} cycles, four stops")
+    raise SystemExit(3)
 
 
 def main():
@@ -22,6 +48,8 @@ def main():
     parser.add_argument("--api", choices=("vulkan", "dx12", "metal", "software"), required=True)
     parser.add_argument("--adapter", help="expected hardware name substring, required for GPU runs")
     parser.add_argument("--low-power", action="store_true")
+    parser.add_argument("--observe-clocks", action="store_true",
+                        help="measure four stops on a newly prepared build; exits 3 even when they agree")
     args = parser.parse_args()
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     slot, disc, initial, work = (p.resolve(strict=True) for p in (args.slot, args.disc, args.state, args.work))
@@ -36,13 +64,16 @@ def main():
     pal = program == EUROPE
     start, samples, cycles = (4290, 960, 26719096367) if pal else (4050, 800, 21086281697)
     save, load, end = start + 120, start + 180, start + 240
+    results = {}
+    if args.observe_clocks:
+        verify_preparation(slot)
     stage = Path(tempfile.mkdtemp(dir=work, prefix="resume-input-"))
     print(stage, flush=True)
     protected = {p: fingerprint(p) for p in (slot / "ready.json", initial)}
     shutil.copytree(slot / "vu", stage / "vu", ignore=shutil.ignore_patterns("work-*"))
     settings = environment(stage, compiler, "auto" if args.api == "metal" else args.api)
     settings.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_BEEP="1",
-                    PS2_NO_LOG_COPY="1", PS2_DUMP_AUDIO="chip.wav")
+                    PS2_NO_LOG_COPY="1", PS2_VU_LIVE_JOBS="1", PS2_DUMP_AUDIO="chip.wav")
     if args.low_power:
         settings["PS2_GPU_LOW_POWER"] = "1"
 
@@ -66,9 +97,10 @@ def main():
         check_compiler(log, stage / "vu", False, 76 if pal else 75)
         frames = end - save + (load - start if rewind else 0)
         audio = pcm(out)
+        actual = stop_cycles(log, end)
         if (len(audio) != frames * samples * 4 or f"[pace] {frames} new pictures in {frames} refreshes" not in log or
                 f"[state] loaded frame {start if rewind else save}" not in log.splitlines() or
-                f"[ee] stopped after {end} frames, {cycles} cycles:" not in log or "[mc] card in slot" in log):
+                (not args.observe_clocks and actual != cycles) or "[mc] card in slot" in log):
             raise RuntimeError(f"Unexpected playback length, state or card in {out}")
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
@@ -76,6 +108,9 @@ def main():
                 raise RuntimeError(f"Expected F8 to restore this ride's F5 file: {out}")
             protected[saved] = fingerprint(saved)
         images = [fingerprint(out / f"frame_{n:05d}.ppm") for n in range(save + 15, end + 1, 15)]
+        if args.observe_clocks:
+            results[name] = dict(cycles=actual, log=fingerprint(out / "boot.log"), images=images,
+                                 audio=fingerprint(out / "chip.wav"), state=protected[state])
         return images, audio[-(end - save) * samples * 4:]
 
     # Release on the first frame after saving. F8 should sample that same neutral
@@ -100,6 +135,8 @@ def main():
             failures.append(f"{action}: " + ("retained saved throttle" if result == held else "unexpected output"))
     if failures:
         raise RuntimeError("; ".join(failures))
+    if args.observe_clocks:
+        observe(stage, program, end, results)
 
 
 if __name__ == "__main__":

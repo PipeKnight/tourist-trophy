@@ -13,13 +13,38 @@ from tools import desktop  # make the standalone tool imports available
 from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
-from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
+from tools import check_motegi, check_movie, check_quick_saves, check_resume_input, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
 
 
 class PackageEntries(unittest.TestCase):
+    def test_resume_observations_cannot_certify_themselves(self):
+        for program, end, cycles in ((desktop.USA, 4290, 21086281697), (desktop.EUROPE, 4530, 26719096367)):
+            text = f"[ee] stopped after {end} frames, {cycles} cycles: frame limit reached\n"
+            self.assertEqual(check_resume_input.stop_cycles(text, end), cycles)
+            for bad in (text + text, "", text.replace(str(end), str(end+1)),
+                        text.replace("frame limit reached", "missing code"), text.replace(str(cycles), "0")):
+                with self.assertRaises(RuntimeError):
+                    check_resume_input.stop_cycles(bad, end)
+            with tempfile.TemporaryDirectory() as tmp:
+                stage = Path(tmp)
+                runs = {run: {"cycles": cycles} for run in ("rewind", "neutral", "held")}
+                with self.assertRaisesRegex(RuntimeError, "Missing"):
+                    check_resume_input.observe(stage, program, end, runs)
+                runs["idle"] = {"cycles": cycles}
+                with self.assertRaises(SystemExit) as result:
+                    check_resume_input.observe(stage, program, end, runs)
+                self.assertEqual(result.exception.code, 3)
+                path = stage / "observations.json"
+                self.assertEqual(json.loads(path.read_bytes()), dict(program=program, end=end, runs=runs))
+                (stage / "different").mkdir()
+                runs["held"]["cycles"] += 1
+                with self.assertRaisesRegex(RuntimeError, "disagree"):
+                    check_resume_input.observe(stage / "different", program, end, runs)
+                self.assertEqual(json.loads((stage / "different/observations.json").read_bytes())["runs"], runs)
+
     def test_setup_clocks_cannot_mix_across_an_upgrade(self):
         for program, first, inputs, count, total, old, current in (
                 (desktop.USA, 4500, LAGUNA, 69, 75, (22118473697, 33914983086, 4915201),

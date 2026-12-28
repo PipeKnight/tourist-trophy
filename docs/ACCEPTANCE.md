@@ -1259,6 +1259,14 @@ new processes. The test checks the actual neutral pad packet in the
 recording, separates held and released by picture and audio, and checks
 the input state, receipt and F5 file for changes. Keep the output private.
 
+The pre-1.0.0 checkpoints stop at 21,086,281,697 cycles (US frame
+4,290) and 26,719,096,367 (PAL frame 4,530). To measure a newly
+generated checkpoint, add `--observe-clocks`. This first checks
+the corrected setup routes, then writes `observations.json` with the
+cycle count and file hashes for each of the four processes. A mismatch
+fails. Four agreeing stops exit **3** and still require an independent
+repeat before the measured counts can become regression targets.
+
 Four local RTX 4070 Vulkan Standard steering runs on the US checkpoint
 matched 36/36 input checks, 540/540 returns and the reference PCM
 each. At 1×, Immediate predecode/direct gave 59.97/59.96 FPS and Fifo
@@ -2512,8 +2520,8 @@ with these same files passed receipt and VU library checks. The old
 cycle check rejected it at 5100 refreshes, as expected: Tsukuba took
 30,081,093,938 cycles (+771), Motegi 40,697,981,110 (+856) and CPU
 reload 5,898,243 (unchanged). The first US preparation hit the external
-job limit. A separate
-retry completed after 372 seconds, preserving the player files. Laguna
+job limit. A separate retry completed after 372 seconds, preserving
+the player files. Laguna
 took 22,118,474,075 cycles (+378), Motegi 33,914,983,671 (+585) and CPU
 reload 4,915,201 (unchanged). The new runner loaded 69, then 75 VU
 programs. These private builds establish neither packaged setup nor
@@ -2668,6 +2676,15 @@ Both produced 1,400 pictures and stopped at 19,660,875,351 cycles.
 The replacement started 42, including 30 in the first second, then at
 most three per second. Drawing was skipped in this sound test. A separate
 v0.1.1 trace with drawing timed out at 1,600 seconds before frame 4,000.
+
+With drawing enabled, the first replacement run also reached frame
+4,000 at 19,660,875,351 cycles with 1,400 new pictures, 42 starts and
+1,120,000 stereo frames. The complete WAV matched the earlier run
+without drawing (`a808f1ea2578da73211d4945e44ed0e21d744c05b880b0875e73cf1e31e2238b`).
+The 14 captures gave manifest SHA-256
+`8f0bb711be6f99bb8b6926e90c84fc417f219c177442de8da353be4313e6b317`.
+This compares sound generation with and without drawing. Device
+playback and frame pacing are separate tests.
 
 **December 28, Windows upgrade and rollback.** [Job 161434781680](https://github.com/PipeKnight/tourist-trophy/actions/runs/52204824007/job/161434781680)
 checked both original Windows archives, the four package hashes and
