@@ -35,7 +35,7 @@ DAMAGED = ("WARNING: The game data on this disc image is not the data of the kno
            "a new image of your disc and run --prepare again.")
 
 
-def preparation_logs(directory):
+def preparation_progress(directory):
     """Only warm-up activity can extend a competing Windows launch."""
     snapshot = {}
     for slot in directory.iterdir():
@@ -43,6 +43,11 @@ def preparation_logs(directory):
             continue
         for name in ("warm.log", "motegi.log", "reload.log"):
             path = slot / name
+            # A waiting launcher should see the same VU compiler activity
+            # as the owner. Once published, gameplay can also add libraries.
+            if name == "warm.log" and path.is_file() and not (slot / "ready.json").exists():
+                snapshot.update(progress(path, slot / "vu"))
+                continue
             try:
                 info = path.stat()
             except FileNotFoundError:
@@ -65,10 +70,10 @@ def wait_windows(directory, acquire):
             pass
         if previous is None:
             print("Waiting for another Tourist Trophy setup or session to finish.", flush=True)
-            previous = preparation_logs(directory)
+            previous = preparation_progress(directory)
         now = time.monotonic()
         if now >= deadline:
-            current = preparation_logs(directory)
+            current = preparation_progress(directory)
             if now >= start + 10800 or not any(previous.get(p) != value for p, value in current.items()):
                 raise TimeoutError("Another setup or game session is still running")
             previous = current

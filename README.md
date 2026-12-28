@@ -34,8 +34,8 @@ Setup checks the compiled programs again before marking the installation complet
 It also compares the game data on the disc image with the known disc, once per
 image. A warning there means that the image is probably damaged or was changed.
 On Windows, a second launch waits up to 30 minutes for the first to finish.
-If the preparation logs show progress, it can wait up to three hours in
-total. Close any running session before starting another one.
+If the preparation logs or vector compiler show progress, it can wait up
+to three hours in total. Close any running session before starting another one.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with

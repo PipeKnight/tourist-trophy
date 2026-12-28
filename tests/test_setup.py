@@ -126,6 +126,44 @@ class Installation(unittest.TestCase):
                 launch(active, None)
             self.assertEqual(failure.exception.timeout, app.IDLE_LIMIT)
 
+    def test_laguna_progress_survives_the_old_half_hour_deadline(self):
+        # Windows CPU GS, December 26. The old launcher killed this 69-program
+        # warm-up at 1800.38 s. Replay only the observed writes; the two
+        # endings (normal exit and a hung process) are synthetic.
+        batches = [(114.2, 2), (221.6, 4), (334.5, 24), (391.1, 12), (668.8, 3), (683.8, 2),
+                   (1288.4, 5), (1332.2, 9), (1533.9, 2), (1658.4, 2), (1733.9, 4)]
+        for finish in (1805, None):
+            now = 0
+            log = self.slot / "warm.log"
+            log.write_bytes(b"")
+            pending = batches.copy()
+
+            def wait(timeout):
+                nonlocal now
+                self.assertEqual(timeout, 5)
+                now += timeout
+                if now > 5335:
+                    self.fail("An unchanged log kept a hung runner alive")
+                while pending and pending[0][0] <= now:
+                    at, count = pending.pop(0)
+                    with log.open("a") as out:
+                        print(f"[vu-live +{at}s] {count} new vector programs compiled in 1.0 s, switched in", file=out)
+                if now == finish:
+                    return 0
+                raise subprocess.TimeoutExpired(["runner"], timeout)
+
+            child = SimpleNamespace(args=["runner"], wait=wait)
+            with self.subTest(finish=finish), patch.object(app, "time") as clock:
+                clock.monotonic.side_effect = lambda: now
+                if finish:
+                    self.assertEqual(app.wait_preparation(child, log, self.slot / "vu"), 0)
+                    self.assertEqual(now, finish)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        app.wait_preparation(child, log, self.slot / "vu")
+                    self.assertEqual(now, 1735 + 3600)
+                self.assertFalse(pending)
+
     def test_disc_contents_are_compared_once_and_only_warn(self):
         image = self.slot / "disc \u00e4.iso"
         data = bytes(range(256)) * 20
@@ -371,6 +409,46 @@ class Installation(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             compete([(1800, "warm.log"), (5400, "motegi.log"), (9000, "reload.log"),
                      (10800, "reload.log")], 10801)
+
+    def test_windows_waiter_recognises_unpublished_compiler_output(self):
+        # A long VU compilation can update work files without completing
+        # a batch. During gameplay the same cache can grow under a ready slot.
+        slot = self.slot / ("b" * 20)
+        work = slot / "vu/work-1/unit.o"
+        work.parent.mkdir(parents=True)
+        (slot / "warm.log").write_bytes(b"running")
+        for ready, output in ((False, work), (False, slot / "vu" / self.lib.name),
+                              (True, work), (True, slot / "vu" / self.lib.name)):
+            with self.subTest(ready=ready, file=output.name), patch.object(app, "time") as clock:
+                marker = slot / "ready.json"
+                if ready:
+                    marker.touch()
+                output.write_bytes(b"old")
+                stamp = output.stat().st_mtime_ns
+                elapsed = 0
+
+                def acquire():
+                    if elapsed < 1801:
+                        raise PermissionError
+
+                def advance(delay):
+                    nonlocal elapsed
+                    if elapsed == 0:
+                        output.write_bytes(b"new")
+                        os.utime(output, ns=(stamp, stamp + 10_000_000_000))
+                        elapsed = 1800
+                    else:
+                        elapsed = 1801
+
+                clock.monotonic.side_effect = lambda: elapsed
+                clock.sleep.side_effect = advance
+                if ready:
+                    with self.assertRaises(TimeoutError):
+                        app.wait_windows(self.slot, acquire)
+                    self.assertEqual(elapsed, 1800)
+                else:
+                    app.wait_windows(self.slot, acquire)
+                    self.assertEqual(elapsed, 1801)
 
     def test_auto_recovery_and_manual_override(self):
         log = self.slot / "warm.log"
