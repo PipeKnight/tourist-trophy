@@ -1,7 +1,6 @@
 """Measure chip batch boundaries across a Quick rewind on the packaged v13 clock."""
 from hashlib import sha256
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import wave
@@ -111,5 +110,11 @@ if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     readers = build()
+    failures = []
     for mode in ("--pal","--ntsc"):
-        check(mode,*readers)
+        try:
+            check(mode,*readers)
+        except Exception as error:
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("Audio field tests failed", failures)

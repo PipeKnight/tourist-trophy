@@ -26,6 +26,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18017201655/zip" > extended.zip
           echo '613b14038e4a0aaeb54483fadf7d0b0ffa90d698e2685cca138a245361d855d7  extended.zip' | sha256sum -c -
+          mkdir -p local/extended
           unzip -q extended.zip -d local/extended
           cd local/extended
           sha256sum -c SHA256SUMS
