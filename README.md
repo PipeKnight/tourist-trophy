@@ -188,6 +188,9 @@ The repository and host-tools workflow contain no game data.
   improvements and Tourist Trophy fixes. The development build keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
+  The mixer reads the timing and position of an audio write together.
+  After a delayed audio callback, the playback counters exclude samples
+  that arrived too late for the last mix.
   The optional readback log now separates GPU waits from writing screenshots.
   The Motegi save test also checks directory timestamps and implements the
   memory card parity rules documented in Samir Nuri and exoteric33's

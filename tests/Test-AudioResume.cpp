@@ -157,7 +157,7 @@ static bool empty_push() {
 
 // A late callback can consume the last partial WSOLA window with the
 // nominal search position ahead of the actual end of the stream.
-static bool exhausted_queue(bool rewind, int refill) {
+static bool exhausted_queue(bool rewind, int refill, int during = -1) {
     ps2sound::SoundPipe pipe;
     std::array<std::int16_t, 64> data{};
     std::array<std::int16_t, 2048> output{};
@@ -174,8 +174,19 @@ static bool exhausted_queue(bool rewind, int refill) {
         }
         pipe.frame(now());
     };
-    auto render = [&] {
-        pipe.render(output.data(), 1024, now());
+    // The overlay runs after the mixer has produced its output. Reproduce
+    // a producer write there without changing either thread's implementation.
+    static ps2sound::SoundPipe *target;
+    static double stamp;
+    auto publish = +[](std::int16_t *, std::size_t) {
+        std::array<std::int16_t, 64> late{};
+        target->push(late.data(), 32, stamp);
+    };
+    auto render = [&](bool inject = false) {
+        target = &pipe;
+        stamp = now();
+        pipe.render(output.data(), 1024, stamp, inject ? publish : nullptr);
+        target = nullptr;
         ticks += 1024;
     };
     push(3712);
@@ -183,18 +194,25 @@ static bool exhausted_queue(bool rewind, int refill) {
     push(800);
     render();
     bool delayed = false;
+    int last = -1;
     for (int i = 0; i < 48; ++i) {
         const double queued = pipe.queued_ms() * 48.;
         if (!delayed && queued >= 384. && queued < 512.) {
             delayed = true;
             ticks += 224 * 48;
         }
-        render();
-        if (pipe.queued_ms() <= 0.) break;
+        render(i == during);
+        if (i == during || pipe.queued_ms() <= 0.) {
+            last = i;
+            break;
+        }
     }
     const auto drained = pipe.stats();
-    if (!delayed || pipe.queued_ms() != 0. || drained.consumed != 4512 || drained.dropped) return false;
-    if (refill) {
+    if (!delayed || last < 0 || drained.consumed != 4512 || drained.dropped) return false;
+    if (during >= 0) {
+        if (last != during || drained.pushed != 4544) return false;
+    } else if (pipe.queued_ms() != 0. || drained.pushed != 4512) return false;
+    if (refill && during < 0) {
         push(refill);
         render();
         if (pipe.stats().played != drained.played || pipe.stats().consumed != drained.consumed) return false;
@@ -205,8 +223,10 @@ static bool exhausted_queue(bool rewind, int refill) {
         render();
     }
     const auto end = pipe.stats();
-    std::printf("exhausted queue: rewind %d, refill %d, discarded %.3f\n", rewind, refill, end.discarded);
-    return end.discarded == refill && end.consumed == drained.consumed && pipe.queued_ms() == 0.;
+    std::printf("exhausted queue: rewind %d, refill %d, overlay %d, discarded %.3f\n",
+                rewind, refill, during >= 0, end.discarded);
+    if (end.discarded != refill || end.consumed != drained.consumed || pipe.queued_ms() != 0.) return false;
+    return !refill || during >= 0 || exhausted_queue(rewind, refill, last);
 }
 
 int main() {
