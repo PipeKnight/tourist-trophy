@@ -15,7 +15,7 @@ import PreviewReserve
 import PlainPlayback
 
 
-def simulate(work,label,pair):
+def simulate(work,label,pair,*,interruption=False):
     h, cpp = LoadChange.probes(*pair,label)
     h = replace(h,"    double request = 1.;","""    bool copying() const { return stretcher_.preview; }
     double pace_limit() const { return pace_limit_ms_; }
@@ -26,6 +26,17 @@ def simulate(work,label,pair):
         if (std::uint64_t(frame) < keep_.load()) ++older_reads;
         return ring_[""")
     h = "#include <cstdlib>\ninline thread_local unsigned long long older_reads = 0;\n"+h
+    if interruption:
+        # A parked search publishes the direct read position. Record the
+        # saved WSOLA position before the next request can restore it.
+        h = replace(h, "    bool step(double tempo);", """public:
+    double nominal() const { return nom_; }
+    double backup() const { return """ + ("reserve_speed" if label=="plain" else "1.") + """; }
+private:
+    bool step(double tempo);""")
+        h = replace(h, "    double request = 1.;", """    double nominal() const { return stretcher_.nominal(); }
+    double backup() const { return stretcher_.backup(); }
+    double request = 1.;""")
     (work/"stretch.hpp").write_text(h)
     (work/"stretch.cpp").write_text(cpp)
     tests = Path(__file__).parent
@@ -43,6 +54,8 @@ def simulate(work,label,pair):
             int(pipe.copying()),int(pipe.active()),(long long)(pipe.audible()-output-block),
             after,s.consumed,pipe.pace_limit(),int(pipe.full()),older_reads);
         older_reads = 0;""")
+    if interruption:
+        return paced_failure(work,label,test)
     (work/"PalTiming.cpp").write_text(test)
     (work/"trace.cpp").write_bytes((tests/"PreviewTrace.cpp").read_bytes())
     exe = work/"trace"
@@ -56,6 +69,57 @@ def simulate(work,label,pair):
     return [[tuple(map(float,line.split())) for line in group.splitlines()] for group in raw[1:]]
 
 
+def paced_failure(work,label,test):
+    # Use the same loops as the failing sweep with exactly one input tuple.
+    code = Path(__file__).with_name("PartialField.cpp").read_text()
+    code = replace(code, "        const auto stamp = ", """        if (inverse || warmup!=32 || fields!=42 || gap!=21 ||
+            depth!=3712 || phase!=959 || batch!=960 || pause!=224) continue;
+        const auto stamp = """)
+    test = replace(test, "        const auto initial = ", """        const auto saved = pipe.backup();
+        const auto reserve = input-pipe.nominal();
+        const auto silence = pipe.stats().silence;
+        const auto initial = """)
+    test = replace(test, '%.6f %.6f %d %llu\\n",', '%.6f %.6f %d %llu %.9f %.9f %llu\\n",')
+    test = replace(test, "int(pipe.full()),older_reads);",
+                   "int(pipe.full()),older_reads,reserve,saved,(unsigned long long)(s.silence-silence));")
+    (work/"PalTiming.cpp").write_text(test)
+    (work/"paced.cpp").write_text(code)
+    exe=work/"paced"
+    subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG","-I",work,
+                    "-DPACED_FIELD=1024","-DPACED_RECENT=16","-DTEST_LIMIT=7",
+                    work/"stretch.cpp",work/"paced.cpp","-o",exe],check=True)
+    lines=subprocess.check_output([exe],text=True,timeout=40).splitlines()
+    summary=tuple(map(float,lines[-1].split()))
+    assert len(summary)==15 and summary[:8]==(0,32,42,21,3712,959,960,224)
+    rows=[tuple(map(float,s.split())) for s in lines[:-1]]
+    assert all(len(row)==17 for row in rows)
+    assert sum(row[16] for row in rows)==summary[12]
+    print(label,"paced result",summary[8:])
+    return rows, summary
+
+
+def interruption(work,variants):
+    results={name:simulate(work,name,pair,interruption=True) for name,pair in variants}
+    reference,old=results["unity"]
+    trial,new=results["plain"]
+    assert old[12]==0 and new[12]==3072 and old[13]==new[13]==56345
+    assert all([x[:2] for x in rows]==[x[:2] for x in trial] for rows,_ in results.values())
+    start=26*1024+16*960
+    resume=start+224*48+960
+    print("PAL producer stop/resume",start,resume)
+    print("Each: queue, audible, choice, tempo, preview, WSOLA, next source minus emitted frames, "
+          "queue after, consumed, pace ms, full, older reads, reserve before, parked tempo, silence")
+    for label,(rows,_) in results.items():
+        changed=[i for i,(a,b) in enumerate(zip(rows,trial,strict=True)) if a[2:6]!=b[2:6]]
+        print(label,"first difference vs plain",changed[:1],
+              "full changes",sum(a[12]!=b[12] for a,b in zip(rows,trial,strict=True)),
+              "parked requests",sum(a[15]!=1. for a in rows))
+        for i,row in enumerate(rows):
+            if (start-3*1024<=row[0]<=resume+3*1024 or row[16] or
+                (changed and abs(i-changed[0])<=1)):
+                print(label,i,*row)
+
+
 def main(host):
     stock = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     with patch.object(CheckRefill,"recovered",CheckUnity.recovered):
@@ -65,8 +129,9 @@ def main(host):
     plain = PlainPlayback.candidate(*stock,True)
     assert sha256("\0".join(plain).encode()).hexdigest()=="2be7981620789fd7b16e55fa20166ca006fbac78dbd1a6f791c005261cf3225a"
     with tempfile.TemporaryDirectory() as name:
-        runs = [simulate(Path(name),label,pair) for label,pair in
-                (("unity",unity),("deadline",DeadlineMatrix.pinned(*stock,True)),("preview",trial),("plain",plain))]
+        variants=(("unity",unity),("deadline",DeadlineMatrix.pinned(*stock,True)),("preview",trial),("plain",plain))
+        interruption(Path(name),variants)
+        runs = [simulate(Path(name),label,pair) for label,pair in variants]
         for i in range(3):
             assert (Path(name)/f"preview-{i}.pcm").read_bytes()==(Path(name)/f"plain-{i}.pcm").read_bytes()
     for i,tempo in enumerate((.925926,.922559,.948230)):
