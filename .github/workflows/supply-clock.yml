@@ -2,7 +2,7 @@ name: Compare one-sample deadlines on shifted audio clocks
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/SupplyClock.py, tests/SupplyClock.cpp, .github/workflows/supply-clock.yml]
+    paths: [tests/SupplyClock.py, tests/SupplyClock.cpp, tests/AcceptedAudio.py, tests/AcceptedAudio.cpp, .github/workflows/supply-clock.yml]
 permissions:
   contents: read
 jobs:
@@ -14,4 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/SupplyClock.py local/runtime/host
+      - run: python3 -uB tests/AcceptedAudio.py local/runtime/host
