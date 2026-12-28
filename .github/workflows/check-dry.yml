@@ -1,8 +1,8 @@
-name: Verify the audio supply threshold and clear provisional playback on reset
+name: Compare callbacks on both sides of sound buffer publication
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/SupplyState.py, tests/SupplyState.cpp, .github/workflows/check-dry.yml]
+    paths: [tests/PushBoundary.py, tests/PushBoundary.cpp, .github/workflows/check-dry.yml]
 permissions:
   contents: read
 jobs:
@@ -15,4 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/SupplyState.py local/runtime/host
+      - run: python3 -uB tests/PushBoundary.py local/runtime/host
