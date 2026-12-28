@@ -6,26 +6,40 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import wave
 
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, device_loss, environment, program_in, remember_api, video_mode
+from field_audio import active_tail, chip, field_offsets
 from routes import set_vsync, timing
 from probe import verify
 
 
-def check_gain(slot, hz):
+V13_SWITCH_PCM = {}
+
+
+def menu_audio(folder, first, pal, version):
+    """Measure all 390 fields of the ride, excluding time spent inside F1."""
+    data = chip(folder)
+    if version == 13:
+        with (folder / "pushes.txt").open() as events:
+            offsets = field_offsets(events, data, first=first, last=first+390)
+        active_tail(data, offsets, start=first, last=first+390, pal=pal)
+        return data, offsets
+    if len(data) != 4*390*(960 if pal else 800):
+        raise RuntimeError("Expected 390 refreshes of stereo audio")
+    return data, None
+
+
+def check_gain(slot, first, pal, version):
     """Same race and input; after closing F1 the last second has settled."""
     for db in (0, 3, 6, 9, 12):
-        with wave.open(str(slot / f"headroom-{db}/chip.wav"), "rb") as wav:
-            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 2, 2):
-                raise RuntimeError("Unexpected SPU2 format")
-            samples = array("h", wav.readframes(wav.getnframes()))
-        if len(samples) != 390 * (48000 // hz) * 2:
-            raise RuntimeError(f"Expected 390 refreshes of stereo audio at {hz} Hz")
+        data, offsets = menu_audio(slot / f"headroom-{db}", first, pal, version)
+        samples = array("h", data)
         rms = math.sqrt(sum(x*x for x in samples[-96000:]) / 96000)
         if not db:
-            initial, reference = samples[:20000], rms
+            initial, reference, boundaries = samples[:20000], rms, offsets
+        if offsets != boundaries:
+            raise RuntimeError("Headroom changed the SPU2 batch boundaries")
         if not rms or not reference or samples[:20000] != initial:
             raise RuntimeError("Silent tail or changed sound before the menu opened")
         measured = 20 * math.log10(reference / rms)
@@ -50,7 +64,7 @@ def main():
     version = checkpoint_version(args.state)
     program = program_in(args.game)
     pal = program == EUROPE
-    first, height, hz = (4290, 512, 50) if pal else (4050, 448, 60)
+    first, height = (4290, 512) if pal else (4050, 448)
     samples = (first + 30, first + 90, first + 150)
     compiler = shutil.which("clang++")
     if not compiler:
@@ -91,6 +105,8 @@ def main():
                        PS2_DUMP_AUDIO="chip.wav", PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
         else:
             command.extend(["--frame-every", "60", "--frames-dir", "."])
+        if version == 13 and "PS2_DUMP_AUDIO" in env:
+            env["PS2_AUDIO_PUSHLOG"] = "pushes.txt"
         log = stage / "boot.log"
         with log.open("wb") as stream:
             subprocess.run(command, cwd=stage, env=env, stdout=stream, stderr=subprocess.STDOUT,
@@ -110,18 +126,24 @@ def main():
             stats = timing(stage)
             pcm = ("25aff81230d6b400ce7f2c0ae9fce61f0cc97d8c6e2cd422694301c54eb8bbf1" if pal else
                    "387df0193a40621391e146ed644d8c4e8e9fc1f15ae8c3c204e90ee5fd3ac192")
-            if version >= 12:
+            if version == 12:
                 pcm = ("af2af22ec6491b3ac13dc648863dbdb45dae1766fd9e24d74c9f206ff1c31f44" if pal else
                        "3465e3cbe9e1e42548cfb299087fbcfd67c1b14166df935b13c68bee8b8f62bc")
+            elif version == 13:
+                pcm = V13_SWITCH_PCM.get(program)
+            data, _ = menu_audio(stage, first, pal, version)
+            duration = len(data) / (4*48000)
             # F1 deliberately stops the guest while the player selects a scale.
             # The audio queue must survive that pause and the shader build.
             if (stats["underruns"] or stats["drops"] or stats["discarded_s"] or
-                    stats["chip_s"] != 390 / hz or stats["consumed_s"] < 390 / hz - 0.25 or
-                    stats["chip_sha256"] != pcm or
+                    stats["chip_s"] != round(duration, 4) or stats["consumed_s"] is None or
+                    stats["consumed_s"] < duration - 0.25 or
                     stats["pictures"] != 390 or stats["presents"] != 390 or
                     "[gpu] prepared 2x programs" in text or
                     text.index("resolution scale switched to 2x") > text.index("[menu] the quick menu closes")):
                 raise RuntimeError(f"Live resolution switch interrupted playback or ran outside F1: {log}")
+            if pcm is None or stats["chip_sha256"] != pcm:
+                raise RuntimeError(f"Unverified switch audio for {program} v{version}: {stats['chip_sha256']}")
         else:
             with (stage / f"frame_{end:05d}.ppm").open("rb") as frame:
                 if frame.readline() != b"P6\n" or frame.readline().split() != [
@@ -204,7 +226,7 @@ def main():
             for line in ("cross = Space, P", "look = soft", f"mix_headroom_db = {db}"):
                 if line not in keys.splitlines():
                     raise RuntimeError(f"Incorrect saved mix or changed controls: {keys!r}")
-        check_gain(slot, hz)
+        check_gain(slot, first, pal, version)
 
 
 if __name__ == "__main__":

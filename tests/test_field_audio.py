@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from tools import desktop  # make standalone imports available
 from tools import check_movie
+from tools.check_video import check_gain, menu_audio
 from tools.check_quick_saves import verify_chip
 from tools.field_audio import active_tail, check_span, field_offsets, movie_positions, race_reference, resume_tail, verify_race
 
@@ -41,6 +42,29 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_menu_audio(self):
+        for pal, first in ((False,4050), (True,4290)):
+            with self.subTest(pal=pal), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                fields = recording(pal, first, first+390)
+                sound, events = play(fields, fields)
+                for db in range(0, 15, 3):
+                    gain = round(16000 * 10**(-db/20))
+                    data = sound[:40000] + gain.to_bytes(2, "little")*((len(sound)-40000)//2)
+                    write(root/f"headroom-{db}", data, events)
+                check_gain(root, first, pal, 13)
+                if not pal:
+                    with self.assertRaises(RuntimeError):
+                        menu_audio(root/"headroom-0", first, pal, 12)
+                moved = events.replace(f"1 32 0 {first}\n", "", 1).replace(
+                    f"1 32 0 {first+1}\n", f"1 32 0 {first+1}\n"*2, 1)
+                write(root/"headroom-12", data, moved)
+                with self.assertRaises((ValueError,RuntimeError)):
+                    check_gain(root, first, pal, 13)
+                write(root/"headroom-12", sound, events)
+                with self.assertRaisesRegex(RuntimeError, "12 dB"):
+                    check_gain(root, first, pal, 13)
+
     def test_movie_report(self):
         # Only the 36 marked windows carry signal. A lost window must fail
         # even if the remaining 35 match and the clock is perfect.
