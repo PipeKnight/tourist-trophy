@@ -1,0 +1,20 @@
+name: Verify the two release archives and both patch orders
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/ReleaseSources.py, .github/workflows/release-sources.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -uB tests/ReleaseSources.py
+        env:
+          GH_TOKEN: ${{ github.token }}
