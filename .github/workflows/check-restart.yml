@@ -2,7 +2,7 @@ name: Compare sound publication without changing the stock tempo policy
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/PublicationControl.hpp, tests/PublicationControl.py, .github/workflows/check-restart.yml]
+    paths: [tests/PublicationControl.hpp, tests/PublicationControl.py, tests/AccountingControl.py, tests/audio-accounting.patch, .github/workflows/check-restart.yml]
 permissions:
   contents: read
 jobs:
@@ -40,4 +40,9 @@ jobs:
       - if: runner.os == 'macOS'
         run: test "$(uname -m)" = arm64
       - run: clang++ --version
-      - run: python -uB tests/PublicationControl.py local/runtime/host
+      - if: "!contains(github.event.head_commit.message, '[accounting]')"
+        run: python -uB tests/PublicationControl.py local/runtime/host
+      - if: contains(github.event.head_commit.message, '[accounting]')
+        run: |
+          python -uB tests/AccountingControl.py local/runtime/host
+          python -uB tests/DeviceDepth.py local/runtime/host

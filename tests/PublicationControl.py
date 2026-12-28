@@ -13,7 +13,6 @@ import ThreadBoundary
 
 
 def check(host):
-    tests = Path(__file__).resolve().parent
     pair = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     h,cpp = PushBoundary.paired(*pair)
     assert sha256((h+"\0"+cpp).encode()).hexdigest()==ThreadBoundary.hashes["stock"]
@@ -23,9 +22,21 @@ def check(host):
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         AcceptedAudio.test(work,"stock",pair,ThreadBoundary.hashes["stock"])
+    playback(pair,(h,cpp))
+
+
+def playback(pair,revised):
+    tests = Path(__file__).resolve().parent
+    h,cpp = revised
+    with tempfile.TemporaryDirectory() as name:
+        work = Path(name)
+        control = work/"before"
+        control.mkdir()
+        (control/"stretch.hpp").write_text(pair[0])
+        (control/"stretch.cpp").write_text(pair[1])
         (work/"stretch.hpp").write_text(h)
         (work/"stretch.cpp").write_text(cpp)
-        assert AudioLimits.build(host,False)==AudioLimits.build(work,False)
+        assert AudioLimits.build(control,False)==AudioLimits.build(work,False)
         print("All 340 original and revised ring-wrap results matched.")
         (work/"baseline.hpp").write_text(pair[0].replace("ps2sound","baseline"))
         (work/"baseline.cpp").write_text(pair[1].replace("ps2sound","baseline").replace(
