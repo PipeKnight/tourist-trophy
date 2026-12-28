@@ -19,7 +19,7 @@ settings = dict(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_IOP_LIVE="0", PS2_GS="cpu"
                 SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software")
 
 
-def build(name):
+def build(name, jobs=3):
     dest = work/name
     source, obj = dest/"src", dest/"build"
     support = dest/"TouristTrophy/support"
@@ -28,7 +28,7 @@ def build(name):
     configure = ["cmake","-G","Ninja","-S",source,"-B",obj,"-DCMAKE_BUILD_TYPE=Release",
                  "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
     def compile_target(target):
-        subprocess.run(["cmake","--build",obj,"-j","3","--target",target],check=True)
+        subprocess.run(["cmake","--build",obj,"-j",str(jobs),"--target",target],check=True)
     subprocess.run([*configure,"-DPS2_GENERATED="],check=True)
     compile_target("eerecomp")
     elf = dest/"test.elf"

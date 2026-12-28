@@ -1,18 +1,18 @@
-name: Exchange synthetic quick saves between desktop runtimes
+name: Test Quick retention across incompatible formats
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/StateExchange.py, .github/workflows/state-exchange.yml]
+    paths: [tests/QuickRetention.py, .github/workflows/state-exchange.yml]
 permissions:
   contents: read
   actions: read
 jobs:
   exchange:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 30
     env:
       CXX: clang++
-      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,15 +25,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions/artifacts"
-          gh api "$api/18009777942/zip" > public.zip
           gh api "$api/18011258998/zip" > paired.zip
           gh api "$api/17928642067/zip" > migration.zip
-          echo '2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb  public.zip' | sha256sum -c -
           echo 'fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761  paired.zip' | sha256sum -c -
           echo '94799f0c946d0d7e86b6fc12089abce1370b1a3352f3b607a36dad3b0a82ab09  migration.zip' | sha256sum -c -
           mkdir -p local
-          for name in public paired migration; do
+          for name in paired migration; do
             unzip -q "$name.zip" -d "local/$name"
             (cd "local/$name" && sha256sum -c SHA256SUMS && tar -xzf *.tar.gz)
           done
-      - run: python3 -uB tests/StateExchange.py
+      - run: python3 -uB tests/QuickRetention.py
