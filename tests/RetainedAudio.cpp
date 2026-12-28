@@ -20,7 +20,7 @@ constexpr int sizes[] = {1,31,32,127,255,511,512,513,960,1023,1024,1025,2048};
 
 // Keep the two heads at different depths but feed the same stream relative
 // to each reset, even after a flush in the middle of a synthesized hop.
-void variable(unsigned seed) {
+void variable(unsigned seed, bool align) {
     Stretcher full, control;
     Audio data(4*capacity), a(4096), b(4096);
     auto next = [&] { return seed = 1664525u*seed + 1013904223u; };
@@ -30,6 +30,7 @@ void variable(unsigned seed) {
     expired_reads = 0;
     for (unsigned epoch=0; epoch<8; ++epoch) {
         const auto start = full.head(), other = control.head();
+        if (align) check(start==other);
         auto supply = [&](Stretcher &s, std::uint64_t base, int count) {
             while (count>0) {
                 const int i = int((s.head()-base+epoch*32771)%(2*capacity));
@@ -54,10 +55,20 @@ void variable(unsigned seed) {
         }
         full.flush();
         control.flush();
+        // The nominal cursor is a double. Keep identical absolute frame
+        // numbers in the two searches to isolate ring occupancy from rounding.
+        if (align) {
+            check(control.head()<=full.head());
+            while (control.head()<full.head()) {
+                const auto n=std::min<std::uint64_t>(capacity,full.head()-control.head());
+                check(control.push(data.data(),n)==n);
+                control.flush();
+            }
+        }
         check(full.waiting()==0 && control.waiting()==0);
         ++resets;
     }
-    std::printf("variable %d %d %d %llu\n",paused,resets,first,expired_reads);
+    std::printf("%s %d %d %d %llu\n",align?"aligned":"variable",paused,resets,first,expired_reads);
 }
 
 // Keep the host's 500 ms guard in place. Stop the consumer long enough to
@@ -209,6 +220,7 @@ int main() {
         }
         std::printf("alternate %d %d %llu\n",step,first,expired_reads);
     }
-    for (unsigned seed : {3,59,101,179}) variable(seed);
+    for (bool align : {false,true})
+        for (unsigned seed : {3,59,101,179}) variable(seed,align);
     for (int n : {800,960}) guarded(n);
 }

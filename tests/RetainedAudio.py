@@ -34,7 +34,7 @@ def compare(folder, label, pair):
         result.check_returncode()
     rows = result.stdout.splitlines()
     changes = []
-    assert len(rows)==54
+    assert len(rows)==58
     for line in rows[:40]:
         reset,prefix,size,taken,mismatch = map(int,line.split())
         keep = 0 if reset or label in ("stock","paired") else min(prefix,640)
@@ -47,22 +47,26 @@ def compare(folder, label, pair):
         print(label,row)
         key,step,first,expired = row.split()
         assert key=="alternate"
-        if label in ("history","bounded"):
+        if label in ("history","bounded","relative"):
             assert first=="-1" and expired=="0"
-    for row in rows[48:52]:
+    for i,row in enumerate(rows[48:56]):
         print(label,row)
         key,paused,resets,first,expired = row.split()
-        assert (key,paused,resets)==("variable","160","8")
-        if label in ("history","bounded"):
-            assert first=="-1" and expired=="0"
-    for n,row in zip((800,960),rows[52:],strict=True):
+        assert (key,paused,resets)==("variable" if i<4 else "aligned","160","8")
+        if label in ("history","bounded","relative"):
+            assert expired=="0"
+            if i>=4 or label=="relative":
+                assert first=="-1"
+            elif i==0:
+                assert first=="418"  # Unaligned origin remains a separate failure.
+    for n,row in zip((800,960),rows[56:],strict=True):
         print(label,row)
         assert row.startswith(f"guarded {n} ") and row.endswith(" 0")
-        if label=="bounded":
+        if label in ("bounded","relative"):
             assert row.split()[-2]=="0"
         elif label=="stock" and n==800:
             assert int(row.split()[-2])>0
-    return changes,rows[52:]
+    return changes,rows[56:]
 
 
 if __name__=="__main__":
@@ -109,5 +113,16 @@ if __name__=="__main__":
         assert not changed
         for before,after in zip(actual,capped,strict=True):
             assert before.split()[:-2]==after.split()[:-2]
+        # Isolate the different frame origins after a flush. Change the
+        # accumulator only; the physical ring still uses absolute indices.
+        local_h = replace(h,"stretching_ ? nom_ :", "stretching_ ? earliest_ + nom_ :")
+        local_cpp = replace(bounded,"nom_ = static_cast<double>(read_);",
+                            "nom_ = static_cast<double>(read_ - earliest_);")
+        assert local_cpp.count("static_cast<std::int64_t>(std::floor(nom_))")==2
+        local_cpp = local_cpp.replace("static_cast<std::int64_t>(std::floor(nom_))",
+                                      "earliest_ + static_cast<std::int64_t>(std::floor(nom_))")
+        shifted,relative = compare(work,"relative",PushBoundary.paired(local_h,local_cpp))
+        assert not shifted
+        print("guarded rows changed with relative positions",sum(x!=y for x,y in zip(capped,relative)))
         AcceptedAudio.test(work,"retain",(h,revised),None)
         AcceptedAudio.test(work,"history",(h,history),None)
