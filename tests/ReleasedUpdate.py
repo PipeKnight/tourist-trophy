@@ -137,13 +137,17 @@ def check(stage):
     assert new == json.loads((root / "recomplauncher.json").read_bytes())
     assert new == {**old, "start": {**old["start"], "opens": "game"}}
     print("Actions and settings match the v0.1.1 profile; only start.opens changed")
-    slots, receipts = {}, {}
+    slots, receipts, comparisons = {}, {}, {}
 
     def inventory():
         return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("*/ready.json")}
 
+    def disc_results():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents-*")}
+
     def verify():
         assert inventory() == receipts and all(app.valid(p.parent) for p in receipts)
+        assert disc_results() == comparisons
         assert player_hashes(data) == protected
 
     def launch(build, program, action, archive=False):
@@ -178,6 +182,14 @@ def check(stage):
             if build == "volume":
                 assert p.stdout.count("Checking the game data on the disc image: 100 %") == 1
                 assert p.stdout.count("WARNING: The game data on this disc image") == 1
+                result = setup / f"disc-contents-{program}.json"
+                assert result not in comparisons
+                comparisons[result] = disc_results()[result]
+                record = json.loads(comparisons[result][1])
+                disc = discs[program]
+                assert record["known"] is False
+                assert record["image"][:3] == [str(disc.resolve()), disc.stat().st_size, disc.stat().st_mtime_ns]
+                print("Recorded disc comparison for", program)
             now = inventory()
             receipt, = now.keys() - receipts.keys()
             slot = slots[build, program] = receipt.parent
@@ -278,6 +290,7 @@ def check(stage):
             quick(build, program, "startup", 4)
             quick(build, program, "live", 4)
     assert len(set(slots.values())) == 4 and len(list(data.rglob("quick_*.state"))) == 4
+    assert len(comparisons) == (2 if trial == "volume" else 0)
     assert len(list((data / "logs").glob("*.log"))) == 8
     print(f"v0.1.1 and {trial} ({revisions[trial]}): four slots, eight direct starts, "
           "six startup and ten live loads; profiles intact.")
