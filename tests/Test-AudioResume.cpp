@@ -155,8 +155,65 @@ static bool empty_push() {
     return true;
 }
 
+// A late callback can consume the last partial WSOLA window with the
+// nominal search position ahead of the actual end of the stream.
+static bool exhausted_queue(bool rewind, int refill) {
+    ps2sound::SoundPipe pipe;
+    std::array<std::int16_t, 64> data{};
+    std::array<std::int16_t, 2048> output{};
+    unsigned seed = 79;
+    int ticks = 0;
+    auto now = [&] { return 2. + ticks / 48000.; };
+    auto push = [&](int count) {
+        for (int i = 0; i < count; i += 32) {
+            for (auto &x : data) {
+                seed = seed * 1664525u + 1013904223u;
+                x = int(seed >> 17) - 16384;
+            }
+            pipe.push(data.data(), 32, now());
+        }
+        pipe.frame(now());
+    };
+    auto render = [&] {
+        pipe.render(output.data(), 1024, now());
+        ticks += 1024;
+    };
+    push(3712);
+    ticks += 800;
+    push(800);
+    render();
+    bool delayed = false;
+    for (int i = 0; i < 48; ++i) {
+        const double queued = pipe.queued_ms() * 48.;
+        if (!delayed && queued >= 384. && queued < 512.) {
+            delayed = true;
+            ticks += 224 * 48;
+        }
+        render();
+        if (pipe.queued_ms() <= 0.) break;
+    }
+    const auto drained = pipe.stats();
+    if (!delayed || pipe.queued_ms() != 0. || drained.consumed != 4512 || drained.dropped) return false;
+    if (refill) {
+        push(refill);
+        render();
+        if (pipe.stats().played != drained.played || pipe.stats().consumed != drained.consumed) return false;
+    }
+    if (rewind) pipe.rewind(now());
+    else {
+        pipe.flush();
+        render();
+    }
+    const auto end = pipe.stats();
+    std::printf("exhausted queue: rewind %d, refill %d, discarded %.3f\n", rewind, refill, end.discarded);
+    return end.discarded == refill && end.consumed == drained.consumed && pipe.queued_ms() == 0.;
+}
+
 int main() {
     if (!empty_push()) return 3;
+    for (bool rewind : {false, true})
+        for (int refill : {0, 32})
+            if (!exhausted_queue(rewind, refill)) return 4;
     for (int hz : {50, 60})
         for (bool stretch : {false, true}) {
             if (!check(hz, stretch)) return 1;

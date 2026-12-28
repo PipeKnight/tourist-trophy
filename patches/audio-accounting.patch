@@ -1,0 +1,35 @@
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -121,3 +121,6 @@
+     // Sound waiting, in milliseconds of game time (what the title bar shows).
+-    double queued_ms() const { return (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0); }
++    double queued_ms() const {
++        const double depth = static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed);
++        return depth > 0.0 ? depth / (kRate / 1000.0) : 0.0;
++    }
+     // The emulation waits while this is true.
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -308,3 +308,2 @@
+     flush_.store(false, std::memory_order_relaxed);
+-    const double before = stretcher_.position();
+     stretcher_.flush();
+@@ -317,3 +316,3 @@
+     std::lock_guard<std::mutex> lock(stats_mutex_);
+-    stats_.discarded += stretcher_.position() - before;
++    stats_.discarded = stretcher_.position() - stats_.consumed;
+ }
+@@ -371,3 +370,2 @@
+     if (flush_.exchange(false, std::memory_order_relaxed)) {
+-        const double before = stretcher_.position();
+         stretcher_.flush();
+@@ -376,3 +374,3 @@
+             std::lock_guard<std::mutex> lock(stats_mutex_);
+-            stats_.discarded += stretcher_.position() - before;
++            stats_.discarded = stretcher_.position() - stats_.consumed;
+         }
+@@ -498,3 +496,3 @@
+     stats_.last = now;
+-    stats_.consumed = stretcher_.position() - stats_.discarded;
++    if (made) stats_.consumed = std::min(stretcher_.position(), double(stretcher_.head())) - stats_.discarded;
+ }
