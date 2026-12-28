@@ -52,8 +52,8 @@ For a wide picture, launch with `--widescreen` and choose **Options â†’ Screen â
 
 I test with programs that press the buttons, on Linux with an NVIDIA card.
 
-- **License School, American disc:** I repeated the ride that crashed, up to the third test, and it opens. In six rides with random buttons nothing crashed. Two ran to the end; I stopped the other four after the point where the game used to crash.
-- **Engine sound:** the same license ride before and after the change. The sounds that started over and over are gone.
+- **License School, American disc:** I repeated the ride that crashed, up to the third test, and it opens. In six rides with random buttons nothing crashed. These rides ran with a build shortly before the final one. Two ran to the end; I stopped the other four after the point where the game used to crash.
+- **Engine sound:** the same license ride before and after the change. The sounds that started over and over are gone: 42 starts in 24 seconds instead of 15,447.
 - **Full screen without a window manager:** seen on a simulated screen.
 - **Computers without a graphics driver:** I tested this change in my other ports, where the game starts and shows the note.
 - **Racing, with earlier versions of this port:** a full race over two laps in Motegi with sound and replay, with both discs.

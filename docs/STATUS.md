@@ -23,8 +23,8 @@ starts Python without a window and passes output and exit code on. The method co
 them to the game. A voice that has started and reads level 0 has ended for the game: it gives the voice up and starts the sound
 again. The runtime computes 32 samples at a time, so a voice switched on inside such a batch still answered 0, and every
 second refresh the same sounds began anew. Voices that had been given up played on. In a license test the driver switched on
-up to 690 voices a second. [spu2-fresh-level.patch](../patches/spu2-fresh-level.patch) works the level of such a voice out for
-the moment of the question: 0 to 4 a second in the same ride, and the engine is one tone with its overtones. `ps2soundstarttest`
+up to 690 voices a second. [spu2-start-level.patch](../patches/spu2-start-level.patch) works the level of such a voice out for
+the moment of the question: 0 to 3 a second in the same ride, 42 instead of 15,447 in 24 seconds, and the engine is one tone with its overtones. `ps2soundstarttest`
 plays the game's part without a disc. To look for this in another game, run a race with `PS2_TRACE_KON=1` and count the
 `[kon] ... on` lines per second.
 
@@ -33,11 +33,26 @@ that uses floating point: every byte needs the last bit of a product and a quoti
 runtime rounded quotients to nearest and knew only one case in which the console's multiplier falls short. In the file of the
 third American novice test (7,960 bytes) 54 results were off, and everything after the first of them was garbage. The game
 computes a checksum afterwards but ignores it, takes the length of the ride from the garbage and copies up to 4 GB over its
-memory, until another thread stumbles. [ee-float-bits.patch](../patches/ee-float-bits.patch) follows the console's multiplier and
+memory, until another thread stumbles. [ee-last-bits.patch](../patches/ee-last-bits.patch) follows the console's multiplier and
 divider digit by digit. The checksum in the file is right with it, and the test opens. `ps2floattest` checks the last bits without
 a disc. It has to be exact everywhere: with the old rounding outside the cipher the demonstration ride of the third test takes
-another course. A quotient takes about 125 ns instead of 15 on a slow core, but a ride has only about 850 divisions per picture,
-0.3 % of the time of the game's thread. The behaviour of the hardware was worked out by TellowKrinkle and others for PCSX2; the code here is my own.
+another course. A quotient takes about 147 ns instead of 18 on a slow core, but a ride has only about 850 divisions per picture,
+0.3 % of the time of the game's thread. The behaviour of the hardware is a finding of
+TellowKrinkle and others for PCSX2.
+
+The fingerprint of `ps2spu2mixrandomtest` changed from `64EFDF5544AA83C0` to `F81CFEAD8F640EF9`, because the program also reads the
+levels in the middle of a batch. With these reads left out of the fingerprint, the sound chip gives `908748B4800E27E8` with and without the
+patch: 120 random set-ups, 1,873,728 samples.
+
+The arithmetic was tested with all 120 demonstration rides on the two discs (80 American, 40 European), 1,051,980 products and quotients
+that feed one another. Each file holds a checksum: all 120 are right, and none is with the runtime's old rounding.
+
+**Where these two corrections come from.** Both patches were written anew on 28 December 2026. The earlier versions, still in the
+history as `spu2-fresh-level.patch` and `ee-float-bits.patch`, followed GPL sources: the arithmetic followed the code of PCSX2, the sound
+level a correction in ps2-native-recomp from after its change to the GPL. They were never part of a release. The new arithmetic was written from
+a description of the behaviour. The new sound level rests on my own measurements and on ps2-native-recomp
+[`de44c37`](https://github.com/exoteric33/ps2-native-recomp/commit/de44c37bf00121d02d042b7f55510b292801ccb5) (MIT): the chip starts a
+voice within one sample. AI sessions that had not been shown the earlier versions wrote both.
 
 **The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
 progress and warns about a difference; it does not refuse the image. The session log says what it found.

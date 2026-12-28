@@ -1,0 +1,421 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -434,6 +434,13 @@
+     if(WIN32)
+         target_link_libraries(ps2spustoppedtest PRIVATE synchronization)
+     endif()
++    # the level register of a voice read between two sound batches, no game needed: ninja ps2soundstarttest
++    add_executable(ps2soundstarttest EXCLUDE_FROM_ALL tests/sound_level.cpp)
++    target_include_directories(ps2soundstarttest PRIVATE runtime/src)
++    target_link_libraries(ps2soundstarttest PRIVATE ps2runtime)
++    if(WIN32)
++        target_link_libraries(ps2soundstarttest PRIVATE synchronization)
++    endif()
+     # the thread lists of the F9 problem report, no game needed: ninja ps2threadreporttest
+     add_executable(ps2threadreporttest EXCLUDE_FROM_ALL tests/thread_report.cpp)
+     target_include_directories(ps2threadreporttest PRIVATE runtime/src)
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -102,6 +102,9 @@
+ std::uint16_t g_spdif_out = 0, g_spdif_mode = 0, g_spdif_media = 0;
+ std::function<void(const std::int16_t *, std::size_t)> g_sink;
+ std::uint64_t g_next_tick = 0;
++// How many samples of the running batch each voice's level has left out so far (see level_now). A voice that has just been switched on
++// has -1 more: its first sample is made at once. Not part of a save state: it is 0 again with each batch.
++int g_level_from[2][24] = {};
+ // The first 48 kHz sample interpolates from the preceding 24 kHz reverb step.
+ std::int32_t g_last_echo[2][2] = {};
+ bool g_reverb_off = false;  // PS2_SPU2_REVERB=0 leaves the reverb out (to compare with the sound from before it existed)
+@@ -279,7 +282,20 @@
+     v.next = (flags & 1u) ? v.lsax : ((at + 8) & kRamMask);
+ }
+ 
++// The samples of the running batch whose time has passed (0 to kBatch). The batch is worked out at g_next_tick, for the time before it.
++int batch_samples_passed() {
++    constexpr std::uint64_t kBatchCycles = kBatch * kCyclesPerSample;
++    const std::uint64_t now = kernel::now(), left = g_next_tick > now ? std::min(g_next_tick - now, kBatchCycles) : 0;
++    return static_cast<int>((kBatchCycles - left) / kCyclesPerSample);
++}
++
++int &level_from(const Voice &v) {
++    const int c = &v >= g_cores[1].voices ? 1 : 0;
++    return g_level_from[c][&v - g_cores[c].voices];
++}
++
+ void key_on(Voice &v) {
++    level_from(v) = batch_samples_passed() - 1;
+     v.key_on = false;
+     v.lsax_written = false;
+     v.end = false;
+@@ -343,6 +359,39 @@
+     }
+ }
+ 
++// The level of a voice at the time of the read. The voices are worked out 32 samples at a time, so between two batches v.env is behind by
++// the samples that have passed since the last one (or since the voice was switched on or off). A sound driver may read the level right
++// after a key on and take 0 for a voice that has ended. The samples are gone through here as render_voice_batch will do it, the end of the
++// sound data included, but without making sound, raising interrupts or setting ENDX. The voice is put back as it was: the batch still
++// makes these samples itself.
++std::int32_t level_now(Voice &v) {
++    const int samples = std::min(batch_samples_passed() - level_from(v), static_cast<int>(kBatch));
++    if (samples <= 0 || v.phase == kOff) return v.env.level;
++    const Voice kept = v;
++    bool *const ends = block_end(v);
++    const bool kept_ends[2] = {ends[0], ends[1]};
++    const std::uint32_t step = std::min<std::uint32_t>(v.pitch, 0x3FFFu);
++    for (int n = 0; n < samples && v.phase != kOff; ++n) {
++        v.position += step;
++        while ((v.position >> 12) >= 28) {
++            v.position -= 28u << 12;
++            if (ends[0] && !((g_ram[v.block[0] & kRamMask] >> 8) & 2u)) {
++                v.phase = kRelease;
++                v.env.level = 0;
++            }
++            v.block[0] = v.block[1];
++            ends[0] = ends[1];
++            decode_block(v, v.buffer + 28, false);
++        }
++        step_envelope(v.phase, v.env, v.adsr1, phase_rate(v, v.phase));
++    }
++    const std::int32_t level = v.env.level;
++    v = kept;
++    ends[0] = kept_ends[0];
++    ends[1] = kept_ends[1];
++    return level;
++}
++
+ std::int32_t volume(std::uint16_t reg, Envelope &e) {
+     if (!(reg & 0x8000u)) return static_cast<std::int16_t>(reg << 1);
+     e.step(reg & 0x7F, reg & 0x2000u, reg & 0x4000u);
+@@ -716,6 +765,12 @@
+     bump(g_totals.batches);
+ }
+ 
++void start_batch(std::uint64_t due) {
++    g_next_tick = due;
++    std::memset(g_level_from, 0, sizeof g_level_from);
++    kernel::schedule(g_next_tick, kernel::Job{kernel::kJobSpuTick});
++}
++
+ void tick() {
+     const cost::Timer time_it(cost::kSpuTick);
+     std::int16_t out[kBatch * 2];
+@@ -880,15 +935,13 @@
+     if (g_sink) g_sink(out, kBatch);
+     feed_input(0);
+     feed_input(1);
+-    g_next_tick += kBatch * kCyclesPerSample;
+-    kernel::schedule(g_next_tick, kernel::Job{kernel::kJobSpuTick});
++    start_batch(g_next_tick + kBatch * kCyclesPerSample);
+ }
+ 
+ void keep_ticking() {
+     if (g_tick_pending) return;
+     g_tick_pending = true;
+-    g_next_tick = kernel::now() + kBatch * kCyclesPerSample;
+-    kernel::schedule(g_next_tick, kernel::Job{kernel::kJobSpuTick});
++    start_batch(kernel::now() + kBatch * kCyclesPerSample);
+ }
+ 
+ std::uint32_t set_hi(std::uint32_t address, std::uint32_t v) { return ((v & 0xFu) << 16) | (address & 0xFFFFu); }
+@@ -896,14 +949,14 @@
+ 
+ std::uint32_t read_voice(Core &k, std::uint32_t off) {
+     if (off < 0x180u) {
+-        const Voice &v = k.voices[off >> 4];
++        Voice &v = k.voices[off >> 4];
+         switch (off & 0xFu) {
+         case 0x0: return v.voll;
+         case 0x2: return v.volr;
+         case 0x4: return v.pitch;
+         case 0x6: return v.adsr1;
+         case 0x8: return v.adsr2;
+-        case 0xA: return static_cast<std::uint32_t>(v.env.level);
++        case 0xA: return static_cast<std::uint32_t>(level_now(v));
+         case 0xC: return static_cast<std::uint32_t>(v.vol[0].level);
+         default: return static_cast<std::uint32_t>(v.vol[1].level);
+         }
+@@ -944,7 +997,10 @@
+         case 0x4: v.pitch = static_cast<std::uint16_t>(value); break;
+         case 0x6: v.adsr1 = static_cast<std::uint16_t>(value); break;
+         case 0x8: v.adsr2 = static_cast<std::uint16_t>(value); break;
+-        case 0xA: v.env.level = static_cast<std::int16_t>(value); break;
++        case 0xA:
++            v.env.level = static_cast<std::int16_t>(value);
++            level_from(v) = batch_samples_passed();
++            break;
+         default: break;
+         }
+         return;
+@@ -987,7 +1043,10 @@
+             v.key_on = true;
+             if (!kon_late()) key_on(v);
+         } else if (v.key_on) v.key_on = false;
+-        else if (v.phase != kOff) v.phase = kRelease;
++        else if (v.phase != kOff && v.phase != kRelease) {
++            v.phase = kRelease;
++            level_from(v) = batch_samples_passed();
++        }
+         // for the problem report
+         Bucket &b = bucket();
+         const int c = static_cast<int>(&k - g_cores);
+@@ -1306,6 +1365,7 @@
+     s.pod(g_spdif_media);
+     s.pod(g_next_tick);
+     s.pod(g_tick_pending);
++    if (s.loading()) std::memset(g_level_from, 0, sizeof g_level_from);
+     if (s.version() >= 12) s.pod(g_last_echo);
+     else if (s.loading()) std::memset(g_last_echo, 0, sizeof g_last_echo);
+ }
+--- /dev/null
++++ b/tests/sound_level.cpp
+@@ -0,0 +1,249 @@
++// No game data: the level register (ENVX) of a voice, read at every place between two sound batches.
++// The runtime works out 32 samples at a time. A sound driver that switches a voice on and looks at its level a moment later must not find
++// the 0 of a voice that has ended (Tourist Trophy's driver reports the levels to the game, which starts such a sound again and again).
++// The expected levels are worked out here from the rates by hand, not taken from the runtime:
++//   1. a voice switched on at each of the 32 samples of a batch, read at every sample until the batch ends and through the next one,
++//   2. a voice switched off inside a batch falls from there on, and a second key off does not lift it again,
++//   3. sound data that ends (or goes round) inside a batch,
++//   4. a level the driver writes reads back,
++//   5. reading changes nothing: the same sound, the same saved state, no ENDX and no interrupt ahead of time,
++//   6. a loaded state and a restarted IOP leave nothing of the old batch behind.
++// Build: ninja ps2soundstarttest, run it (prints "sound level: 0 failed of ... checks").
++#include "iop/iop.hpp"
++#include "iop/spu2.hpp"
++#include "ps2/state.hpp"
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdio>
++#include <vector>
++
++namespace {
++namespace iop = ps2::iop;
++namespace spu2 = ps2::iop::spu2;
++
++constexpr std::uint32_t kSpu = 0x1F900000u, kBank = 0x10000u;
++constexpr std::uint32_t kEePerSample = 294'912'000 / 48'000;  // EE cycles; 768 of the IOP's
++constexpr int kBatch = 32;
++
++unsigned failed = 0, checks = 0;
++void check(bool ok, const char *what, unsigned core, int start, int at, int got = 0, int want = 0) {
++    ++checks;
++    if (ok) return;
++    if (++failed <= 20) std::fprintf(stderr, "FAIL %s (core %u, event at sample %d, read at %d): %d, expected %d\n", what, core, start, at, got, want);
++}
++
++void reg(std::uint32_t offset, std::uint32_t value) { spu2::write(kSpu + offset, value, 2); }
++int get(std::uint32_t offset) { return static_cast<int>(spu2::read(kSpu + offset, 2)); }
++void run_samples(int samples) { iop::run(static_cast<std::uint64_t>(samples) * kEePerSample); }
++// iop::run stops at a batch's due time without working it out. One IOP cycle further on, "after 32 samples" is after the batch.
++void step_past_boundary() { iop::run(8); }
++
++constexpr unsigned kVoice = 5;
++std::uint32_t voice(unsigned core) { return core * 0x400u + kVoice * 0x10u; }
++int level(unsigned core) { return get(voice(core) + 0xA); }
++void key(unsigned core, bool on) { reg(core * 0x400u + (on ? 0x1A0u : 0x1A4u), 1u << kVoice); }
++
++constexpr unsigned kOnce = 1, kRepeat = 3;  // the flags of the last block of the sound data
++
++// A machine whose first batch starts at this moment, with one voice ready to be switched on.
++void setup(unsigned core, std::uint32_t adsr1, std::uint32_t adsr2, unsigned blocks = 4, unsigned end = kRepeat, std::uint32_t pitch = 0x1000) {
++    iop::reset();
++    const std::uint32_t base = core * 0x400u, master = 0x760u + core * 0x28u, address = base + 0x1C0u + kVoice * 12u;
++    reg(base + 0x19A, 0x8000);
++    reg(master, 0x3FFF);
++    reg(master + 2, 0x3FFF);
++    std::uint16_t *ram = spu2::ram();
++    for (unsigned b = 0; b < blocks; ++b) {
++        const unsigned flags = (b == 0 ? 4u : 0u) | (b + 1 == blocks ? end : 0u);
++        ram[kBank + b * 8] = static_cast<std::uint16_t>(flags << 8 | 2);
++        for (unsigned w = 1; w < 8; ++w) ram[kBank + b * 8 + w] = 0x7777;
++    }
++    reg(voice(core), 0x3FFF);
++    reg(voice(core) + 2, 0x3FFF);
++    reg(voice(core) + 4, pitch);
++    reg(voice(core) + 6, adsr1);
++    reg(voice(core) + 8, adsr2);
++    reg(address, kBank >> 16);
++    reg(address + 2, kBank & 0xFFFF);
++    reg(base + 0x188, 1u << kVoice);
++    reg(base + 0x190, 1u << kVoice);
++    step_past_boundary();
++}
++
++// Linear attacks; the level after n samples. None of them but the first reaches the top within the 64 samples looked at.
++struct Attack {
++    std::uint32_t adsr1;
++    int step, every;
++};
++constexpr Attack kAttacks[] = {
++    {0x00FF, 7 << 11, 1},          // rate 0, the fastest: 14336 a sample, at the top with the third; then it stays there
++    {0x2C00 | 0xFF, 7, 1},         // rate 44: 7 a sample
++    {0x2700 | 0xFF, 4 << 2, 1},    // rate 39: 16 a sample
++    {0x3400 | 0xFF, 7, 4},         // rate 52: 7 every fourth sample
++};
++int attack_level(const Attack &a, int samples) { return std::min(samples / a.every * a.step, 0x7FFF); }
++
++void starts(unsigned core) {
++    for (const Attack &a : kAttacks)
++        for (int start = 0; start < kBatch; ++start) {
++            setup(core, a.adsr1, 0);
++            run_samples(start);
++            key(core, true);
++            for (int at = start; at < kBatch; ++at) {
++                // the chip starts the voice within a sample, so the sample it is switched on in counts
++                const int want = attack_level(a, at - start + 1), got = level(core);
++                check(got == want, "level of a voice just switched on", core, start, at, got, want);
++                if (a.adsr1 == kAttacks[0].adsr1) check(got != 0, "a fast attack never reads 0", core, start, at, got, want);
++                run_samples(1);
++            }
++            // the batch makes 32 samples of the voice wherever in it the voice was switched on
++            for (int at = kBatch; at < 2 * kBatch; ++at) {
++                const int want = attack_level(a, at), got = level(core);
++                check(got == want, "level once the batch is worked out", core, start, at, got, want);
++                run_samples(1);
++            }
++            check(level(core) == attack_level(a, 2 * kBatch), "level after two batches", core, start, 2 * kBatch, level(core), attack_level(a, 2 * kBatch));
++        }
++}
++
++void releases(unsigned core) {
++    for (int off = 0; off < kBatch; ++off) {
++        setup(core, 0x00FF, 11);  // release rate 44: 8 less a sample
++        key(core, true);
++        run_samples(3 * kBatch + off);
++        check(level(core) == 0x7FFF, "a held voice stays at the top", core, off, off, level(core), 0x7FFF);
++        key(core, false);
++        for (int at = off; at < kBatch; ++at) {
++            if (at == off + 4) key(core, false);
++            const int want = 0x7FFF - 8 * (at - off), got = level(core);
++            check(got == want, "level after a key off", core, off, at, got, want);
++            run_samples(1);
++        }
++        check(level(core) == 0x7FFF - 8 * kBatch, "level of a released voice once the batch is worked out", core, off, kBatch, level(core), 0x7FFF - 8 * kBatch);
++    }
++}
++
++void data_ends(unsigned core) {
++    const auto endx = [core] { return get(core * 0x400u + 0x340) >> kVoice & 1; };
++    // (pitch, blocks, samples until the last block has been played)
++    constexpr struct { std::uint32_t pitch; unsigned blocks; int samples; } kCases[] = {{0x1000, 1, 28}, {0x2000, 1, 14}, {0x2000, 2, 28}, {0x3FFF, 3, 22}};
++    for (const auto &c : kCases)
++        for (const unsigned end : {kOnce, kRepeat}) {
++            setup(core, 0x00FF, 0, c.blocks, end, c.pitch);
++            key(core, true);
++            for (int at = 0; at < kBatch; ++at) {
++                const int want = end == kOnce && at + 1 >= c.samples ? 0 : attack_level(kAttacks[0], at + 1), got = level(core);
++                check(got == want, end == kOnce ? "level where the sound data ends" : "level where the sound data goes round", core, c.samples, at, got, want);
++                check(!endx(), "a read does not set ENDX", core, c.samples, at);
++                run_samples(1);
++            }
++            check(level(core) == (end == kOnce ? 0 : 0x7FFF), "level once the batch with the end is worked out", core, c.samples, kBatch, level(core), end == kOnce ? 0 : 0x7FFF);
++            check(endx(), "the batch sets ENDX", core, c.samples, kBatch);
++        }
++}
++
++void written(unsigned core) {
++    for (int at = 0; at < kBatch; ++at) {
++        setup(core, 0x2CFF, 0);
++        key(core, true);
++        run_samples(kBatch + at);
++        reg(voice(core) + 0xA, 0x3000);
++        check(level(core) == 0x3000, "a written level reads back", core, at, at, level(core), 0x3000);
++    }
++}
++
++std::vector<std::uint8_t> saved_state() {
++    ps2::state::Writer w;
++    w.set_version(12);
++    iop::state(w);
++    return w.out;
++}
++void load(const std::vector<std::uint8_t> &state) {
++    ps2::state::Reader r(state.data(), state.size());
++    r.set_version(12);
++    iop::state(r);
++}
++
++// The same events with and without a read of every voice after every sample: the sound and the machine must be the same.
++void reads_change_nothing(unsigned core) {
++    std::vector<std::int16_t> pcm[2];
++    std::vector<std::uint8_t> last[2];
++    setup(core, 0x27FF, 0x5FCB, 5, kRepeat, 0x2345);
++    reg(core * 0x400u + 0x19C, (kBank + 24) >> 16);  // an interrupt address inside the sound data
++    reg(core * 0x400u + 0x19E, (kBank + 24) & 0xFFFF);
++    reg(core * 0x400u + 0x19A, 0x8040);
++    const auto begin = saved_state();  // both runs from here: a reset does not start the kernel's count of events over
++    for (int reading = 0; reading < 2; ++reading) {
++        load(begin);
++        spu2::set_sink([&](const std::int16_t *s, std::size_t frames) { pcm[reading].insert(pcm[reading].end(), s, s + frames * 2); });
++        for (int at = 0; at < 20 * kBatch; ++at) {
++            if (at % 145 == 7) key(core, true);
++            if (at % 145 == 100) key(core, false);
++            if (reading) {
++                const bool compare = at % 37 == 0;
++                const auto before = compare ? saved_state() : std::vector<std::uint8_t>{};
++                for (std::uint32_t c = 0; c < 2; ++c)
++                    for (std::uint32_t v = 0; v < 24; ++v) get(c * 0x400u + v * 0x10u + 0xA);
++                if (compare) check(before == saved_state(), "a read leaves the saved state as it was", core, at, at);
++            }
++            run_samples(1);
++        }
++        spu2::set_sink({});
++        last[reading] = saved_state();
++    }
++    check(std::any_of(pcm[0].begin(), pcm[0].end(), [](std::int16_t s) { return s != 0; }), "the voice is heard", core, 0, 0);
++    check(pcm[0] == pcm[1], "reads do not change the sound", core, 0, 0);
++    check(last[0] == last[1], "reads do not change the machine", core, 0, 0);
++}
++
++void leftovers(unsigned core) {
++    // a release of 8 a sample, saved in the middle of a batch
++    setup(core, 0x00FF, 11);
++    key(core, true);
++    run_samples(3 * kBatch);
++    key(core, false);
++    run_samples(kBatch + 20);
++    const int then = level(core), want = 0x7FFF - 8 * (kBatch + 20);
++    check(then == want, "level of a released voice in the next batch", core, 0, 20, then, want);
++    const auto state = saved_state();
++    run_samples(8);
++    key(core, true);  // the voice starts anew at sample 28 of the batch
++    run_samples(2);
++    check(level(core) == 0x7FFF, "level of the voice started anew", core, 28, 30, level(core), 0x7FFF);
++    load(state);
++    for (int at = 20; at < kBatch + 4; ++at) {
++        const int expect = 0x7FFF - 8 * (kBatch + at), got = level(core);
++        check(got == expect, "level after a state was loaded", core, 28, at, got, expect);
++        run_samples(1);
++    }
++
++    // an IOP reset throws the pending batch away; the next access to the chip begins a new one
++    setup(core, 0x00FF, 11);
++    key(core, true);
++    run_samples(3 * kBatch + 25);
++    key(core, false);
++    iop::soft_reset();
++    check(level(core) == 0x7FFF, "level right after an IOP reset", core, 25, 0, level(core), 0x7FFF);
++    step_past_boundary();
++    for (int at = 0; at < kBatch + 4; ++at) {
++        const int expect = 0x7FFF - 8 * at, got = level(core);
++        check(got == expect, "level after an IOP reset", core, 25, at, got, expect);
++        run_samples(1);
++    }
++}
++
++}  // namespace
++
++int main() {
++    for (unsigned core = 0; core < 2; ++core) {
++        starts(core);
++        releases(core);
++        data_ends(core);
++        written(core);
++        reads_change_nothing(core);
++        leftovers(core);
++    }
++    std::printf("sound level: %u failed of %u checks\n", failed, checks);
++    return failed ? 1 : 0;
++}
