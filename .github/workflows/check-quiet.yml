@@ -2,7 +2,7 @@ name: Check audio pauses near the full-speed threshold
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/CheckPhase.py, .github/workflows/check-quiet.yml]
+    paths: [tests/CheckPartialReserve.py, .github/workflows/check-quiet.yml]
 permissions:
   contents: read
 jobs:
@@ -17,9 +17,10 @@ jobs:
       - run: python3 tools/backend.py local/runtime --source-only
       - run: |
           failed=0
-          for test in jitter edges arriving paced; do
+          for test in paced arriving partial complete jitter edges PalTiming; do
             echo "::group::$test"
-            python3 -uB tests/CheckPhase.py local/runtime/host "$test" || failed=1
+            python3 -uB tests/CheckPartialReserve.py local/runtime/host "$test" || failed=1
             echo "::endgroup::"
+            if [[ "$test" == paced && "$failed" == 1 ]]; then exit 1; fi
           done
           exit "$failed"
