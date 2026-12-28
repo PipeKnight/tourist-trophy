@@ -151,7 +151,29 @@ class Installation(unittest.TestCase):
                 self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
                 self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
             image.write_bytes(disc[:start + 100])  # a cut image
-            self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+            with self.assertRaisesRegex(RuntimeError, "empty or truncated"):
+                app.known_disc(self.slot, image, app.USA, True)
+            self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
+
+    def test_disc_change_or_short_read_does_not_cache_a_warning(self):
+        image = self.slot / "changing.iso"
+        image.write_bytes(fixture_disc())
+        original = app.volume(image)
+
+        def moved(path):
+            now = path.stat().st_mtime_ns + 2_000_000_000
+            os.utime(path, ns=(now, now))
+            return original
+
+        def shrunk(path):
+            path.write_bytes(path.read_bytes()[:original[0]+1])
+            return original
+
+        for change, message in ((moved, "image changed"), (shrunk, "Incomplete read")):
+            with self.subTest(message=message), patch.object(app, "volume", side_effect=change):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    app.known_disc(self.slot, image, app.USA, True)
+                self.assertFalse(list(self.slot.glob("disc-contents-*")))
 
     def test_disc_volume_follows_records_across_sector_padding(self):
         image = self.slot / "layout.iso"
@@ -172,6 +194,14 @@ class Installation(unittest.TestCase):
         disc[19*2048:19*2048+42] = entry
         image.write_bytes(disc)
         self.assertEqual(app.volume(image), (20 * 2048, len(b"Synthetic volume")))
+        image.write_bytes(disc[:19*2048+42])
+        with self.assertRaisesRegex(RuntimeError, "Truncated ISO root"):
+            app.volume(image)
+        disc[19*2048+25] = 2
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "TT.VOL is a directory"):
+            app.volume(image)
+        disc[19*2048+25] = 0
         disc[at] = 2
         image.write_bytes(disc)
         with self.assertRaisesRegex(RuntimeError, "Invalid ISO root"):

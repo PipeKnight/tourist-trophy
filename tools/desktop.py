@@ -146,21 +146,27 @@ def volume(image):
     with image.open("rb") as disc:
         disc.seek(16 * 2048 + 156)
         root = disc.read(34)
+        if len(root) != 34:
+            raise RuntimeError("Truncated ISO root directory record")
         start, remaining = extent(root)
+        remaining = min(remaining, 1 << 20)  # same search limit as tt-disc
         disc.seek(start)
         # A longer name can contain TT.VOL;1. Compare complete identifiers,
         # skipping the padding at the end of each directory sector.
         while remaining > 0:
-            block = disc.read(min(remaining, 2048))
-            if not block:
-                break
+            length = min(remaining, 2048)
+            block = disc.read(length)
+            if len(block) != length:
+                raise RuntimeError("Truncated ISO root directory")
             remaining -= len(block)
             at = 0
             while at < len(block) and block[at]:
                 record = block[at:at + block[at]]
                 if len(record) < 34 or len(record) != record[0] or 33 + record[32] > len(record):
                     raise RuntimeError("Invalid ISO root directory record")
-                if not record[25] & 2 and record[33:33 + record[32]].upper() == b"TT.VOL;1":
+                if record[33:33 + record[32]].upper() == b"TT.VOL;1":
+                    if record[25] & 2:
+                        raise RuntimeError("TT.VOL is a directory")
                     return extent(record)
                 at += len(record)
     raise RuntimeError("No TT.VOL file in the ISO root directory")
@@ -181,19 +187,24 @@ def known_disc(base, image, program, prepare):
     if not prepare:
         return None
     start, size = volume(image)
+    if not size or start + size > info.st_size:
+        raise RuntimeError("TT.VOL is empty or truncated")
     digest, done, shown = hashlib.sha256(), 0, -1
     with image.open("rb") as disc:
         disc.seek(start)
         while done < size:
             block = disc.read(min(size - done, 1 << 24))
             if not block:
-                break
+                raise RuntimeError("Incomplete read of TT.VOL")
             digest.update(block)
             done += len(block)
             if done * 10 // size > shown:
                 shown = done * 10 // size
                 print(f"Checking the game data on the disc image: {shown * 10} %", flush=True)
-    known = done == size and digest.hexdigest() == VOLUMES[program]
+    after = image.stat()
+    if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns) or not os.path.samestat(info, after):
+        raise RuntimeError("The disc image changed while checking TT.VOL. Run --prepare again.")
+    known = digest.hexdigest() == VOLUMES[program]
     temp = memory.with_suffix(".tmp")
     temp.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
     temp.replace(memory)

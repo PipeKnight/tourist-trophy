@@ -379,9 +379,11 @@ def check_setup(work, stage, jobs, entries):
 def check_linux_display(build, stage, program, env, script):
     """Verify X11 geometry and the no-hardware notice on a software-only Vulkan driver."""
     run("cmake", "--build", build, "-j", "1", "--target", "ps2fullscreentest")
-    subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1200x24 -nolisten tcp",
-                    "bash", script, build / "ps2fullscreentest", stage / "geometry.log"],
-                   timeout=90, check=True)
+    for mode in ("bare", "managed"):
+        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1200x24 -nolisten tcp -noreset",
+                        "bash", script, (build / "ps2fullscreentest").resolve(),
+                        (stage / f"geometry-{mode}.log").resolve(), mode],
+                       timeout=60, check=True)
     icd, = Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")
     for api in ("auto", "vulkan", "cpu"):
         settings = dict(env, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
