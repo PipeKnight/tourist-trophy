@@ -1,4 +1,4 @@
-name: Check both packaged Quick directories through a Linux upgrade and rollback
+name: Verify the optional sound record through packaged v13 upgrade and rollback
 on:
   push:
     branches: [qa/virtual-timing]
@@ -29,13 +29,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions/artifacts"
-          gh api "$api/18011258998/zip" > paired.zip
           gh api "$api/18015710595/zip" > migration.zip
-          echo 'fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761  paired.zip' | sha256sum -c -
+          gh api "$api/18017201655/zip" > extended.zip
           echo 'd83740b7882b88d5445e3fcc3015fa4997cc261deaef034e781e2d928316f143  migration.zip' | sha256sum -c -
+          echo '613b14038e4a0aaeb54483fadf7d0b0ffa90d698e2685cca138a245361d855d7  extended.zip' | sha256sum -c -
           mkdir -p local
-          for name in paired migration; do
+          for name in migration extended; do
             unzip -q "$name.zip" -d "local/$name"
             (cd "local/$name" && sha256sum -c SHA256SUMS && tar -xzf *.tar.gz && chmod +x *.AppImage)
           done
-      - run: python3 -uB tests/QuickPackages.py
+      - run: python3 -uB tests/QuickPackages.py --tail
