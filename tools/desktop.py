@@ -140,24 +140,42 @@ def publish(slot):
 
 def volume(image):
     """Position and size of TT.VOL in an image that the disc tool has accepted."""
+    def extent(record):
+        return int.from_bytes(record[2:6], "little") * 2048, int.from_bytes(record[10:14], "little")
+
     with image.open("rb") as disc:
         disc.seek(16 * 2048 + 156)
         root = disc.read(34)
-        disc.seek(int.from_bytes(root[2:6], "little") * 2048)
-        directory = disc.read(int.from_bytes(root[10:14], "little"))
-    record = directory.index(b"TT.VOL;1") - 33
-    return tuple(int.from_bytes(directory[record + at:record + at + 4], "little") * unit for at, unit in ((2, 2048), (10, 1)))
+        start, remaining = extent(root)
+        disc.seek(start)
+        # A longer name can contain TT.VOL;1. Compare complete identifiers,
+        # skipping the padding at the end of each directory sector.
+        while remaining > 0:
+            block = disc.read(min(remaining, 2048))
+            if not block:
+                break
+            remaining -= len(block)
+            at = 0
+            while at < len(block) and block[at]:
+                record = block[at:at + block[at]]
+                if len(record) < 34 or len(record) != record[0] or 33 + record[32] > len(record):
+                    raise RuntimeError("Invalid ISO root directory record")
+                if not record[25] & 2 and record[33:33 + record[32]].upper() in (b"TT.VOL;1", b"TT.VOL"):
+                    return extent(record)
+                at += len(record)
+    raise RuntimeError("No TT.VOL file in the ISO root directory")
 
 
 def known_disc(base, image, program, prepare):
     """Compare TT.VOL with the known disc once per image. None means that nobody has compared it yet."""
-    memory = base / "disc-contents.json"
+    # Keep both regional results available when the player switches discs.
+    memory = base / f"disc-contents-{program}.json"
     info = image.stat()
     key = [str(image), info.st_size, info.st_mtime_ns, VOLUMES[program]]
     try:
         seen = json.loads(memory.read_text(encoding="utf-8"))
-        if seen["image"] == key:
-            return seen["known"] is True
+        if seen["image"] == key and isinstance(seen["known"], bool):
+            return seen["known"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
     if not prepare:
@@ -175,8 +193,10 @@ def known_disc(base, image, program, prepare):
             if done * 10 // size > shown:
                 shown = done * 10 // size
                 print(f"Checking the game data on the disc image: {shown * 10} %", flush=True)
-    known = digest.hexdigest() == VOLUMES[program]
-    memory.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
+    known = done == size and digest.hexdigest() == VOLUMES[program]
+    temp = memory.with_suffix(".tmp")
+    temp.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
+    temp.replace(memory)
     return known
 
 

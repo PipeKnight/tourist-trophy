@@ -24,7 +24,7 @@ jobs:
       # At most five compiler workers; leave one for a serial QA build.
       max-parallel: 2
       matrix:
-        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
+        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner || 'macos-15' }}"]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"

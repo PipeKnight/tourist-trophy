@@ -13,7 +13,7 @@ import zipfile
 support = Path(sys.argv[1]).resolve(strict=True)
 sys.path.insert(0, str(support / "tools"))
 import desktop
-from check_runtime import PAL_FIELD, check_compiler, fixture, profile_arguments
+from check_runtime import PAL_FIELD, check_compiler, fixture, fixture_disc, profile_arguments
 
 
 def profile_commands(root, packages):
@@ -48,7 +48,7 @@ def launch(root, role):
         if command[0] != root / "fixture-reader":
             return run(*command)
         _, image, destination = command
-        if image != disc or image.read_bytes() != bytes(17 * 2048):
+        if image != disc or image.read_bytes() != fixture_disc():
             raise RuntimeError("Unexpected synthetic disc")
         if role == "owner":
             # The owner holds setup.lock here. Require proof of contention
@@ -78,7 +78,7 @@ def wait_for(child, log, message):
 
 
 def check(root):
-    (root / "blank.iso").write_bytes(bytes(17 * 2048))
+    (root / "blank.iso").write_bytes(fixture_disc())
     (root / "fixture-reader").write_bytes(fixture(512))
     data = root / "player"
     data.mkdir()
@@ -130,6 +130,11 @@ def check(root):
                 if owner.poll() is None:
                     owner.kill()
     a, b = owner_log.read_bytes(), waiter_log.read_bytes()
+    progress = b"Checking the game data on the disc image:"
+    warning = desktop.DAMAGED.encode()
+    if (a.count(progress + b" 100 %") != 1 or progress in b or
+            a.count(warning) != 1 or b.count(warning) != 1):
+        raise RuntimeError("Only the owner should hash the synthetic volume; both should warn")
     if (a.count(verified) != 1 or waiting in a or reuse in a or verified in b or
             b.count(waiting) != 1 or b.count(reuse) != 1 or b.index(waiting) > b.index(reuse)):
         raise RuntimeError("Expected one owner and one waiter reusing its work")
@@ -151,6 +156,8 @@ def check(root):
     check_compiler(log, slot / "vu", False, 2)
     boot = cardless_command(log)
     if (result.count(reuse) != 1 or waiting in result or verified in result or
+            progress in result or result.count(warning) != 1 or
+            log.count("[setup] disc contents: differ from the known disc") != 1 or
             f" {desktop.EUROPE} --disc blank.iso --pal " not in boot or
             f" --quick-dir {desktop.EUROPE} " not in boot or f" files in {slot / 'vu'}\n" not in log or
             f"[ee] stopped after 10 frames, {10 * PAL_FIELD} cycles: frame limit reached" not in log or

@@ -15,6 +15,35 @@ from build import EXE, run
 from probe import check_capture_times, check_compiler, verify
 
 
+def fixture_disc(payload=b"Synthetic volume"):
+    """Minimal ISO root and data extent for the launcher's TT.VOL comparison."""
+    block = 2048
+    blocks = 19 + (len(payload) + block - 1) // block
+    image = bytearray(blocks * block)
+
+    def record(name, sector, size, flags):
+        length = (34 + len(name)) & ~1
+        entry = bytearray(length)
+        entry[0] = length
+        for offset, value in ((2, sector), (10, size)):
+            struct.pack_into("<I", entry, offset, value)
+            struct.pack_into(">I", entry, offset + 4, value)
+        entry[25] = flags
+        entry[28:32] = b"\1\0\0\1"
+        entry[32] = len(name)
+        entry[33:33 + len(name)] = name
+        return entry
+
+    root = record(b"\0", 18, block, 2)
+    directory = root + record(b"\1", 18, block, 2) + record(b"TT.VOL;1", 19, len(payload), 0)
+    image[16 * block:16 * block + 7] = b"\1CD001\1"
+    image[16 * block + 156:16 * block + 190] = root
+    image[17 * block:17 * block + 7] = b"\xffCD001\1"
+    image[18 * block:18 * block + len(directory)] = directory
+    image[19 * block:19 * block + len(payload)] = payload
+    return bytes(image)
+
+
 def fixture(height=448):
     # Store 0x5aa5, send five quadwords to the VIF1 FIFO, then wait for vblank.
     words = [0x3C080010, 0x34095AA5, 0xAD091000, 0x3C0B1000]
@@ -271,7 +300,10 @@ def check_entries(stage, disc, jobs, entries):
             if (not missing.returncode or "Setup missing or incomplete" not in missing.stdout or
                     {p: p.read_bytes() for p in setup.glob("*/ready.json")} != receipts):
                 raise RuntimeError(f"Direct launch accepted an unprepared region: {missing.stdout}")
-        subprocess.run([entries[0], *prepare, *args], cwd=stage, env=env, check=True, timeout=1800)
+        output = subprocess.check_output([entries[0], *prepare, *args], cwd=stage, env=env,
+                                         timeout=1800, text=True)
+        if output.count(desktop.DAMAGED) != 1 or output.count("Checking the game data on the disc image: 100 %") != 1:
+            raise RuntimeError(f"Expected a single warning for the synthetic volume: {output[-2000:]}")
         receipt, = set(setup.glob("*/ready.json")) - receipts.keys()
         slot = receipt.parent
         if (data / "logs").exists() or not desktop.valid(slot) or desktop.program_in(slot / "game") != program:
@@ -297,6 +329,8 @@ def check_entries(stage, disc, jobs, entries):
         # The runner quotes basenames containing spaces on the [run] line.
         quick = program if program == desktop.EUROPE else f'"{data.name}"'
         if ("Reusing verified EE build and warmed VU cache" not in result or
+                result.count(desktop.DAMAGED) != 1 or "Checking the game data" in result or
+                log.count("[setup] disc contents: differ from the known disc") != 1 or
                 f" {program} --disc " not in log or f" --quick-dir {quick} " not in log or
                 f" files in {slot / 'vu'}\n" not in log or
                 f"[ee] stopped after 10 frames, {cycles} cycles: frame limit reached" not in log or
@@ -311,7 +345,7 @@ def check_entries(stage, disc, jobs, entries):
 def check_setup(work, stage, jobs, entries):
     """Run the packaged installer from its post-extraction boundary, without a game."""
     disc = stage / "blank [test].iso"
-    disc.write_bytes(bytes(17 * 2048))  # Sector 16 is blank; this program performs no disc reads.
+    disc.write_bytes(fixture_disc())
     if entries:
         source, slot = check_entries(stage, disc, jobs, entries)
     else:

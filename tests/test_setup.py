@@ -10,6 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 from tools import desktop as app
+from tools.check_runtime import fixture_disc
 from tools.routes import matches_device
 
 
@@ -126,31 +127,50 @@ class Installation(unittest.TestCase):
     def test_disc_contents_are_compared_once_and_only_warn(self):
         image = self.slot / "disc \u00e4.iso"
         data = bytes(range(256)) * 20
-        record = bytearray(33) + b"TT.VOL;1"
-        record[2:6], record[10:14] = struct.pack("<I", 40), struct.pack("<I", len(data))
-        root = bytearray(34)
-        root[2:6], root[10:14] = struct.pack("<I", 20), struct.pack("<I", 2048)
-        disc = bytearray(50 * 2048)
-        disc[16 * 2048 + 156:16 * 2048 + 190] = root
-        disc[20 * 2048 + 68:20 * 2048 + 68 + len(record)] = record
-        disc[40 * 2048:40 * 2048 + len(data)] = data
+        disc = fixture_disc(data)
+        start = 19 * 2048
         image.write_bytes(disc)
-        self.assertEqual(app.volume(image), (40 * 2048, len(data)))
+        self.assertEqual(app.volume(image), (start, len(data)))
         with patch.dict(app.VOLUMES, {app.USA: app.hashlib.sha256(data).hexdigest()}):
             self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
             self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
+            other = self.slot / "second.iso"
+            other.write_bytes(fixture_disc())
+            self.assertFalse(app.known_disc(self.slot, other, app.EUROPE, True))
             with patch.object(app, "volume", side_effect=AssertionError("read again")):
                 self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
                 self.assertTrue(app.known_disc(self.slot, image, app.USA, False))
-            for damage in (40 * 2048, 40 * 2048 + len(data) - 1):
+                self.assertIs(app.known_disc(self.slot, other, app.EUROPE, False), False)
+            for damage in (start, start + len(data) - 1):
                 broken = bytearray(disc)
                 broken[damage] ^= 1
                 image.write_bytes(broken)
                 os.utime(image, ns=(damage, damage))
                 self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
                 self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
-            image.write_bytes(disc[:40 * 2048 + 100])  # a cut image
+            image.write_bytes(disc[:start + 100])  # a cut image
             self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+
+    def test_disc_volume_follows_records_across_sector_padding(self):
+        image = self.slot / "layout.iso"
+        disc = bytearray(fixture_disc())
+        at = 18 * 2048 + 68
+        entry = disc[at:at+42]
+        disc[at+32:at+42] = b"\x09XTT.VOL;1"
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "No TT.VOL"):
+            app.volume(image)
+        disc[19*2048:19*2048] = bytes(2048)
+        struct.pack_into("<I", disc, 16*2048 + 156 + 10, 4096)
+        struct.pack_into("<I", entry, 2, 20)
+        entry[33:41] = b"tt.vol;1"
+        disc[19*2048:19*2048+42] = entry
+        image.write_bytes(disc)
+        self.assertEqual(app.volume(image), (20 * 2048, len(b"Synthetic volume")))
+        disc[at] = 2
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "Invalid ISO root"):
+            app.volume(image)
 
     def test_play_has_no_limit(self):
         with patch.object(app.subprocess, "run") as launch:
