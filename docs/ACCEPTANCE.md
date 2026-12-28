@@ -42,6 +42,17 @@ original checklist link. Results below identify the build tested.
   attestations. An [independent rebuild](https://github.com/PipeKnight/tourist-trophy/actions/runs/52306616929/job/161766483110)
   applied all 81 patches and matched the runtime files of `9ab1e10`
   and `485a9da`. The packaged Python tools differ between these builds.
+- [x] **Development packages `8627541`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52322014319)
+  passed on December 28. Each host passed 55 Python tests, 16,184
+  sound-level checks, 4,447,512 EE checks and 87 save checks, with
+  mixer fingerprint `F81CFEAD8F640EF9` and sample-exact rewind.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52322014319/job/161837309972)
+  matched all three archive digests, six package checksums, icons,
+  launcher profiles and 247 runtime files across the three platforms.
+  This QA run has no release attestations. The preceding `db049a5`
+  [run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52319950310)
+  passed on Windows and Linux but received no Mac runner. All six
+  packages checked here came from the same `8627541` run.
 - [x] **Both packaged disc readers and recovery, `2ae6085`:**
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225031/job/161778722137),
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225031/job/161778722741)
