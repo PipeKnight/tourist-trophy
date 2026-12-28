@@ -33,7 +33,7 @@ class PackageEntries(unittest.TestCase):
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
                     check_upgrade.verify_launch(log, slot, program)
-                    verify.assert_called_once_with(log, program)
+                    verify.assert_called_once_with(log, program, legacy=True)
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program, isolated=True)
                     isolated = f"quick-ps2nr-v13-{program}"
@@ -41,6 +41,7 @@ class PackageEntries(unittest.TestCase):
                     log.write_text(command.replace(f"--quick-dir {quick}", f"--quick-dir {isolated}") + loaded,
                                    encoding="utf-8")
                     check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    verify.assert_called_with(log, program, legacy=False)
                     with self.assertRaises(RuntimeError):
                         check_upgrade.verify_launch(log, slot, program)
                     for bad in (command.replace(card, "other.ps2") + loaded,

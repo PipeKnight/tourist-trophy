@@ -35,7 +35,7 @@ def verify_launch(log, slot, program, *, isolated=False):
         if sum(map(int, re.findall(r"(\d+) new vector programs compiled in ", warm))) == 69:
             count = 69
     check_compiler(text, slot / "vu", False, count)
-    verify_session(log, program)
+    verify_session(log, program, legacy=not isolated)
 
 
 def main():

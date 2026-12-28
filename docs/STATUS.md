@@ -203,6 +203,14 @@ references before they can qualify a retail build. For Music Theater, use
 route opens a window to record the SPU2 events and checks 12 consecutive
 seconds from the measured end of field 3360.
 
+The v13 setup, 600-refresh card boot, Quick and released-throttle
+checks use `tools/retail_clocks.py`. Its reference table is empty until
+two independent retail captures agree for each disc, route and frame
+limit. A missing reference fails with the observed cycle count. For
+upgrades, use `--previous-isolated` only when the older launcher already
+uses the v13 save directories. The public v12 boot counts apply only
+to the earlier launcher in a cross-version comparison.
+
 **Challenge Mode.** From TT World after N-1, Right opens Challenge Mode.
 After accepting the explanation, Down → Honda → FTR '05 → Tricolore
 opened Autumn Ring Mini (three laps, Yamaha TW225E '05 opponent).

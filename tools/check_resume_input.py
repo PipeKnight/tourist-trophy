@@ -11,6 +11,7 @@ from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
 from field_audio import chip as pcm, check_span, resume_tail
 from probe import check_compiler, verify
+from retail_clocks import check_cycles
 
 
 def main():
@@ -34,7 +35,7 @@ def main():
         parser.error("Select an available graphics API and name the expected hardware adapter")
     program = program_in(slot / "game")
     pal = program == EUROPE
-    start, cycles = (4290, 26719096367) if pal else (4050, 21086281697)
+    start = 4290 if pal else 4050
     save, load, end = start + 120, start + 180, start + 240
     stage = Path(tempfile.mkdtemp(dir=work, prefix="resume-input-"))
     print(stage, flush=True)
@@ -70,12 +71,12 @@ def main():
         audio = pcm(out)
         if (f"[pace] {frames} new pictures in {frames} refreshes" not in log or
                 f"[state] loaded frame {first}" not in log.splitlines() or
-                (stop == end and f"[ee] stopped after {end} frames, {cycles} cycles:" not in log) or
                 "[mc] card in slot" in log):
             raise RuntimeError(f"Unexpected playback length, state or card in {out}")
         if name == "prefix":
             check_span(audio, first=start, last=load, pal=pal)
             return audio
+        check_cycles(log, program, "resume-input", end)
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
             if log.count(f"[state] quick load {saved} (frame {save})") != 1:

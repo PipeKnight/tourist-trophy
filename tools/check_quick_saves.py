@@ -13,6 +13,7 @@ from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, quick_directory, valid, video_mode
 from field_audio import chip as pcm, field_offsets, quick_pcm, verify_quick
 from probe import check_compiler, verify
+from retail_clocks import check_cycles
 from routes import matches_device
 
 
@@ -127,9 +128,9 @@ def main():
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         parser.error("Add the runner's Clang++ to PATH")
-    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, 2949134438),
-                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360, 3538960588)}
-    for program, (slot, _, card, _, _) in editions.items():
+    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300),
+                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360)}
+    for program, (slot, _, card, _) in editions.items():
         if not valid(slot) or program_in(slot / "game") != program:
             parser.error(f"Expected a verified {program} slot")
         temp = root / program
@@ -141,7 +142,7 @@ def main():
         protected[data / name] = fingerprint(card)
 
     def run(program, action):
-        slot, disc, _, start, cycles = editions[program]
+        slot, disc, _, start = editions[program]
         temp = root / program
         quick = quick_directory(data, program)
         card = data / ("TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2")
@@ -201,8 +202,8 @@ def main():
         state, = (quick_directory(data, program) / "states").glob("quick_*.state")
         snapshot = state.with_suffix(".state.ps2")
         frame = int(re.search(r"_f(\d+)\.state$", state.name)[1])
-        if (frame != start or checkpoint_version(state) != 13 or fingerprint(snapshot) != protected[card] or
-                f"[ee] stopped after 600 frames, {cycles} cycles:" not in log):
+        check_cycles(log, program, "card", 600)
+        if frame != start or checkpoint_version(state) != 13 or fingerprint(snapshot) != protected[card]:
             raise RuntimeError(f"Incorrect quick state, card or game progress: {out}")
         if action == "save":
             if f"[state] quick save {state}" not in log or "the quick menu closes (Quick save)" not in log:

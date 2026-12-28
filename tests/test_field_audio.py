@@ -12,6 +12,7 @@ from tools import check_movie
 from tools import check_audio_resume, check_race_audio
 from tools.check_video import check_gain, menu_audio
 from tools.routes import verify_music
+from tools.retail_clocks import V13_CYCLES, check_cycles
 from tools.check_quick_saves import verify_chip
 from tools.field_audio import active_tail, check_span, field_offsets, movie_positions, race_reference, resume_tail, verify_race
 
@@ -45,6 +46,30 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_reference_scope(self):
+        for program,old,new in ((desktop.USA,2949134438,2952069840),
+                                (desktop.EUROPE,3538960588,3538945200)):
+            with self.subTest(program=program), patch.dict(V13_CYCLES, {}, clear=True):
+                def stop(n):
+                    return f"[ee] stopped after 600 frames, {n} cycles: frame limit reached\n"
+                self.assertEqual(check_cycles(stop(old),program,"card",600,legacy_cycles=old),old)
+                for n in (old,new):
+                    with self.assertRaisesRegex(RuntimeError,"Unverified v13"):
+                        check_cycles(stop(n),program,"card",600)
+                V13_CYCLES[program,"card",600] = new
+                self.assertEqual(check_cycles(stop(new),program,"card",600),new)
+                for n in (old,new-1,new+1):
+                    with self.assertRaisesRegex(RuntimeError,"Unexpected"):
+                        check_cycles(stop(n),program,"card",600)
+                other = desktop.USA if program==desktop.EUROPE else desktop.EUROPE
+                for p,route in ((other,"card"),(program,"warm.log")):
+                    with self.assertRaisesRegex(RuntimeError,"Unverified v13"):
+                        check_cycles(stop(new),p,route,600)
+                for text in (stop(new)*2, stop(new).replace("600 frames","601 frames"),
+                             stop(new).replace("frame limit reached","missing entry")):
+                    with self.assertRaises(ValueError):
+                        check_cycles(text,program,"card",600)
+
     def test_laguna_workloads(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
