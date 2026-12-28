@@ -25,7 +25,7 @@ def player_hashes(data):
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
 
 
-def check_setup_logs(start, second, reload):
+def check_setup_logs(start, second, reload, cache=None):
     """All three boots must come from the same cardless preparation attempt."""
     attempts = set()
     for phase, text in (("first track", start), ("Motegi", second), ("reload", reload)):
@@ -38,15 +38,41 @@ def check_setup_logs(start, second, reload):
         # temporary directory for the game and quick saves on all three boots.
         game = re.findall(r"(?:^| )--game-dir (\S+)", commands[0])
         quick = re.findall(r"(?:^| )--quick-dir (\S+)", commands[0])
-        flags = set(settings[0].split())
-        if (len(game) != 1 or game != quick or "--no-record" not in commands[0].split() or
-                not {"PS2_EE_LIVE=0", "PS2_VU_LIVE_DRAIN=1"} <= flags):
+        flags = settings[0].split()
+
+        def exact(key, value):
+            return [f for f in flags if f.startswith(key + "=")] == [key + "=" + value]
+
+        if (len(game) != 1 or game != quick or game[0].startswith("--") or
+                commands[0].split().count("--no-record") != 1 or
+                not exact("PS2_EE_LIVE", "0") or not exact("PS2_VU_LIVE_DRAIN", "1")):
             raise RuntimeError(f"Unexpected setup directories or compilation settings during {phase}")
-        if phase == "reload" and "PS2_GS=cpu" not in flags:
+        if phase == "reload" and not exact("PS2_GS", "cpu"):
             raise RuntimeError("Expected an independent CPU reload")
+        if cache is not None and (not exact("PS2_VU_LIVE", "vu") or Path(workers[0]) != cache):
+            raise RuntimeError(f"Unexpected VU worker directory during {phase}")
         attempts.add((game[0], workers[0]))
     if len(attempts) != 1:
         raise RuntimeError("Different setup attempts or VU caches across the three boots")
+
+
+def check_route(text, program, frames, cycles, pictures, route):
+    """Keep the command, input recording, picture count and final stop in one cardless boot."""
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--frames") != 1 or args[-1] == "--frames" or
+            args[args.index("--frames")+1] != str(frames) or
+            "--memcard" in args or "--load-state" in args or "[mc] card" in text or
+            args.count("--press") != len(route) or
+            [v for k, v in zip(args, args[1:]) if k == "--press"] != list(route) or
+            stops != [f"{frames} frames, {cycles} cycles: frame limit reached"] or
+            reports != ([f"{pictures} new pictures in {frames} refreshes"] if pictures else []) or
+            text.count("new pictures in") != len(reports)):
+        raise RuntimeError(f"Unexpected {program} setup route at {frames} frames")
 
 
 def verify_preparation(slot):
@@ -61,18 +87,13 @@ def verify_preparation(slot):
 
     def boot(name, frames, cycles, pictures, route):
         text = (slot / name).read_text(encoding="utf-8", errors="replace")
-        if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
-                "--memcard" in text or "--load-state" in text or
-                re.findall(r"--press (\S+)", text) != list(route) or
-                f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached" not in text or
-                (pictures and f"[pace] {pictures} new pictures in {frames} refreshes" not in text)):
-            raise RuntimeError(f"Unexpected {program} setup route: {slot / name}")
+        check_route(text, program, frames, cycles, pictures, route)
         return text
 
     start = boot("warm.log", *first)
     second = boot("motegi.log", *motegi, cardless_motegi(program))
     reload = boot("reload.log", 1, reload_cycles, 0, ())
-    check_setup_logs(start, second, reload)
+    check_setup_logs(start, second, reload, slot / "vu")
     initial = [int(n) for _, n in compiled_batches(start)]
     added = [int(n) for _, n in compiled_batches(second)]
     check_load(start, slot / "vu", 0)
@@ -84,6 +105,7 @@ def verify_preparation(slot):
             list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
     check_compiler(reload, slot / "vu", False, total)
+    verify_libraries(slot)
     print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
 
 
@@ -104,16 +126,20 @@ def check_launch_cache(log, slot, program, count):
     if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
         raise RuntimeError(f"Unexpected vector cache: {log}")
     check_compiler(text, slot / "vu", False, count)
+    verify_libraries(slot)
+    return text
+
+
+def verify_libraries(slot):
     # These short QA boots must only use the published warm-up libraries.
     # A same-count substitution can disappear during the next repair.
     try:
         receipt = json.loads((slot / "ready.json").read_bytes())
         actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
     except (OSError, ValueError) as err:
-        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {slot}") from err
     if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
-        raise RuntimeError(f"Vector cache differs from receipt: {log}")
-    return text
+        raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
 def verify_session(log, program=USA):

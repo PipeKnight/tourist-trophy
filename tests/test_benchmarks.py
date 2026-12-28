@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup, verify_session
+from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, easy_setup,
+                                 verify_libraries, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
@@ -18,6 +19,32 @@ from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
 
 
 class PackageEntries(unittest.TestCase):
+    def test_preparation_reports_are_from_one_cardless_route(self):
+        for program, mode, frames, cycles, pictures in (
+                (desktop.USA, "--ntsc", 4500, 22118473697, 4494),
+                (desktop.EUROPE, "--pal", 5100, 30081093167, 5095)):
+            route = ("420:cross:12", "540:right:12")
+            command = (f'[run] started with: ps2run {program} --disc "disc [test].iso" {mode} '
+                       f'--frames {frames} --press {route[0]} --press {route[1]}\n')
+            pace = f"[pace] {pictures} new pictures in {frames} refreshes (pace: off)\n"
+            end = f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached\n"
+            log = command + pace + end
+            expected = program, frames, cycles, pictures, route
+            check_route(log, *expected)
+            for bad in (command + log, log + end.replace(str(cycles), "1"), log + pace,
+                        log.replace(f"--frames {frames}", "--frames 1"),
+                        log.replace(mode, "--ntsc --pal"), log.replace(mode, mode + " --load-state newest"),
+                        log.replace(mode, mode + " --memcard test.ps2"), log + "[mc] card in slot 1: test.ps2\n",
+                        log.replace(route[0], route[1]), log.replace(route[1], route[1] + " --press"),
+                        command.replace(" --press ", " ") + pace + end + "--press " + " --press ".join(route)):
+                with self.subTest(program=program, bad=bad), self.assertRaises(RuntimeError):
+                    check_route(bad, *expected)
+            reload = (f"[run] started with: ps2run {program} --disc test.iso {mode} --frames 1\n"
+                      "[ee] stopped after 1 frames, 123 cycles: frame limit reached\n")
+            check_route(reload, program, 1, 123, 0, ())
+            with self.assertRaises(RuntimeError):
+                check_route(reload + pace, program, 1, 123, 0, ())
+
     def test_mounted_card_matches_player_and_region(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             data = Path(tmp).resolve() / "player"
@@ -118,6 +145,14 @@ class PackageEntries(unittest.TestCase):
                     f"[vu-live +0.0s] compiling vector programs with clang++, into {cache}\n")
             reload = boot.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_GS=cpu")
             check_setup_logs(boot, boot, reload)
+            first = boot.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_VU_LIVE=vu")
+            final = first.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_GS=cpu")
+            check_setup_logs(first, first, final, cache)
+            with self.assertRaisesRegex(RuntimeError, "worker directory"):
+                check_setup_logs(first, first, final, slot / "other" / "vu")
+            for change in ("PS2_VU_LIVE=other", "PS2_EE_LIVE=1", "PS2_VU_LIVE_DRAIN=0", "PS2_GS=auto"):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    check_setup_logs(first, first, final.replace("PS2_GS=cpu", "PS2_GS=cpu " + change), cache)
             for other in (boot.replace("tmp1", "tmp2"), boot.replace("quick-dir tmp1", "quick-dir tmp2"),
                           boot.replace(str(cache), str(slot / "other" / "vu")), boot * 2,
                           boot.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
@@ -129,6 +164,11 @@ class PackageEntries(unittest.TestCase):
             library = cache / ("12345678-batch" + desktop.LIB)
             library.write_bytes(b"fixture")
             (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
+            verify_libraries(slot)
+            library.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                verify_libraries(slot)
+            library.write_bytes(b"fixture")
             log = slot / "session.log"
             warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
                     "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
