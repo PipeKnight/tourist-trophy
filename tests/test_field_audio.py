@@ -1,9 +1,13 @@
+import json
+import random
 import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 from tools import desktop  # make standalone imports available
+from tools import check_movie
 from tools.check_quick_saves import verify_chip
 from tools.field_audio import active_tail, check_span, field_offsets, movie_positions, race_reference, resume_tail, verify_race
 
@@ -37,6 +41,49 @@ def write(folder, sound, log=None):
 
 
 class FieldAudio(unittest.TestCase):
+    def test_movie_report(self):
+        # Only the 36 marked windows carry signal. A lost window must fail
+        # even if the remaining 35 match and the clock is perfect.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for pal, step in ((False, 60), (True, 50)):
+                frames = 46*step
+                pictures = frames - (5 if pal else 6)
+                program = desktop.EUROPE if pal else desktop.USA
+                sound, events = play(recording(pal, stop=frames), range(1, frames+1))
+                offsets = movie_positions(events.splitlines(), sound, pal=pal)
+                samples = bytearray(len(sound))
+                for n, at in offsets.items():
+                    samples[at:at+2048] = random.Random(n).randbytes(2048)
+                write(root, samples, events)
+                rate = 50 if pal else 60000/1001
+                (root/"boot.log").write_text(
+                    f"[run] started with: test {program} --disc test.iso {desktop.video_mode(program)} --window\n"
+                    f"[ipu] commands: 1:0 2:1234567\n[pace] {pictures} new pictures in {frames} refreshes\n"
+                    f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;\n")
+                (root/"frames.txt").write_text("frame wall_ms\n" + "".join(
+                    f"{n} {1000/rate}\n" for n in range(2, frames+1)))
+                stats = dict(frames=frames, intervals=frames-1, pictures=pictures, chip_sha256="fixture")
+                for name in ("mixed", "heard"):
+                    (root/f"{name}.wav").write_bytes((root/"chip.wav").read_bytes())
+                with patch.object(check_movie, "verify"), patch.object(check_movie, "timing", return_value=stats), \
+                     patch.object(check_movie, "presentation_fault", return_value=None), \
+                     patch.object(check_movie, "interruptions", return_value=[]), \
+                     patch.dict(check_movie.V13_MOVIES, {}, clear=True):
+                    with self.assertRaisesRegex(RuntimeError, "Unverified v13"):
+                        check_movie.movie(root)
+                    check_movie.V13_MOVIES[program] = "fixture"
+                    check_movie.movie(root)
+                    report = json.loads((root/"movie.json").read_text())
+                    self.assertEqual(report["chip_offset_bytes"], {str(k): v for k,v in offsets.items()})
+                    self.assertEqual(report["field_rate"], rate)
+                    self.assertLess(report["range_ms"], 1.)
+                    with (root/"heard.wav").open("r+b") as f:
+                        f.seek(44 + offsets[20*step])
+                        f.write(bytes(2048))
+                    with self.assertRaisesRegex(RuntimeError, "Missing one or more"):
+                        check_movie.movie(root)
+
     def test_movie_positions(self):
         for pal, step in ((False, 60), (True, 50)):
             last = step*46
