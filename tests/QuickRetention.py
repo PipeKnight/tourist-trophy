@@ -16,14 +16,11 @@ oldest = {"quick_00.state"+s for s in ("",".ps2",*companions)}
 def play(name, program, data, keys, trial):
     dest = work/name
     scripts = dest/"TouristTrophy/support/tools"
+    if trial and name=="migration":
+        scripts = work.parent/"isolated/tools"
     sys.path.insert(0,str(scripts))
     import desktop
-    if trial and name=="migration":
-        source = (scripts/"desktop.py").read_text()
-        old = "quick = data / program if program == EUROPE else data"
-        assert source.count(old)==1
-        source = source.replace(old,'quick = data / ("quick-ps2nr-v13-" + program)')
-        exec(compile(source,str(scripts/"desktop.py"),"exec"),vars(desktop))
+    assert Path(desktop.__file__)==scripts/"desktop.py"
     slot = dest/program
     args = SimpleNamespace(data_dir=data,controls="classic",api="software",size=None,scale="1",
                            fullscreen=False,quick_start=True,vsync=None,presentation="sdl",
@@ -34,13 +31,30 @@ def play(name, program, data, keys, trial):
         assert env["PS2_KEYS"]==str(data/"keys.ini")
         assert command[command.index("--game-dir")+1]==data
         assert command[command.index("--memcard")+1]==data/cards[program]
+        expected = data/("quick-ps2nr-v13-"+program) if trial and name=="migration" else (
+            data/program if program=="SCES_533.72" else data)
+        assert command[command.index("--quick-dir")+1]==expected
         # The runner has a static translation. The test only needs Quick and SDL.
         env.update(PS2_VU_LIVE="0",PS2_IOP_LIVE="0",PS2_TEST_KEYS=keys,PS2_PEEK="101000,4",
                    SDL_VIDEODRIVER="dummy",SDL_AUDIODRIVER="dummy",SDL_RENDER_DRIVER="software")
+        assert env["PS2_VU_LIVE_DRAIN"]=="1"
+        if keys!="drain":
+            env["PS2_VU_LIVE_DRAIN"]="0"
+        else:
+            del env["PS2_TEST_KEYS"]
         return original(slot,command,log,requested,env,cwd,timeout=60)
 
     desktop.run_guest = run
-    desktop.play(args,slot,Path("/usr/bin/clang++"))
+    try:
+        desktop.play(args,slot,Path("/usr/bin/clang++"))
+    except subprocess.CalledProcessError as e:
+        assert keys=="drain" and e.returncode==1
+        path, = (data/"logs").glob("*.log")
+        log = path.read_text(errors="replace")
+        assert "[ee] stopped after 10 frames" in log and "did not finish compiling" in log, log[-2000:]
+        print("Disabled VU compiler with drain requested: reproduced exit 1")
+    else:
+        assert keys!="drain"
 
 
 def check(source, target, program, trial):
@@ -89,7 +103,11 @@ def check(source, target, program, trial):
         assert len(list(home.glob("*.state")))==20
         return snap(home.iterdir())
 
+    if not trial and source=="paired" and mode=="--ntsc":
+        subprocess.run([sys.executable,"-IB",__file__,source,program,data,"drain","0"],check=True,timeout=90)
+        assert snap(protected)==protected
     original = fill(source)
+    assert len(original)==44,sorted(p.name for p in original)
     if not trial:
         assert folder(source)==folder(target)
         session(target,"3:save,7:load",True)
