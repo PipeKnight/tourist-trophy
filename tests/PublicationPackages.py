@@ -13,6 +13,7 @@ main = "68677cd2c11b312fb7f641f12452f0352f5c650c"
 trial = "9220804f908c9dfb429906f60333a0106d635d4b"
 accounting = "9a3fffbbd1013ace149d1a70e279e73d439d9ac2"
 progress = "3851fd533b3775fcbad083d37fde821f7264b434"
+pacing = "55c9f296016e9aa469567ad216823b7995f6500a"
 archives = {
     main: (52195210354, "main", {
         "Windows-X64": "6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861",
@@ -33,6 +34,11 @@ archives = {
         "Windows-X64": "5682b5e0f5d8141a03d608d97b9251efc6a7ddf446a71ea24921a69239eaeb8a",
         "Linux-X64": "d2a436361fe7b6020fb37b7010768a492e611f40e173afaa47b7d9e1e1ccfa6b",
         "macOS-ARM64": "b74330a26e8458d24cd3e76edd2bb91d242e93a82c7c8e310cb1b8742dc53b7f",
+    }),
+    pacing: (52243641183, "qa/audio-accounting", {
+        "Windows-X64": "bd61349bd35c451675f628ee3df3ed99de665044924e025031dc3c0946b3ca23",
+        "Linux-X64": "6520516e1a45a7a7aff4c5ed1aca9c30da1b4b3db6b3e7b996e84802b9968cac",
+        "macOS-ARM64": "3ac17ecd22780be69ef2e5e6329b66d0ab1a941487e2807d896b63a6070f6bdb",
     }),
 }
 
@@ -74,7 +80,7 @@ def verify(root, rev):
 
 
 def check(root):
-    old, paired, counted, new = (verify(root, rev) for rev in (main, trial, accounting, progress))
+    old, paired, counted, measured, new = (verify(root, rev) for rev in (main, trial, accounting, progress, pacing))
     sys.path.insert(0, str(new/"tools"))
     import backend
     import check_artifacts as ca
@@ -86,40 +92,50 @@ def check(root):
             assert len(set(z.namelist())) == len(z.namelist())
             return {k:z.read(k) for k in z.namelist() if k != "tt-disc.exe"}
 
-    previous, published, step, current = map(unpack, (old, paired, counted, new))
-    assert previous.keys() == published.keys() == step.keys() == current.keys()
-    for data in (published, step):
+    previous, published, step, tracked, current = map(unpack, (old, paired, counted, measured, new))
+    assert previous.keys() == published.keys() == step.keys() == tracked.keys() == current.keys()
+    for data in (published, step, tracked):
         assert {k for k in data if data[k] != current[k]} == {"runtime.zip"}
     assert {k for k in previous if previous[k] != current[k]} == {"tools/routes.py", "runtime.zip"}
     assert backend.ROOT == new and not backend.BUNDLE.exists()
-    assert len(set(backend.patches())) == len(backend.patches()) == 79
-    assert [p.name for p in backend.patches()[-3:]] == [
-        "audio-publication.patch", "audio-accounting.patch", "audio-progress.patch"]
-    assert backend.patches()[-2].read_bytes() == Path(__file__).with_name("audio-accounting.patch").read_bytes()
-    assert sha256(backend.patches()[-1].read_bytes()).hexdigest() == "5cb26ad1918f388561613cbf0550607274b9aba5145c79525832c8928fbb0bd7"
+    assert len(set(backend.patches())) == len(backend.patches()) == 80
+    assert [p.name for p in backend.patches()[-4:]] == [
+        "audio-publication.patch", "audio-accounting.patch", "audio-progress.patch", "audio-pacing.patch"]
+    assert backend.patches()[-3].read_bytes() == Path(__file__).with_name("audio-accounting.patch").read_bytes()
+    assert sha256(backend.patches()[-2].read_bytes()).hexdigest() == "5cb26ad1918f388561613cbf0550607274b9aba5145c79525832c8928fbb0bd7"
+    assert sha256(backend.patches()[-1].read_bytes()).hexdigest() == "7a04fc46346ca4391ca72ac8fc540a5bb17a76e374c71096d9f2a115127d3192"
     print("Source revision", backend.revision())
     package.runtime_bundle(root, root)
     before, after = previous["runtime.zip"], current["runtime.zip"]
     rebuilt = (root/"runtime.zip").read_bytes()
-    a, mid, prior, b = map(ca.sources, (before, published["runtime.zip"], step["runtime.zip"], after))
-    assert len(a) == 242 and a.keys() == mid.keys() == prior.keys() == b.keys() and ca.sources(rebuilt) == b
+    a, mid, prior, depth, b = map(ca.sources, (before, published["runtime.zip"], step["runtime.zip"],
+                                             tracked["runtime.zip"], after))
+    assert len(a) == 242 and a.keys() == mid.keys() == prior.keys() == depth.keys() == b.keys()
+    assert ca.sources(rebuilt) == b
     mixer = ("host/stretch.hpp", "host/stretch.cpp")
+    changed = (*mixer, "host/window.cpp")
     for data in (a, mid, prior):
-        assert {name for name in data if data[name] != b[name]} == set(mixer)
+        assert {name for name in data if data[name] != depth[name]} == set(mixer)
+    assert {name for name in depth if depth[name] != b[name]} == set(changed)
+    with zipfile.ZipFile(io.BytesIO(tracked["runtime.zip"])) as z:
+        assert sha256(b"\0".join(z.read(k) for k in mixer)).hexdigest() == (
+            "e5e8589b40a8f8294b131a08c73de0f060839151fda4b69c164b0efd29561a62")
     with zipfile.ZipFile(io.BytesIO(after)) as z:
         digest = sha256(b"\0".join(z.read(k) for k in mixer)).hexdigest()
-        assert digest == "e5e8589b40a8f8294b131a08c73de0f060839151fda4b69c164b0efd29561a62"
-        for k in mixer:
+        assert digest == "80a4f80ed03c100d2042bfa19ed36c9323e74205f1db06891f143c2a5db2338b"
+        assert b["host/window.cpp"].hex() == "0df1fa26b37f657741c8d000943034eacfda063cd92949bfd8c793fc9bf3de59"
+        print("Pacing mixer", digest, "window", b["host/window.cpp"].hex())
+        for k in changed:
             path = root/"reverse"/k
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(z.read(k))
-    for patch, expected in zip(reversed(backend.patches()[-3:]), (prior, mid, a), strict=True):
+    for patch, expected in zip(reversed(backend.patches()[-4:]), (depth, prior, mid, a), strict=True):
         subprocess.run(["git","apply","--no-index","--reverse",patch], cwd=root/"reverse", check=True)
-        assert all(sha256((root/"reverse"/k).read_bytes()).digest() == expected[k] for k in mixer)
+        assert all(sha256((root/"reverse"/k).read_bytes()).digest() == expected[k] for k in changed)
         print("Exact reversal", patch.name)
     versions = []
     for label, blob in (("main",before), ("trial",published["runtime.zip"]), ("accounting",step["runtime.zip"]),
-                        ("progress",after), ("rebuilt",rebuilt)):
+                        ("progress",tracked["runtime.zip"]), ("pacing",after), ("rebuilt",rebuilt)):
         backend.BUNDLE = root/(label+".zip")
         backend.BUNDLE.write_bytes(blob)
         versions.append(backend.revision())
@@ -127,8 +143,9 @@ def check(root):
     assert versions[0] == "6fb604a36f7d84c6ae360d99dcd046a6d6fd0504fcf5b654aaa03fb227cffb9e"
     assert versions[1] == "03114b1e87d5100f9b317f0ac40d4c47f052b3b16b382d6f4c290b1e4872cec2"
     assert versions[2] == "f7491aae1178cd039fd48ed6aad366e4b831d54b7eb34e868775d311a51f3a0c"
-    assert len(set(versions)) == 4 and versions[3] == versions[4]
-    print("240 unchanged sources; exact mixer pair and three reverse patches; scripts unchanged since 9220804.")
+    assert versions[3] == "60a1a3fec34dc9b5bf17ef8e4849636cc73ecdc9fa0b70dbfef5e981face25f5"
+    assert len(set(versions)) == 5 and versions[4] == versions[5]
+    print("239 unchanged sources; exact mixer and window, four reverse patches; scripts unchanged since 9220804.")
 
 
 if __name__ == "__main__":

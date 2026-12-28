@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify the four runs and compare their bundled sources
+      - name: Verify five runs and compare the mixer and window with all four preceding bundles
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
