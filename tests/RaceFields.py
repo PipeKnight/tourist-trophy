@@ -11,6 +11,8 @@ def check(mode, reader, writer):
     pal = mode == "--pal"
     first, last, step = (4290, 5090, 50) if pal else (4050, 4590, 60)
     capture = 50 if pal else 30
+    expected = [f"frame_{n:05d}.ppm" for n in range((first//capture+1)*capture, last+1, capture)]
+    assert len(expected)==(16 if pal else 18)
     home = reader.parent
     stage = home / mode[2:]
     control = stage / "continuous"
@@ -41,6 +43,9 @@ def check(mode, reader, writer):
     run(control, window=True, save=True)
     digest = sha256(state.read_bytes()).hexdigest()
     ref = race_reference(control, first, last, pal)
+    assert (len(ref[1])//4,sha256(ref[1]).hexdigest()) == (
+        (768000,"890c90190ca53c851550278b47d887414e3d872e6b770d3b845b43a4932a160d") if pal else
+        (432416,"cf99e5e9436a8e207da7ce3e21ed3ade9ae70f641c157a3f5ead3c73ca881702"))
     cycles = 5898242*last if pal else 4920116*last+2*(last//5)
     assert ref[0] == cycles and len(ref[2]) == last-first
     print(mode, "continuous tail", len(ref[1])//4, sha256(ref[1]).hexdigest())
@@ -59,12 +64,13 @@ def check(mode, reader, writer):
         run(folder, window=window)
         assert verify_race(folder, ref, first, last, window=window) == sha256(ref[1]).hexdigest()
         if not window:
-            for n in range(first+capture, last+1, capture):
-                name = f"frame_{n:05d}.ppm"
+            actual = sorted(p.name for p in folder.glob("frame_*.ppm"))
+            assert actual == expected, actual
+            for name in expected:
                 assert (folder/name).read_bytes() == (control/name).read_bytes()
         assert digest == sha256(state.read_bytes()).hexdigest()
         print(mode, folder.name, "full tail and state exact")
-    print(mode, "all field lengths and",(last-first)//capture,"images matched")
+    print(mode, "all field lengths and",len(expected),"images matched",expected[0],expected[-1])
 
 
 if __name__=="__main__":
