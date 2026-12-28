@@ -6,7 +6,7 @@ import subprocess
 import wave
 
 import StateExchange as exchange
-from field_audio import field_offsets, quick_pcm
+from field_audio import field_offsets, quick_pcm, verify_quick
 
 
 def build():
@@ -22,7 +22,7 @@ def build():
     # one voice at zero pitch, with different left and right volumes.
     point = b"    iop::reset();"
     assert clean.count(point)==1
-    source.write_bytes(clean.replace(point, point+b"""
+    voice = b"""
     const auto probe_reg = [](unsigned off, unsigned val) {
         iop::spu2::write(0x1f900000u + off, val, 2);
     };
@@ -32,13 +32,24 @@ def build():
     probe_reg(0x406, 0x000f); probe_reg(0x408, 0);
     probe_reg(0x584, 1); probe_reg(0x588, 1); probe_reg(0x590, 1);
     probe_reg(0x598, 0xc00); probe_reg(0x5a0, 1);
-"""))
+"""
+    source.write_bytes(clean.replace(point, point+voice))
     try:
         subprocess.run(["cmake","--build",runner.parent,"-j","1","--target","ps2run"],check=True)
     finally:
         source.write_bytes(clean)
     assert original.read_bytes()!=runner.read_bytes()
-    return original,runner
+    early = home/"early"
+    shutil.copy2(runner,early)
+    point = b"void vblank() {\n    ++g_frames;"
+    assert clean.count(point)==1
+    source.write_bytes(clean.replace(point,point+b"\n    if (g_frames == 8) {"+voice+b"    }\n"))
+    try:
+        subprocess.run(["cmake","--build",runner.parent,"-j","1","--target","ps2run"],check=True)
+    finally:
+        source.write_bytes(clean)
+    assert runner.read_bytes()!=early.read_bytes()
+    return original,early,runner
 
 
 def check(mode, reader, writer):
@@ -134,15 +145,83 @@ def check(mode, reader, writer):
     print(mode,"599 field boundaries exact; six bad traces and wrong region rejected")
 
 
+def delayed(mode, reader, writer):
+    pal = mode=="--pal"
+    start = 360 if pal else 300
+    dest = reader.parent/("late"+mode)
+    (dest/"states").mkdir(parents=True)
+    quick = dest/"states"/f"quick_2026-12-28_00-00-00_f{start:06}.state"
+    cycles = 3538945200 if pal else 2952069840
+    for action in ("save","load","rewind","threaded","rollback"):
+        cmd = [reader if action=="load" else writer,reader.parent/"test.elf",mode,"--no-record",
+               "--frames","600","--game-dir",dest,"--quick-dir",dest]
+        env = dict(os.environ,**exchange.settings,PS2_DUMP_AUDIO=action+".wav",PS2_NO_BEEP="1")
+        if action=="load":
+            cmd.extend(["--load-state","newest"])
+        else:
+            cmd.append("--window")
+            env["PS2_AUDIO_PUSHLOG"]=action+".txt"
+            if action!="threaded":
+                cmd.extend(["--frame-every","60","--frames-dir","."])
+            if action=="save":
+                cmd.extend(["--save-state",f"{start}:states/{quick.name}"])
+            else:
+                env["PS2_TEST_KEYS"]="480:load"
+        if action=="rollback":
+            bad = bytearray(saved)
+            bad[bad.rindex(b"iop"+bytes(5))] ^= 1
+            quick.write_bytes(bad)
+        p = subprocess.run(cmd,cwd=dest,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                           text=True,errors="replace",timeout=120)
+        log = p.stdout
+        assert not p.returncode and f"stopped after 600 frames, {cycles} cycles:" in log, log[-2400:]
+        assert "[peek] 00101000: 00005AA5" in log
+        if action=="load":
+            assert f"[state] loaded frame {start}" in log.splitlines()
+        if action=="rollback":
+            assert "[state] quick load failed: state section mismatch at iop" in log
+        if action in ("rewind","threaded"):
+            assert f"[state] quick load {quick} (frame {start})" in log
+        with wave.open(str(dest/(action+".wav"))) as wav:
+            assert (wav.getframerate(),wav.getsampwidth(),wav.getnchannels())==(48000,2,2)
+            pcm = wav.readframes(wav.getnframes())
+        rows = None if action=="load" else (dest/(action+".txt")).read_text().splitlines()
+        print(mode,"late",action,len(pcm)//4,sha256(pcm).hexdigest())
+        if action=="save":
+            reference = pcm
+            offsets = field_offsets(rows,pcm,first=0,last=600)
+            assert offsets[8]==0 and offsets[9]>0
+            saved = quick.read_bytes()
+            continue
+        assert quick.read_bytes()==(bad if action=="rollback" else saved)
+        args = dict(start=start,pal=pal,action=action)
+        verify_quick(reference,offsets,pcm,events=rows,**args)
+        if action=="load":
+            continue
+        markers = [i for i,line in enumerate(rows) if line.split()[1]=="100000"]
+        i = markers[479]
+        # Move a single batch across 480. Keep the two frame IDs valid
+        # and the total duration unchanged, including on the repeat visit.
+        moved = rows[:i-1]+[rows[i],rows[i+1]]+rows[i+1:]
+        for invalid in (moved,rows[:i]+rows[i+1:],rows+[rows[-1]]):
+            try:
+                verify_quick(reference,offsets,pcm,events=invalid,**args)
+            except ValueError:
+                continue
+            raise AssertionError("Corrupt F8 trace accepted")
+    print(mode,"late oscillator: startup, captured and uncaptured rewind, rollback and nine mutations passed")
+
+
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
-    readers = build()
+    reader,early,late = build()
     failures = []
     for mode in ("--pal","--ntsc"):
-        try:
-            check(mode,*readers)
-        except Exception as error:
-            failures.append(error)
+        for test,writer in ((check,early),(delayed,late)):
+            try:
+                test(mode,reader,writer)
+            except Exception as error:
+                failures.append(error)
     if failures:
         raise ExceptionGroup("Audio field tests failed", failures)
