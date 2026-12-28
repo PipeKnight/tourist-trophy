@@ -13,7 +13,8 @@ import sys
 import tempfile
 import zipfile
 
-from PackageUpdates import app, cards, check_launch_cache, entries, player_hashes, revisions, root, verify_slot
+from PackageUpdates import (app, cards, check_launch_cache, entries, player_hashes, revisions,
+                            root, verify_slot, volume_revision)
 from check_artifacts import verify_provenance
 from check_runtime import profile_arguments
 from launcher_zip import open_zip
@@ -86,7 +87,7 @@ def programs(build):
     revision = sha256(app.backend.SHA256.encode())
     revision.update(sha256(backend).digest())
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        assert len(archive.namelist()) == len(set(archive.namelist())) == 242
+        assert len(archive.namelist()) == len(set(archive.namelist())) == (247 if build=="volume" else 242)
         for name in sorted(archive.namelist()):
             revision.update(name.encode() + b"\0")
             revision.update(sha256(archive.read(name)).digest())
@@ -94,6 +95,10 @@ def programs(build):
     if build == "released":
         assert digest == "dc320e871e8a069f62a5772f3e2294e0d4eeb0c6f6060573cc305fbfda27ea17"
         revisions[build] = digest[:12]
+    elif build == "volume":
+        assert digest == volume_revision
+    elif build == "pacing":
+        assert digest == "8fe481aa9b04027c43480e641afd6293e7ce6dda7aac755eae2b18156291d160"
     assert revisions[build] == digest[:12]
     print(build, "bundled revision", digest)
     installed = folder / profile
@@ -125,7 +130,8 @@ def check(stage):
         disc.write_bytes(image(program))
         (data / card).write_bytes(b"\xff" * (16384 * 528))
     protected = player_hashes(data)
-    packages = {key: programs(key) for key in ("released", "pacing")}
+    trial = os.environ["TEST_BUILD"]
+    packages = {key: programs(key) for key in ("released", trial)}
     (_, old_target, old, _), (_, target, new, _) = packages.values()
     assert old_target == target and "opens" not in old["start"]
     assert new == json.loads((root / "recomplauncher.json").read_bytes())
@@ -169,6 +175,9 @@ def check(stage):
         elif prepare:
             assert not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
+            if build == "volume":
+                assert p.stdout.count("Checking the game data on the disc image: 100 %") == 1
+                assert p.stdout.count("WARNING: The game data on this disc image") == 1
             now = inventory()
             receipt, = now.keys() - receipts.keys()
             slot = slots[build, program] = receipt.parent
@@ -180,6 +189,10 @@ def check(stage):
             session, = logs
             text = check_launch_cache(session, slots[build, program], program, 2)
             assert "[window] presenting through SDL" in text and "[state] loaded" not in text
+            if build == "volume":
+                assert "Checking the game data" not in p.stdout
+                assert p.stdout.count("WARNING: The game data on this disc image") == 1
+                assert re.findall(r"^\[setup\] disc contents: (.+)$", text, re.M) == ["differ from the known disc"]
             check_guest(text, program)
         verify()
         print(build, program, action, binaries[archive].name)
@@ -239,13 +252,16 @@ def check(stage):
             launch(build, program, "prepare")
             # Repeat with all tools installed and only the dependency changed.
             original = discs[program].read_bytes()
+            stamp = discs[program].stat().st_mtime_ns
             try:
                 discs[program].write_bytes(image(program, changed=True))
                 launch(build, program, "refuse")
             finally:
                 discs[program].write_bytes(original)
+                os.utime(discs[program], ns=(stamp, stamp))
+                assert discs[program].read_bytes() == original
             launch(build, program, "direct", True)
-            if build == "pacing":
+            if build == trial:
                 previous, current = (slots[b, program] for b in packages)
                 for name in (program, app.DEPENDENCIES):
                     assert (previous / "game" / name).read_bytes() == (current / "game" / name).read_bytes()
@@ -263,12 +279,13 @@ def check(stage):
             quick(build, program, "live", 4)
     assert len(set(slots.values())) == 4 and len(list(data.rglob("quick_*.state"))) == 4
     assert len(list((data / "logs").glob("*.log"))) == 8
-    print("v0.1.1 and 55c9f29: four slots, eight direct starts, six startup and ten live loads; profiles intact.")
+    print(f"v0.1.1 and {trial} ({revisions[trial]}): four slots, eight direct starts, "
+          "six startup and ten live loads; profiles intact.")
 
 
 if __name__ == "__main__":
-    if not __debug__ or os.environ.get("TEST_BUILD") != "pacing":
-        raise SystemExit("Require the pinned pacing packages with assertions")
+    if not __debug__ or os.environ.get("TEST_BUILD") not in ("pacing", "volume"):
+        raise SystemExit("Require the pinned pacing or volume packages with assertions")
     if sys.argv[1:] == ["fetch"]:
         fetch_release()
     elif not sys.argv[1:]:
