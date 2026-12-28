@@ -1,0 +1,41 @@
+name: Check both packaged Quick directories through a Linux upgrade and rollback
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/QuickPackages.py, .github/workflows/quick-packages.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      SDL_RENDER_DRIVER: software
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+      - name: Pin both Linux archive pairs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/artifacts"
+          gh api "$api/18011258998/zip" > paired.zip
+          gh api "$api/18015710595/zip" > migration.zip
+          echo 'fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761  paired.zip' | sha256sum -c -
+          echo 'd83740b7882b88d5445e3fcc3015fa4997cc261deaef034e781e2d928316f143  migration.zip' | sha256sum -c -
+          mkdir -p local
+          for name in paired migration; do
+            unzip -q "$name.zip" -d "local/$name"
+            (cd "local/$name" && sha256sum -c SHA256SUMS && tar -xzf *.tar.gz && chmod +x *.AppImage)
+          done
+      - run: python3 -uB tests/QuickPackages.py
