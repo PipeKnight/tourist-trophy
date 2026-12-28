@@ -78,3 +78,4 @@ no-software-card.patch
 start-hint.patch
 spu2-fresh-level.patch
 ee-float-bits.patch
+fullscreen-guard.patch

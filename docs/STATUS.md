@@ -7,6 +7,11 @@ from my Wangan Midnight port. The runner passes over a graphics card that only e
 Driver, lavapipe), draws with the processor and says so over the picture for 12 seconds. A player of another of my ports had
 such a computer, and the runner crashed inside that driver. `PS2_GPU_SOFTWARE_ADAPTER=1` allows such a driver for tests.
 
+**Full screen on X11 without a window manager.** [fullscreen-guard.patch](../patches/fullscreen-guard.patch) comes from my Enthusia
+port. On a bare X server SDL reports the size of the display while the window keeps its own: on a 1600x1200 screen the window stayed at
+960x720 and most of the picture was cut off. With the patch the window is 1600x1200 and the picture is whole. Under openbox both fill the
+screen. `ps2fullscreentest` checks this without the game. Simulated screens only, not SteamOS in Gaming Mode.
+
 **The hint "F1: menu and quit".** [start-hint.patch](../patches/start-hint.patch) comes from my WRC: Rally Evolved port.
 It stands over the picture for five seconds, once per start, and waits while another note is up. `PS2_START_HINT=0` leaves
 it out. `ps2padtest` checks when it appears.
