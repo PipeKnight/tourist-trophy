@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from check_runtime import profile_arguments
-from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
+from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
@@ -30,6 +30,37 @@ def player_hashes(data):
     skip = {"cache", "logs", "TouristTrophy.ps2.lock", "TouristTrophy-PAL.ps2.lock"}
     return {path: fingerprint(path) for item in data.iterdir() if item.name not in skip
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
+
+
+def disc_record(setup, program, disc):
+    """Verify the prepared reference image and detect a rewrite on a subsequent launch."""
+    record = setup / f"disc-contents-{program}.json"
+    image = disc.resolve(strict=True)
+    info = image.stat()
+    payload = record.read_bytes()
+    result = json.loads(payload)
+    key = [str(image), info.st_size, info.st_mtime_ns, VOLUMES[program]]
+    if not isinstance(result, dict) or result.get("known") is not True or result.get("image") != key:
+        raise RuntimeError(f"Expected a comparison with the known {program} image: {record}")
+    return record.stat().st_mtime_ns, payload
+
+
+def preserve_preparation(slot, destination, launchers):
+    """Keep both sets of setup logs even though the repair reuses the same slot."""
+    destination.mkdir()
+    program = program_in(slot / "game")
+    record = slot.parent / f"disc-contents-{program}.json"
+    files = {}
+    for path in (slot / "warm.log", slot / "motegi.log", slot / "reload.log", slot / "ready.json", record):
+        digest = fingerprint(path)
+        target = destination / path.name
+        shutil.copyfile(path, target)
+        if fingerprint(target) != digest:
+            raise RuntimeError(f"Could not preserve {path}")
+        files[path.name] = digest
+    proof = dict(slot=slot.name, program=program, files=files, launchers=[fingerprint(p) for p in launchers])
+    (destination / "evidence.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
+    print(f"Preserved {program} setup evidence in {destination}", flush=True)
 
 
 def check_setup_logs(start, second, reload, cache=None):
@@ -171,7 +202,11 @@ def verify_session(log, program=USA, *, legacy=False):
     args = starts[0].split() if len(starts) == 1 else []
     stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)
     reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
-    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or "--load-state" in args or
+    comparisons = re.findall(r"^\[setup\] disc contents: (.*)$", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            {"--load-state", "--press", "--replay", "--record"}.intersection(args) or
+            args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != "600" or
+            args.count("--no-record") != 1 or comparisons != ([] if legacy else ["as on the known disc"]) or
             [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
             args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
             stops != [f"600 frames, {cycles} cycles: frame limit reached"] or
@@ -297,6 +332,8 @@ def main():
     mod.parent.mkdir()
     mod.write_text("unrelated player data\n")
     expected = {p: fingerprint(p) for p in (keys, mod, card, args.card)}
+    program = EUROPE if args.pal else USA
+    comparison = None
 
     def command(exe, mode, *options):
         return [exe, *actions[mode], "--jobs", str(args.jobs), "--api", args.api, *options]
@@ -305,6 +342,8 @@ def main():
         for path, digest in expected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
+        if comparison is not None and disc_record(setup, program, disc) != comparison:
+            raise RuntimeError(f"{name} rewrote the disc comparison")
 
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
@@ -315,6 +354,8 @@ def main():
         text = log.read_text(errors="replace")
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")
+        if comparison is not None and "Checking the game data on the disc image:" in text:
+            raise RuntimeError(f"{name} scanned an unchanged reference volume again")
         check_player(name)
         after_logs = set((data / "logs").glob("*.log"))
         if failure or "--prepare" in options:
@@ -342,9 +383,9 @@ def main():
         interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
+        comparison = disc_record(setup, program, disc)
         check_player("interruption")
         invoke(portable, "interrupted-direct", "--direct", "--frames", "60", failure="run --prepare to repair")
-    program = EUROPE if args.pal else USA
     name = "resumed" if args.interrupt else "cold"
     if args.concurrent:
         simultaneous_preparation([command(exe, "--prepare") for exe in (installed, portable)], root, name, program)
@@ -360,6 +401,8 @@ def main():
     slot = receipt.parent
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
+    comparison = disc_record(setup, program, disc)
+    preserve_preparation(slot, root / "initial-setup", (portable, installed))
     verify_preparation(slot)
     sessions = []
     before = receipt.stat().st_mtime_ns
@@ -383,6 +426,7 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
+    preserve_preparation(slot, root / "repaired-setup", (portable, installed))
     verify_preparation(slot)
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     if len(sessions) != 2 or set((data / "logs").glob("*.log")) != set(sessions):

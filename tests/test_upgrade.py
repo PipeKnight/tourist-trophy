@@ -11,6 +11,15 @@ from unittest.mock import patch
 from tools import desktop, check_upgrade
 
 
+def comparison(setup, program):
+    disc = setup.parents[2] / "disc.iso"
+    key = [str(disc), disc.stat().st_size, disc.stat().st_mtime_ns, desktop.VOLUMES[program]]
+    path = setup / f"disc-contents-{program}.json"
+    if not path.exists():
+        path.write_text(json.dumps({"image": key, "known": True}))
+    return path
+
+
 class UpgradeEvidence(unittest.TestCase):
     def test_rollback_uses_the_previous_card_clock(self):
         with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
@@ -33,8 +42,14 @@ class UpgradeEvidence(unittest.TestCase):
                 kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
                 if "--direct" in cmd:
                     (logs / f"{len(list(logs.iterdir()))}.log").touch()
+                    if corrupt and cmd[0].name == "previous":
+                        other.unlink()
+                else:
+                    comparison(setup, desktop.USA)
                 return subprocess.CompletedProcess(cmd, 0)
 
+            other = comparison(setup, desktop.EUROPE)
+            corrupt = False
             argv = ["check_upgrade.py", *map(str, (root / "previous", root / "candidate",
                                                   root / "disc.iso", data)),
                     "--previous-slot", "old", "--candidate-slot", "new"]
@@ -51,6 +66,12 @@ class UpgradeEvidence(unittest.TestCase):
                     self.assertEqual([call.args[1].name for call in cache.call_args_list],
                                      ["old", "new", "old", "new"])
                     self.assertEqual([call.kwargs["legacy"] for call in session.call_args_list], expected)
+            corrupt = True
+            with (patch.object(sys, "argv", argv), patch.object(check_upgrade, "valid", return_value=True),
+                  patch.object(check_upgrade.subprocess, "run", execute), contextlib.redirect_stdout(io.StringIO()),
+                  self.assertRaisesRegex(RuntimeError, "before changed the saved regional disc comparisons")):
+                check_upgrade.main()
+
 
     def test_temporary_cache_change_survives_rollback_in_report(self):
         self.check_transient("extra", "Unexpected vector cache load report")
@@ -81,6 +102,7 @@ class UpgradeEvidence(unittest.TestCase):
                          slot / "motegi.log", slot / "reload.log"):
                 path.touch()
             library = cache / ("00000001-good"+desktop.LIB)
+            comparison(slot.parent, desktop.USA)
             library.write_bytes(b"fixture")
             receipt = {"vu/" + library.name: desktop.fingerprint(library)}
             (slot / "ready.json").write_text(json.dumps(receipt))

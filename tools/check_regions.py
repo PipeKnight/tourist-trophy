@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, disc_record, player_hashes, verify_preparation, verify_session
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 
 
@@ -38,6 +38,7 @@ def main():
         verify_preparation(slot)
     other = EUROPE if first == USA else USA
     discs = {USA: args.usa.resolve(strict=True), EUROPE: args.europe.resolve(strict=True)}
+    records = {edition: disc_record(setup, edition, discs[edition]) for edition in slots}
     cards = {USA: "TouristTrophy.ps2", EUROPE: "TouristTrophy-PAL.ps2"}
     expected = [data / name for name in (cards[first], "keys.ini", "mods/keep.txt")]
     if args.prepared_first:
@@ -61,6 +62,11 @@ def main():
         with log.open("wb") as stream:
             result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
+        if edition in records and "Checking the game data on the disc image:" in text:
+            raise RuntimeError(f"{step} scanned the volume again")
+        for key, record in records.items():
+            if disc_record(setup, key, discs[key]) != record:
+                raise RuntimeError(f"{step} changed the {key} disc comparison")
         for path, digest in protected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{step} changed {path}")
@@ -75,6 +81,7 @@ def main():
                     raise RuntimeError(f"Unexpected game start or cross-region reuse: {log}")
                 new, = set(setup.glob("*/ready.json")) - set(initial)
                 slots[edition] = new.parent
+                records[edition] = disc_record(setup, edition, discs[edition])
                 protected[new] = fingerprint(new)
                 verify_preparation(new.parent)
             else:

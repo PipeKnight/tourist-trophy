@@ -10,15 +10,56 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, easy_setup,
-                                 verify_libraries, verify_session)
+from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, disc_record, easy_setup,
+                                 preserve_preparation, verify_libraries, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
-from tools.routes import audio_gaps, diagnostic_frames, presentation, timing, verify_route_card, verify_save
+from tools.routes import LAGUNA, audio_gaps, diagnostic_frames, presentation, timing, verify_route_card, verify_save
 
 
 class PackageEntries(unittest.TestCase):
+    def test_disc_record_and_repair_evidence(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            setup = Path(tmp).resolve()
+            launchers = (setup / "portable", setup / "archive")
+            for entry in launchers:
+                entry.write_bytes(entry.name.encode())
+            for program in (desktop.USA, desktop.EUROPE):
+                slot = setup / program
+                (slot / "game").mkdir(parents=True)
+                (slot / "game" / program).touch()
+                disc = setup / (program + ".iso")
+                disc.write_bytes(b"fixture")
+                record = setup / f"disc-contents-{program}.json"
+                key = [str(disc), disc.stat().st_size, disc.stat().st_mtime_ns, desktop.VOLUMES[program]]
+                for bad in ([], {}, {"image": key, "known": 1}, {"image": key, "known": False},
+                            *({"image": key[:i] + ["wrong"] + key[i+1:], "known": True} for i in range(4))):
+                    record.write_text(json.dumps(bad))
+                    with self.assertRaises(RuntimeError):
+                        disc_record(setup, program, disc)
+                record.write_text(json.dumps({"image": key, "known": True}))
+                original = disc_record(setup, program, disc)
+                paths = [slot / name for name in ("warm.log", "motegi.log", "reload.log", "ready.json")]
+                for label in ("initial", "repaired"):
+                    destination = slot / label
+                    for path in paths:
+                        path.write_bytes((label + path.name).encode())
+                    preserve_preparation(slot, destination, launchers)
+                    with self.assertRaises(FileExistsError):
+                        preserve_preparation(slot, destination, launchers)
+                    proof = json.loads((destination / "evidence.json").read_bytes())
+                    self.assertEqual(proof["launchers"], [desktop.fingerprint(p) for p in launchers])
+                    self.assertEqual(proof["files"], {p.name: desktop.fingerprint(p) for p in [record, *paths]})
+                    for path in [record, *paths]:
+                        self.assertEqual((destination / path.name).read_bytes(), path.read_bytes())
+                for path in paths:
+                    self.assertEqual((slot / "initial" / path.name).read_bytes(), ("initial" + path.name).encode())
+                self.assertEqual(disc_record(setup, program, disc), original)
+                disc.write_bytes(b"longer fixture")
+                with self.assertRaises(RuntimeError):
+                    disc_record(setup, program, disc)
+
     def test_preparation_reports_are_from_one_cardless_route(self):
         for program, mode, frames, cycles, pictures in (
                 (desktop.USA, "--ntsc", 4500, 22118473697, 4494),
@@ -55,14 +96,15 @@ class PackageEntries(unittest.TestCase):
                     (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960546, 3538960588, 595, "11.86")):
                 mounted = f"[mc] card in slot 1: {data / card}\n"
                 reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
-                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                note = "[setup] disc contents: as on the known disc\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card} --frames 600 --no-record\n"
                         f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
                         f"{mounted}[pace] {pictures} new pictures in 600 refreshes\n"
                         f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached\n"
                         f"{reads}[audio] the device got {seconds} s of sound in {seconds} s; "
                         "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
                         f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
-                log.write_text(text, encoding="utf-8")
+                log.write_text(note + text, encoding="utf-8")
                 verify_session(log, program)
                 with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
                     verify_session(log, program, legacy=True)
@@ -71,8 +113,14 @@ class PackageEntries(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
                     verify_session(log, program)
                 lines = text.splitlines(keepends=True)
+                text = note + text
                 opposite = "--pal" if mode == "--ntsc" else "--ntsc"
-                for bad in (text + f"[mc] card file written: {data / card}\n",
+                for bad in (text + note, text.removeprefix(note), text.replace(note, "[setup] disc contents: not compared yet\n"),
+                            text.replace(note, "[setup] disc contents: differ from the known disc\n"),
+                            text.replace("--frames 600", "--frames 599"), text.replace("--frames 600", "--frames 600 --frames 600"),
+                            text.replace("--no-record", ""), text.replace(mode, mode + " --press 1:cross:12"),
+                            text.replace(mode, mode + " --replay test.inputs"), text.replace(str(cycles), str(old_cycles)),
+                            text + f"[mc] card file written: {data / card}\n",
                             text + lines[0], text.replace(mode, mode + " " + opposite),
                             text.replace(mode, mode + " --load-state newest"),
                             text.replace("--memcard " + card, "--memcard other.ps2"),
@@ -176,8 +224,10 @@ class PackageEntries(unittest.TestCase):
                 verify_libraries(slot)
             library.write_bytes(b"fixture")
             log = slot / "session.log"
-            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
+            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500 "
+                    f"--no-record --press {' --press '.join(LAGUNA)}\n"
                     "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
+                    "[pace] 4494 new pictures in 4500 refreshes\n"
                     "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
             (slot / "warm.log").write_text(warm)
             for program, count, card, quick in (
@@ -205,11 +255,14 @@ class PackageEntries(unittest.TestCase):
                     check_upgrade.verify_launch(log, slot, program, legacy=count == 69)
                     verify.assert_called_once_with(log, program, legacy=count == 69)
                     if count == 69:
+                        with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
+                            check_upgrade.verify_launch(log, slot, program)
                         for broken in (warm.replace("3.0 s", "error"), warm.replace("switched in", "failed"),
+                                       warm.replace("4494 new", "4493 new"), warm.replace("420:cross", "421:cross"),
                                        warm.replace("4500 frames", "4400 frames"), warm.replace("69 new", "68 new")):
                             (slot / "warm.log").write_text(broken)
                             with self.assertRaises(RuntimeError):
-                                check_upgrade.verify_launch(log, slot, program)
+                                check_upgrade.verify_launch(log, slot, program, legacy=True)
                         (slot / "warm.log").write_text(warm)
                     else:
                         for name in ("reload.log", "motegi.log"):
@@ -226,7 +279,7 @@ class PackageEntries(unittest.TestCase):
                                 command + loaded.replace(f"loaded {count}", "loaded 68")):
                         log.write_text(bad, encoding="utf-8")
                         with self.assertRaises(RuntimeError):
-                            check_upgrade.verify_launch(log, slot, program)
+                            check_upgrade.verify_launch(log, slot, program, legacy=count == 69)
 
     def test_archive_launch_arguments(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"

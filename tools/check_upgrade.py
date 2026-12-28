@@ -6,8 +6,9 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, check_route, disc_record, player_hashes, verify_preparation, verify_session
 from probe import check_compiler
+from routes import LAGUNA
 
 
 def verify_launch(log, slot, program, *, legacy=False):
@@ -17,11 +18,11 @@ def verify_launch(log, slot, program, *, legacy=False):
     count = 76 if pal else 75
     motegi = (slot / "motegi.log").is_file()
     reload = (slot / "reload.log").is_file()
-    if not pal and not motegi and not reload:
+    if legacy and not pal and not motegi and not reload:
         warm = (slot / "warm.log").read_text(encoding="utf-8", errors="replace")
+        check_route(warm, program, 4500, 22118473697, 4494, LAGUNA)
         count, _ = check_compiler(warm, slot / "vu", True)
-        if (count != 69 or f" {program} --disc " not in warm or
-                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached" not in warm):
+        if count != 69:
             raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
@@ -66,6 +67,12 @@ def main():
         parser.error("Expected the earlier save, key settings and mod fixture")
     protected.update({p: fingerprint(p) for p in initial})
     stage = Path(tempfile.mkdtemp(prefix="upgrade-", dir=data.parent))
+    # v0.1.1 never creates a comparison. The first 1.0.0 launcher had
+    # one shared record and may reuse the same EE build as this package.
+    def comparisons():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents-*")}
+
+    records = comparisons()
     failures = []
     print(stage, flush=True)
 
@@ -84,6 +91,12 @@ def main():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
         result.check_returncode()
+        current = comparisons()
+        if expected is None:
+            path = setup / f"disc-contents-{program}.json"
+            records.setdefault(path, disc_record(setup, program, args.disc))
+        if current != records:
+            raise RuntimeError(f"{name} changed the saved regional disc comparisons")
         if (args.reuse or prepared or expected is not None) and (
                 b"Reusing verified EE build and warmed VU cache" not in (stage / f"{name}.log").read_bytes()):
             raise RuntimeError(f"{name} did not reuse the prepared cache")
