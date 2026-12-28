@@ -217,6 +217,7 @@ static bool exhausted_queue(bool rewind, int refill, int during = -1) {
         render();
         if (pipe.stats().played != drained.played || pipe.stats().consumed != drained.consumed) return false;
     }
+    if (std::abs(pipe.queued_ms() * 48. - refill) > 1e-7) return false;
     if (rewind) pipe.rewind(now());
     else {
         pipe.flush();
@@ -229,11 +230,53 @@ static bool exhausted_queue(bool rewind, int refill, int during = -1) {
     return !refill || during >= 0 || exhausted_queue(rewind, refill, last);
 }
 
+// Return to a direct copy in the middle of short device requests. WSOLA
+// may resume before its nominal position. Do not count those samples twice.
+static bool variable_requests(int batch) {
+    ps2sound::SoundPipe pipe;
+    constexpr int sizes[] = {1,31,32,127,255,511,512,513,960,1023,1024,1025,2048};
+    std::array<std::int16_t,64> data{};
+    std::array<std::int16_t,4096> output{};
+    unsigned seed=59;
+    int ticks=0;
+    double consumed=0., discarded=0.;
+    for (int i=0; i<4096; ++i) {
+        const double now=1.+ticks/48000.;
+        if (i%512==48) pipe.rewind(now);
+        if (i%512==304) pipe.flush();
+        if (i%256<144) {
+            for (int j=0; j<batch; j+=32) {
+                for (auto &x:data) {
+                    seed=seed*1664525u+1013904223u;
+                    x=int(seed>>17)-16384;
+                }
+                pipe.push(data.data(),32,now);
+            }
+            pipe.frame(now);
+        }
+        const int request=sizes[(i*7)%std::size(sizes)];
+        if (i%256>=40) pipe.render(output.data(),request,now);
+        const auto s=pipe.stats();
+        if (s.consumed<consumed || s.discarded+1e-8<discarded ||
+            std::abs(s.pushed-s.consumed-s.discarded-pipe.queued_ms()*48.)>1e-7) return false;
+        consumed=s.consumed;
+        discarded=s.discarded;
+        ticks+=request;
+    }
+    const auto s=pipe.stats();
+    std::printf("variable requests: batch %d, 4096 checks, %llu accepted, %llu dropped\n",
+                batch, (unsigned long long)s.pushed, (unsigned long long)s.dropped);
+    return s.stretched && s.dry && s.discarded>0 && s.dropped &&
+           s.pushed+s.dropped==16u*144*batch;
+}
+
 int main() {
     if (!empty_push()) return 3;
     for (bool rewind : {false, true})
         for (int refill : {0, 32})
             if (!exhausted_queue(rewind, refill)) return 4;
+    for (int batch : {800, 960})
+        if (!variable_requests(batch)) return 5;
     for (int hz : {50, 60})
         for (bool stretch : {false, true}) {
             if (!check(hz, stretch)) return 1;

@@ -76,3 +76,4 @@ linux-clock-lead.patch
 capture-timing.patch
 audio-publication.patch
 audio-accounting.patch
+audio-progress.patch

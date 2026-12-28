@@ -1,0 +1,37 @@
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -125,3 +125,3 @@
+     double queued_ms() const {
+-        const double depth = static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed);
++        const double depth = static_cast<double>(stretcher_.head()) - accounted_.load(std::memory_order_relaxed);
+         return depth > 0.0 ? depth / (kRate / 1000.0) : 0.0;
+@@ -128,3 +128,5 @@
+     // The emulation waits while this is true.
+-    bool full() const { return queued_ms() > pace_limit_ms_; }
++    bool full() const {
++        return (double(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0) > pace_limit_ms_;
++    }
+     // The tempo now: 1 plays as made, 0.5 twice as slow.
+@@ -193,2 +195,3 @@
+     PipeStats stats_;
++    std::atomic<double> accounted_{0.0};
+     std::vector<std::int16_t> silence_;
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -318,2 +318,3 @@
+     std::lock_guard<std::mutex> lock(stats_mutex_);
++    accounted_.store(stretcher_.position(), std::memory_order_relaxed);
+     stats_.discarded = stretcher_.position() - stats_.consumed;
+@@ -376,2 +377,3 @@
+             std::lock_guard<std::mutex> lock(stats_mutex_);
++            accounted_.store(stretcher_.position(), std::memory_order_relaxed);
+             stats_.discarded = stretcher_.position() - stats_.consumed;
+@@ -498,3 +500,7 @@
+     stats_.last = now;
+-    if (made) stats_.consumed = stretcher_.consumed_position() - stats_.discarded;
++    if (made) {
++        const double next = std::max(accounted_.load(std::memory_order_relaxed), stretcher_.consumed_position());
++        accounted_.store(next, std::memory_order_relaxed);
++        stats_.consumed = std::max(stats_.consumed, next - stats_.discarded);
++    }
+ }

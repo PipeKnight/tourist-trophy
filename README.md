@@ -190,7 +190,8 @@ The repository and host-tools workflow contain no game data.
   after loading so a released button or stick cannot stay held from a save.
   The mixer reads the timing and position of an audio write together.
   After a delayed audio callback, the playback counters exclude samples
-  that arrived too late for the last mix.
+  that arrived too late for the last mix. The queue includes new audio
+  immediately, even when the device is waiting for enough sound to restart.
   The optional readback log now separates GPU waits from writing screenshots.
   The Motegi save test also checks directory timestamps and implements the
   memory card parity rules documented in Samir Nuri and exoteric33's
