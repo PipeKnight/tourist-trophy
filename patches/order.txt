@@ -76,6 +76,6 @@ linux-clock-lead.patch
 capture-timing.patch
 no-software-card.patch
 start-hint.patch
-spu2-fresh-level.patch
-ee-float-bits.patch
+spu2-start-level.patch
+ee-last-bits.patch
 fullscreen-guard.patch

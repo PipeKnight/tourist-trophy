@@ -199,6 +199,8 @@ The repository and host-tools workflow contain no game data.
   ([MIT licence](patches/LICENSE)).
 - [PCSX2](https://github.com/PCSX2/pcsx2) and TellowKrinkle: how the PS2's floating-point multiplier and
   divider get their last bit. Only the finding is used, no code.
+- ps2-native-recomp [`de44c37`](https://github.com/exoteric33/ps2-native-recomp/commit/de44c37bf00121d02d042b7f55510b292801ccb5)
+  (MIT): the sound chip starts a voice within one sample, the base of `spu2-start-level.patch`.
 
 Unofficial fan project, unaffiliated with Sony Interactive Entertainment or
 Polyphony Digital. Supply your own disc image.

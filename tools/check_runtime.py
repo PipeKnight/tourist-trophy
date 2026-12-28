@@ -471,7 +471,7 @@ def check(work, jobs, entries=None, x11=None):
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)
         print(mix, end="")
-        if "1873728 samples (1852726 not quiet), fingerprint 64EFDF5544AA83C0" not in mix:
+        if "1873728 samples (1852726 not quiet), fingerprint F81CFEAD8F640EF9" not in mix:
             raise RuntimeError("Unexpected sound-chip output or guest memory")
         if "SPU2 rewind: sample-exact" not in mix:
             raise RuntimeError("Missing SPU2 save and rewind check")
