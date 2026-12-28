@@ -1,7 +1,9 @@
 """Exercise the packaged readers and launch commands with the two-sprite EE test only."""
 from hashlib import sha256
 import json
+import os
 import re
+import signal
 from pathlib import Path
 from struct import pack
 import subprocess
@@ -76,7 +78,7 @@ def image(program, *, changed=False, version="1.00", wrong=False):
     return iso
 
 
-def check(stage):
+def check(stage, build):
     data = stage/"player"
     setup = data/"cache/setup"
     (data/"mods").mkdir(parents=True)
@@ -89,7 +91,7 @@ def check(stage):
         (data/card).write_bytes(b"\xff"*(16384*528))
     protected = player_hashes(data)
     if sys.platform=="win32":
-        base = root/"local/previous"
+        base = root/"local"/build
         packed, = base.glob("*.exe")
         archive, = base.glob("*.zip")
         install = stage/"Easy Setup [test]"
@@ -97,7 +99,7 @@ def check(stage):
         profile = json.loads((install/"recomplauncher.json").read_bytes())
         commands = {p: profile_arguments(profile, unpacked.name, d, data) for p,d in discs.items()}
     else:
-        packed, unpacked = entries("previous")
+        packed, unpacked = entries(build)
         commands = {p: launcher_arguments(unpacked, d, data) for p,d in discs.items()}
     slots, receipts, hashes = {}, {}, {}
 
@@ -120,6 +122,9 @@ def check(stage):
             assert f"{serial} v1.00 {mode}" in text, text
             match = re.search(r"EE ELF (\d+) bytes, SHA-256 ([0-9a-f]{64})", text)
             assert match and int(match[1])==8208, text
+            assert match[2] == ("46394290f3e13113a12dd3b4325cd5b612a67de61cf1b4b2be3f7a167e69bfe6"
+                                if program==app.EUROPE else
+                                "688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7")
             assert hashes.setdefault(program,match[2])==match[2]
             disc.write_bytes(image(program, wrong=True))
             run(exe, inspect, "Expected Tourist Trophy")
@@ -132,11 +137,28 @@ def check(stage):
     for program, disc in discs.items():
         prepare, direct = commands[program]
         before = set((data/"logs").glob("*.log"))
+        if build=="candidate" and os.name=="posix":
+            # Only the extracted launcher's new session. Keep the mounted image
+            # and previously prepared edition available throughout recovery.
+            with subprocess.Popen([unpacked,*prepare,*common],cwd=stage,stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT,start_new_session=True) as child:
+                for line in child.stdout:
+                    if b"Building CXX object" in line and b"unit_" in line:
+                        os.killpg(child.pid,signal.SIGKILL)
+                        break
+                else:
+                    raise RuntimeError("Missing EE compilation before interruption")
+                child.communicate(timeout=60)
+                assert child.returncode!=0
+            assert snapshot()==receipts and protected==player_hashes(data)
+            run(packed, [*direct,*common,"--frames","10"], "Setup missing or incomplete")
+            assert snapshot()==receipts and all(app.valid(s) for s in slots.values())
+            print(program,"interrupted EE compilation: no receipt, direct refused, other slots intact")
         text = run(packed, [*prepare,*common])
         assert text.count("Verified reuse of 2 compiled vector programs")==1, text[-1500:]
         path, = snapshot().keys()-receipts.keys()
         slot = slots[program] = path.parent
-        verify_slot(slot, "previous", program)
+        verify_slot(slot, build, program)
         assert app.fingerprint(slot/"game"/program)==hashes[program]
         deps = dict(line.split("  ",1)[::-1] for line in (slot/"game"/app.DEPENDENCIES).read_text().splitlines())
         assert deps["/IRX/PADMAN.IRX;1"]==sha256(b"\x7fELFPADMAN\0").hexdigest()
@@ -146,26 +168,53 @@ def check(stage):
         disc.write_bytes(image(program))
         assert snapshot()==receipts and set((data/"logs").glob("*.log"))==before
         print(program, "verified cold setup and rejected a PADMAN-only change")
+
+    def launch(exe, program):
+        before = set((data/"logs").glob("*.log"))
+        discs[program].write_bytes(image(program, version="1.01" if exe==unpacked else "1.00"))
+        text = run(exe, [*commands[program][1],*common,"--frames","10"])
+        assert text.count("Reusing verified EE build and warmed VU cache")==1
+        session, = set((data/"logs").glob("*.log"))-before
+        log = check_launch_cache(session, slots[program], program, 2)
+        assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
+        assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
+        cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
+        assert f"10 frames, {cycles} cycles: frame limit reached" in log
+        assert "[window] presenting through SDL" in log
+        assert snapshot()==receipts and all(app.valid(s) for s in slots.values())
+        print(exe.name,program,"direct, two VU programs, correct card and 10 SDL refreshes")
+
     for exe in (unpacked, packed):
-        for program, disc in discs.items():
-            before = set((data/"logs").glob("*.log"))
-            disc.write_bytes(image(program, version="1.01" if exe==unpacked else "1.00"))
-            text = run(exe, [*commands[program][1],*common,"--frames","10"])
-            assert text.count("Reusing verified EE build and warmed VU cache")==1
-            session, = set((data/"logs").glob("*.log"))-before
-            log = check_launch_cache(session, slots[program], program, 2)
-            assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
-            assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
-            cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
-            assert f"10 frames, {cycles} cycles: frame limit reached" in log
-            assert "[window] presenting through SDL" in log
-            assert snapshot()==receipts and all(app.valid(s) for s in slots.values())
-            print(exe.name,program,"direct, two VU programs, correct card and 10 SDL refreshes")
+        for program in discs:
+            launch(exe, program)
     print("Both packaged readers: 8 bad inspections, 2 cold installs, 2 changed dependencies and 4 starts passed.")
+    if build=="candidate":
+        for program, slot in slots.items():
+            path = slot/"ready.json"
+            inventory = json.loads(receipts.pop(path)[0])
+            before = set((data/"logs").glob("*.log"))
+            unit = next((slot/"game/generated").glob("unit_*.cpp"))
+            with unit.open("r+b") as f:
+                f.write(b"BAD")
+            assert app.fingerprint(unit)!=inventory[unit.relative_to(slot).as_posix()]
+            (slot/"build"/app.RUNNER).rename(stage/(program+".runner"))
+            next(slot/k for k in inventory if k.startswith("vu/")).rename(stage/(program+".lib"))
+            prepare,direct = commands[program]
+            run(packed, [*direct,*common,"--frames","10"], "Setup missing or incomplete")
+            assert snapshot()==receipts
+            text = run(unpacked, [*prepare,*common])
+            assert text.count("Verified reuse of 2 compiled vector programs")==1
+            assert set((data/"logs").glob("*.log"))==before
+            verify_slot(slot,build,program)
+            assert app.fingerprint(unit)==inventory[unit.relative_to(slot).as_posix()]
+            receipts[path] = snapshot()[path]
+            launch(packed,program)
+            print(program,"EE, runner and VU repaired, both slots intact")
+        assert len(list((data/"logs").glob("*.log")))==6
 
 
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
     with tempfile.TemporaryDirectory(prefix="TT [QA] ",dir=root/"local") as folder:
-        check(Path(folder).resolve())
+        check(Path(folder).resolve(), os.environ.get("TEST_BUILD","previous"))

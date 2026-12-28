@@ -17,6 +17,7 @@ jobs:
     runs-on: ${{ matrix.host }}
     timeout-minutes: 35
     env:
+      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -30,23 +31,35 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Verify the two packages from main run 52195210354
+      - name: Check the archive and both packages, including attestations for main
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$RUNNER_OS" in
-            Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
-            Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
-            macOS) id=18010282951; digest=8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6 ;;
+          case "$TEST_BUILD-$RUNNER_OS" in
+            previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
+            previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
+            previous-macOS) id=18010282951; digest=8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6 ;;
+            candidate-Linux) id=18011258998; digest=fceca76517b11df6d54f707ba3a370cf7d0e96784adef13693829efbf88d2761 ;;
+            candidate-Windows) id=18013425106; digest=b074c2f3f78d90a096ccb04cffff84ed2da8f587aab5fe2c4bfd7ad5bad119e8 ;;
+            candidate-macOS) id=18013600669; digest=f41bfe66ca2b24c6d39318bfa2d9ab3a87c2134ed2dd6692bfd1b50918f34992 ;;
+            *) exit 1 ;;
           esac
+          if [ "$TEST_BUILD" = candidate ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
+              grep -Fx $'52201088074\t9220804f908c9dfb429906f60333a0106d635d4b'
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > packages.zip
           if [ "$RUNNER_OS" = macOS ]; then hash=(shasum -a 256); else hash=(sha256sum); fi
           echo "$digest  packages.zip" | "${hash[@]}" -c -
-          mkdir -p local/previous
-          python -m zipfile -e packages.zip local/previous
-          cd local/previous
+          mkdir -p "local/$TEST_BUILD"
+          python -m zipfile -e packages.zip "local/$TEST_BUILD"
+          cd "local/$TEST_BUILD"
           "${hash[@]}" -c SHA256SUMS
+          if [ "$TEST_BUILD" = candidate ]; then
+            echo 'QA branch 9220804 has no release attestations'
+            exit 0
+          fi
           for file in TouristTrophy*; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
@@ -56,7 +69,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --only-binary=:all: pycryptodome==3.23.0
-          dir="$PWD/local/previous"
+          dir="$PWD/local/$TEST_BUILD"
           if [ "$RUNNER_OS" = macOS ]; then
             uname -m | grep -x arm64
             command -v ninja || brew install ninja
