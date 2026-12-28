@@ -23,7 +23,8 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
+        # On this QA branch the macOS 26 queue expired before runner acquisition.
+        os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner || (github.ref == 'refs/heads/qa/ps2nr-quick' && 'macos-15') || 'macos-26' }}"]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
