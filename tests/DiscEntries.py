@@ -91,7 +91,8 @@ def image(program, *, changed=False, version="1.00", wrong=False, layout="regula
 
 
 def check(stage, build):
-    assert build in ("previous","candidate","accounting","progress","pacing")
+    assert build in ("previous","candidate","accounting","progress","pacing","volume")
+    volume = build=="volume"
     data = stage/"player"
     setup = data/"cache/setup"
     (data/"mods").mkdir(parents=True)
@@ -117,7 +118,11 @@ def check(stage, build):
     slots, receipts, hashes = {}, {}, {}
 
     def run(exe, args, expected=None):
+        # Exercise quiet launch with redirected output, independent of the
+        # hosted worker's own terminal and without any real desktop input.
+        quiet = volume and sys.platform=="win32" and "--direct" in args
         result = subprocess.run([exe,*args], cwd=stage, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=subprocess.CREATE_NO_WINDOW if quiet else 0,
                                 timeout=1500, text=True, errors="replace")
         if bool(result.returncode) != bool(expected) or (expected and expected not in result.stdout):
             raise RuntimeError(f"{exe.name} expected {expected or 'success'}: {result.stdout[-3500:]}")
@@ -128,7 +133,7 @@ def check(stage, build):
         return {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in setup.glob("*/ready.json")}
 
     for exe in (packed, unpacked):
-        assert run(exe, ["--version"]).strip()=="Tourist Trophy Recomp 0.1.2-dev"
+        assert run(exe, ["--version"]).strip()=="Tourist Trophy Recomp "+("1.0.0" if volume else "0.1.2-dev")
     for program, disc in discs.items():
         serial, mode = ("SCES-53372", "PAL") if program==app.EUROPE else ("SCUS-97502", "NTSC")
         for exe in (packed, unpacked):
@@ -154,9 +159,41 @@ def check(stage, build):
         print(program, "both readers", hashes[program], "relocated volume matched; decoys, wrong mode and truncation rejected")
     assert len(set(hashes.values()))==2 and not (data/"cache").exists()
     common = ["--jobs","1","--api","software","--presentation","sdl"]
+    warning = "WARNING: The game data on this disc image"
+    compared = "Checking the game data on the disc image: 100 %"
+
+    def comparison(program):
+        return setup/f"disc-contents-{program}.json"
+
+    def verify_comparison(program):
+        disc = discs[program]
+        result = json.loads(comparison(program).read_bytes())
+        assert result["image"][:3]==[str(disc.resolve()),disc.stat().st_size,disc.stat().st_mtime_ns]
+        assert result["known"] is False
+
     for program, disc in discs.items():
         prepare, direct = commands[program]
         before = set((data/"logs").glob("*.log"))
+        if volume:
+            disc.write_bytes(image(program,layout="relocated"))
+            # An unwritable result must fail before setup can publish a receipt.
+            blocked = comparison(program)
+            blocked.mkdir(parents=True)
+            try:
+                failure = run(unpacked,[*prepare,*common],blocked.name)
+                assert failure.count(compared)==1 and "Building CXX object" not in failure
+                assert snapshot()==receipts and set((data/"logs").glob("*.log"))==before
+            finally:
+                blocked.rmdir()
+            # d547c3e leaves the failed rename's scratch file here. It must
+            # never be read as a completed comparison or help the next run.
+            scratch = blocked.with_suffix(".tmp")
+            if scratch.exists():
+                assert json.loads(scratch.read_bytes())["known"] is False
+                scratch.unlink()
+                print(program,"removed unpublished comparison after failed rename")
+            assert not blocked.exists() and not scratch.exists()
+            print(program,"failed comparison did not publish an installation")
         if build!="previous" and os.name=="posix":
             # Only the extracted launcher's new session. Keep the mounted image
             # and previously prepared edition available throughout recovery.
@@ -174,8 +211,13 @@ def check(stage, build):
             run(packed, [*direct,*common,"--frames","10"], "Setup missing or incomplete")
             assert snapshot()==receipts and all(app.valid(s) for s in slots.values())
             print(program,"interrupted EE compilation: no receipt, direct refused, other slots intact")
+            if volume:
+                verify_comparison(program)
         text = run(packed, [*prepare,*common])
         assert text.count("Verified reuse of 2 compiled vector programs")==1, text[-1500:]
+        if volume:
+            assert text.count(compared)==int(os.name!="posix") and text.count(warning)==1
+            verify_comparison(program)
         path, = snapshot().keys()-receipts.keys()
         slot = slots[program] = path.parent
         verify_slot(slot, build, program)
@@ -183,19 +225,39 @@ def check(stage, build):
         deps = dict(line.split("  ",1)[::-1] for line in (slot/"game"/app.DEPENDENCIES).read_text().splitlines())
         assert deps["/IRX/PADMAN.IRX;1"]==sha256(b"\x7fELFPADMAN\0").hexdigest()
         receipts[path] = snapshot()[path]
-        disc.write_bytes(image(program, changed=True))
+        layout = "relocated" if volume else "regular"
+        original = disc.read_bytes()
+        changed = image(program, changed=True, layout=layout)
+        assert sum(a!=b for a,b in zip(original,changed,strict=True))==1
+        disc.write_bytes(changed)
         run(unpacked, [*direct,*common,"--frames","10"], "Setup missing or incomplete")
-        disc.write_bytes(image(program))
+        disc.write_bytes(original)
         assert snapshot()==receipts and set((data/"logs").glob("*.log"))==before
+        if volume:
+            old = json.loads(comparison(program).read_bytes())["image"][2]
+            os.utime(disc,ns=(old+2000000000,old+2000000000))
+            refreshed = run(unpacked,[*prepare,*common])
+            assert refreshed.count(compared)==refreshed.count(warning)==1
+            assert refreshed.count("Reusing verified EE build and warmed VU cache")==1
+            verify_comparison(program)
+            assert snapshot()==receipts and set((data/"logs").glob("*.log"))==before
         print(program, "verified cold setup and rejected a PADMAN-only change")
 
-    def launch(exe, program):
+    def launch(exe, program, *, change_version=False):
         before = set((data/"logs").glob("*.log"))
-        discs[program].write_bytes(image(program, version="1.01" if exe==unpacked else "1.00"))
+        if not volume or change_version:
+            discs[program].write_bytes(image(program, version="1.01" if (volume or exe==unpacked) else "1.00"))
         text = run(exe, [*commands[program][1],*common,"--frames","10"])
         assert text.count("Reusing verified EE build and warmed VU cache")==1
         session, = set((data/"logs").glob("*.log"))-before
         log = check_launch_cache(session, slots[program], program, 2)
+        if volume:
+            assert "Checking the game data" not in text
+            cached = not change_version
+            assert text.count(warning)==int(cached)
+            note = "differ from the known disc" if cached else "not compared yet"
+            assert re.findall(r"^\[setup\] disc contents: (.+)$",log,re.M)==[note]
+            print(program,"direct:",note)
         assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
         assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
         cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
@@ -207,7 +269,7 @@ def check(stage, build):
 
     for exe in (unpacked, packed):
         for program in discs:
-            launch(exe, program)
+            launch(exe, program, change_version=exe==packed)
     print("Both packaged readers: 4 relocated volumes, 12 bad inspections, 2 cold installs, 2 changed dependencies and 4 starts passed.")
     if build!="previous":
         for program, slot in slots.items():
@@ -225,6 +287,9 @@ def check(stage, build):
             assert snapshot()==receipts
             text = run(unpacked, [*prepare,*common])
             assert text.count("Verified reuse of 2 compiled vector programs")==1
+            if volume:
+                assert text.count(compared)==text.count(warning)==1
+                verify_comparison(program)
             assert set((data/"logs").glob("*.log"))==before
             verify_slot(slot,build,program)
             assert app.fingerprint(unit)==inventory[unit.relative_to(slot).as_posix()]
