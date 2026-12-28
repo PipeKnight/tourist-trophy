@@ -19,12 +19,13 @@ settings = dict(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_IOP_LIVE="0", PS2_GS="cpu"
                 SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software")
 
 
-def build(name, jobs=3):
+def build(name, jobs=3, *, exported=False):
     dest = work/name
     source, obj = dest/"src", dest/"build"
     support = dest/"TouristTrophy/support"
-    subprocess.run([sys.executable,"-B",support/"tools/backend.py",source,"--downloads",work/"downloads"],
-                   check=True)
+    if not exported:
+        subprocess.run([sys.executable,"-B",support/"tools/backend.py",source,"--downloads",work/"downloads"],
+                       check=True)
     configure = ["cmake","-G","Ninja","-S",source,"-B",obj,"-DCMAKE_BUILD_TYPE=Release",
                  "-DCMAKE_CXX_FLAGS=-ffp-contract=off"]
     def compile_target(target):
@@ -38,7 +39,8 @@ def build(name, jobs=3):
     sdl = "-DPS2_REQUIRE_SDL2=ON" if versions[name]==13 else "-DCMAKE_REQUIRE_FIND_PACKAGE_SDL2=ON"
     subprocess.run([*configure,f"-DPS2_GENERATED={generated}",sdl],check=True)
     compile_target("ps2run")
-    print(name, "runtime", (source/".tt-backend").read_text(), "ELF",sha256(elf.read_bytes()).hexdigest())
+    identity = "PIPEKNIGHT" if exported else ".tt-backend"
+    print(name, "runtime", (source/identity).read_text(), "ELF",sha256(elf.read_bytes()).hexdigest())
     return obj/"ps2run"
 
 

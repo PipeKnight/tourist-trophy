@@ -173,6 +173,9 @@ The repository and host-tools workflow contain no game data.
   by PipeKnight, Samir Nuri and exoteric33 ([MIT licence](https://github.com/PipeKnight/ps2nr/blob/ead305f033643cf9d3239cf90acc2fb676a5052e/LICENSE)).
   The chip comparison extends the random mixer test in a disposable build
   to measure the effect of restoring reverb history and voice block flags.
+  `LegacyEcho.py` tests the unmodified Tourist Trophy importer from
+  [ps2nr 30bb7a8](https://github.com/PipeKnight/ps2nr/tree/30bb7a85eedf77abe326bd8a31572becf03257b8)
+  by the same authors ([MIT licence](https://github.com/PipeKnight/ps2nr/blob/30bb7a85eedf77abe326bd8a31572becf03257b8/LICENSE)).
 - [GT4Recomp, Tourist Trophy target](https://github.com/AlexWooz/gt4-staticrecomp/tree/fa4ce44e6083b317110bb82a3e63d9c3d023953c)
   by AlexWooz, based on the work of moesuito and contributors: disc preparation,
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).

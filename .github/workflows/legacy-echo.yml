@@ -1,0 +1,39 @@
+name: Test the new ps2nr importer with public v12 Quick files
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/LegacyEcho.py, .github/workflows/legacy-echo.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: 30bb7a85eedf77abe326bd8a31572becf03257b8
+          path: sdk
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18009777942/zip" > public.zip
+          echo '2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb  public.zip' | sha256sum -c -
+          mkdir -p local/public
+          unzip -q public.zip -d local/public
+          cd local/public
+          sha256sum -c SHA256SUMS
+          tar -xzf *.tar.gz
+      - run: python3 -uB tests/LegacyEcho.py
