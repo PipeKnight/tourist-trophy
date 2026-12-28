@@ -16,6 +16,89 @@ void check(bool ok) {
     if (!ok) throw std::runtime_error("ring or playback invariant");
 }
 
+constexpr int sizes[] = {1,31,32,127,255,511,512,513,960,1023,1024,1025,2048};
+
+// Keep the two heads at different depths but feed the same stream relative
+// to each reset, even after a flush in the middle of a synthesized hop.
+void variable(unsigned seed) {
+    Stretcher full, control;
+    Audio data(4*capacity), a(4096), b(4096);
+    auto next = [&] { return seed = 1664525u*seed + 1013904223u; };
+    for (auto &v : data) v = int(next() >> 17) - 16384;
+    constexpr double speeds[] = {1.,.05,1.,.2,.95,.1,.4,1.,.7,.999,1.};
+    int first = -1, paused = 0, resets = 0;
+    expired_reads = 0;
+    for (unsigned epoch=0; epoch<8; ++epoch) {
+        const auto start = full.head(), other = control.head();
+        auto supply = [&](Stretcher &s, std::uint64_t base, int count) {
+            while (count>0) {
+                const int i = int((s.head()-base+epoch*32771)%(2*capacity));
+                const int size = std::min(count,2*capacity-i);
+                const int n = int(s.push(data.data()+2*i,size));
+                if (n<size) break;
+                count -= n;
+            }
+        };
+        for (int i=0; i<384; ++i) {
+            // Even three consecutive maximum requests leave enough lookahead
+            // on the shallow side. Compare identical search ranges.
+            if (i%37<35) {
+                supply(full,start,capacity);
+                supply(control,other,std::max(0,2*depth-int(control.waiting())));
+            } else ++paused;
+            const int size = i==383 ? 31 : sizes[next()%std::size(sizes)];
+            const double speed = i==383 ? .2 : speeds[next()%std::size(speeds)];
+            check(control.pull(a.data(),size,speed)==unsigned(size));
+            check(full.pull(b.data(),size,speed)==unsigned(size));
+            if (first < 0 && !std::equal(a.begin(),a.begin()+2*size,b.begin())) first=int(epoch)*384+i;
+        }
+        full.flush();
+        control.flush();
+        check(full.waiting()==0 && control.waiting()==0);
+        ++resets;
+    }
+    std::printf("variable %d %d %d %llu\n",paused,resets,first,expired_reads);
+}
+
+// Keep the host's 500 ms guard in place. Stop the consumer long enough to
+// force rejected writes, then stop the producer and let the device drain.
+void guarded(int batch) {
+    ps2sound::SoundPipe p;
+    Audio input(64), output(4096);
+    std::uint64_t ticks=0, offered=0, peak=0;
+    auto now = [&]{ return 1. + ticks/48000.; };
+    unsigned seed=59;
+    expired_reads=0;
+    for (int i=0; i<4096; ++i) {
+        if (i%512==48) p.rewind(now());
+        if (i%512==304) p.flush();
+        if (i%256<144) {
+            for (int k=0; k<batch; k+=32) {
+                for (auto &v : input) {
+                    seed=1664525u*seed+1013904223u;
+                    v=int(seed>>17)-16384;
+                }
+                p.push(input.data(),32,now());
+                offered+=32;
+                const auto queued = p.queued_ms()*48.;
+                check(queued>=0 && queued<=24032.001);
+                peak=std::max(peak,std::uint64_t(queued+.5));
+            }
+            p.frame(now());
+        }
+        const int request=sizes[(i*7)%std::size(sizes)];
+        if (i%256>=40) p.render(output.data(),request,now());
+        ticks+=request;
+    }
+    const auto stats=p.stats();
+    std::printf("guarded %d %llu %llu %llu %llu %llu %llu %llu\n",batch,
+        (unsigned long long)peak,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
+        (unsigned long long)stats.played,(unsigned long long)stats.dry,(unsigned long long)stats.stretched,
+        expired_reads);
+    check(stats.pushed+stats.dropped==offered && stats.pushed>8*capacity);
+    check(peak>24000 && stats.dropped && stats.dry && stats.stretched && stats.discarded>0);
+}
+
 Audio run(int prefix, int size, bool fill, bool reset, int &taken) {
     Stretcher s;
     Audio samples(2*(prefix+depth)), out(2*prefix);
@@ -48,6 +131,7 @@ Audio run(int prefix, int size, bool fill, bool reset, int &taken) {
 }
 
 int main() {
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     for (bool reset : {false,true}) for (int prefix : {128,640,1024,capacity-256})
     for (int size : {128,256,512,1024,2048}) {
         int taken;
@@ -90,4 +174,6 @@ int main() {
         }
         std::printf("alternate %d %d %llu\n",step,first,expired_reads);
     }
+    for (unsigned seed : {3,59,101,179}) variable(seed);
+    for (int n : {800,960}) guarded(n);
 }

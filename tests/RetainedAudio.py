@@ -11,7 +11,10 @@ import PushBoundary
 
 
 def compare(folder, label, pair):
-    print(label,sha256("\0".join(pair).encode()).hexdigest())
+    digest = sha256("\0".join(pair).encode()).hexdigest()
+    print(label,digest)
+    if label=="history":
+        assert digest=="c77e3294809a70c9a1d4c38dce99d786c126808b3f43d20f15075246f4bc5308"
     h,cpp = pair
     h = replace(h,"const { return ring_[","""const {
         if (frame < 0 || std::uint64_t(frame) >= head() || head()-frame > kCapacity) ++expired_reads;
@@ -23,9 +26,13 @@ def compare(folder, label, pair):
     subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O2","-DNDEBUG","-pthread",
                     "-fsanitize=address,undefined","-fno-sanitize-recover=all","-I",folder,
                     folder/"stretch.cpp",Path(__file__).with_suffix(".cpp"),"-o",exe],check=True)
-    rows = subprocess.check_output([exe],text=True,timeout=60).splitlines()
+    result = subprocess.run([exe],stdout=subprocess.PIPE,text=True,timeout=60)
+    if result.returncode:
+        print(result.stdout[-1000:])
+        result.check_returncode()
+    rows = result.stdout.splitlines()
     changes = []
-    assert len(rows)==48
+    assert len(rows)==54
     for line in rows[:40]:
         reset,prefix,size,taken,mismatch = map(int,line.split())
         keep = 0 if reset or label in ("stock","paired") else min(prefix,640)
@@ -34,13 +41,22 @@ def compare(folder, label, pair):
             assert not reset
             changes.append((prefix,size,mismatch))
     print(label,"mismatches",len(changes),changes)
-    for row in rows[40:]:
+    for row in rows[40:48]:
         print(label,row)
         key,step,first,expired = row.split()
         assert key=="alternate"
         if label=="history":
             assert first=="-1" and expired=="0"
-    return changes
+    for row in rows[48:52]:
+        print(label,row)
+        key,paused,resets,first,expired = row.split()
+        assert (key,paused,resets)==("variable","160","8")
+        if label=="history":
+            assert first=="-1" and expired=="0"
+    for n,row in zip((800,960),rows[52:],strict=True):
+        print(label,row)
+        assert row.startswith(f"guarded {n} ") and row.endswith(" 0")
+    return changes,rows[52:]
 
 
 if __name__=="__main__":
@@ -53,9 +69,9 @@ if __name__=="__main__":
     std::int64_t keep = std::max(earliest_, read_ - kSeek);""")
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
-        old = compare(work,"stock",(h,cpp))
-        paired = compare(work,"paired",PushBoundary.paired(h,cpp))
-        new = compare(work,"retain",PushBoundary.paired(h,revised))
+        old,base = compare(work,"stock",(h,cpp))
+        paired,control = compare(work,"paired",PushBoundary.paired(h,cpp))
+        new,retained = compare(work,"retain",PushBoundary.paired(h,revised))
         # A step at the left search boundary can put the next continuation
         # 128 frames behind the old nominal position. Preserve enough for
         # a switch back to direct copying followed by a fresh search.
@@ -65,7 +81,9 @@ if __name__=="__main__":
         const auto nom = static_cast<std::int64_t>(std::floor(nom_));
         keep = std::max(earliest_, std::min(cont_, nom - kSeek + kHop) - kSeek);
     }""")
-        assert not compare(work,"history",PushBoundary.paired(h,history))
-        assert old and old==paired and not new
+        final,actual = compare(work,"history",PushBoundary.paired(h,history))
+        assert len(old)==20 and old==paired and not new and not final
+        # Dropped pushes change stock's clock, so compare only paired versions here.
+        assert control==retained==actual
         AcceptedAudio.test(work,"retain",(h,revised),None)
         AcceptedAudio.test(work,"history",(h,history),None)
