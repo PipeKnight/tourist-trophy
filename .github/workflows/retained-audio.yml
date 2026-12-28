@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/WindowFeedback.py local/runtime/host
+      - run: python3 -uB tests/WindowFeedback.py local/runtime/host ${{ contains(github.event.head_commit.message, '[separate]') && '--separate' || '' }}
       - if: "!contains(github.event.head_commit.message, '[window-only]')"
         run: python3 -uB tests/AccountingProgress.py local/runtime/host
       - if: contains(github.event.head_commit.message, '[check-depth]')

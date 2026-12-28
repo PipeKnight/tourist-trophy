@@ -14,6 +14,13 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 using Block = std::array<std::int16_t,2048>;
+#ifdef PRESERVE_PACING
+constexpr bool separate=true;
+double clock_depth(const ps2sound::SoundPipe& pipe) { return pipe.pacing_ms(); }
+#else
+constexpr bool separate=false;
+double clock_depth(const ps2sound::SoundPipe& pipe) { return pipe.queued_ms(); }
+#endif
 struct Test {
     baseline::SoundPipe a;
     ps2sound::SoundPipe b;
@@ -66,8 +73,9 @@ void compare_clock(int batch,int rate) {
     int periods=0, maximum=0, holds=0;
     for (int i=1;i<=16;++i) {
         t.push(batch);
-        const auto old=t.a.queued_ms(), revised=t.b.queued_ms();
-        require(std::abs(revised*48.-batch*i)<1e-7,"refill");
+        const auto old=t.a.queued_ms(), revised=clock_depth(t.b);
+        require(std::abs(t.b.queued_ms()*48.-batch*i)<1e-7,"refill");
+        if (separate) require(old==revised,"period input");
         const int difference=period(revised,rate)-period(old,rate);
         if (difference) ++periods;
         maximum=std::max(maximum,std::abs(difference));
@@ -77,7 +85,7 @@ void compare_clock(int batch,int rate) {
     }
     std::printf("%d Hz: %d changed periods, max %d ticks at 10 MHz, %d changed holds\n",
                 rate,periods,maximum,holds);
-    require(periods>0 && maximum>0 && holds==0,"clock decisions");
+    require(holds==0 && (separate ? periods==0 && maximum==0 : periods>0 && maximum>0),"clock decisions");
     // Both endpoints are stopped on rewind. Check the real 80 ms release
     // threshold with two device requests within the 120 ms prime interval.
     t.a.rewind(t.now());
@@ -96,12 +104,13 @@ void boundary(int count) {
     Test t;
     t.exhaust();
     t.push(count);
-    const double old=t.a.queued_ms(), revised=t.b.queued_ms();
+    const double old=t.a.queued_ms(), revised=clock_depth(t.b);
+    require(std::abs(t.b.queued_ms()*48.-count)<1e-7,"boundary refill");
     const bool x=fade(old), y=fade(revised);
     std::printf("refill %d: control %.6f revised %.6f frames; shutdown %d/%d; hold %d/%d\n",
         count,48.*old,48.*revised,x,y,old>135.,revised>135.);
-    require((x!=y)==(count==1280),"fade threshold");
-    require(((old>135.)!=(revised>135.))==(count==6496),"Linux ceiling");
+    require((x!=y)==(!separate && count==1280),"fade threshold");
+    require(((old>135.)!=(revised>135.))==(!separate && count==6496),"Linux ceiling");
     if (count>1312) return;
     t.a.hold_menu_audio(x);
     t.b.hold_menu_audio(y);
@@ -117,6 +126,8 @@ void boundary(int count) {
     std::printf("shutdown: %d different blocks, control %llu revised %llu silence frames\n",
         different,(unsigned long long)(t.a.stats().silence-first),
         (unsigned long long)(t.b.stats().silence-second));
+    require(!different && t.a.stats().silence-first==(x ? 0u : 4096u) &&
+            t.b.stats().silence-second==(y ? 0u : 4096u),"shutdown callback accounting");
 }
 }
 

@@ -53,6 +53,9 @@ struct Pair {
 #ifdef CUMULATIVE_USAGE
         require(after.queued_ms()>=0. &&
                 std::abs(b.pushed-b.discarded-b.consumed-after.queued_ms()*48.)<1e-7,"unbalanced queue");
+#ifdef PRESERVE_PACING
+        require(before.queued_ms()==after.pacing_ms(),"nominal pacing position changed");
+#endif
 #else
         require(std::max(0.,before.queued_ms())==after.queued_ms(),"unexpected queue");
 #endif
