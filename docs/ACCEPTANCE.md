@@ -53,14 +53,18 @@ original checklist link. Results below identify the build tested.
   cache. The first Apple job got no runner. The retry on macOS 15.8.3
   verified both signatures, identical DMG and ZIP apps and six direct
   launches of ten SDL refreshes each. These tests use synthetic discs.
-- [ ] **v0.1.1 update and rollback, `2ae6085`:**
-  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794699773)
-  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794700109)
-  each passed four slots, eight direct starts, six startup loads and
-  ten live loads. Both comparison records survived rollback. The second
-  entry point reused each installation without scanning the volume again.
+- [x] **Synthetic v0.1.1 update and rollback, `2ae6085`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794699773),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794700109)
+  and [macOS 15.8.3 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161824239368)
+  each rejected eight invalid launches and passed four installations,
+  eight direct starts, six startup loads and ten live loads. Both versions
+  opened the other version's saves in each region. Both disc records
+  survived rollback, including modification times. The second entry point
+  reused each installation without scanning the volume again.
   The first [Apple job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794700170)
-  received no runner. The retry remains open.
+  received no runner. The retry passed with synthetic discs. Retail
+  gameplay on Apple Silicon remains open.
 - [x] **Retail test tools, December 28:** [Ubuntu job 161828726478](https://github.com/PipeKnight/tourist-trophy/actions/runs/52324893123/job/161828726478)
   passed 57 Python tests. The tree comparison against `2ae6085` allowed
   changes only to the report, test files, six QA scripts and the workflow.
