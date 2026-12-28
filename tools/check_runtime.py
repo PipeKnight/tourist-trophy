@@ -12,7 +12,7 @@ import tempfile
 import backend
 import desktop
 from build import EXE, run
-from probe import check_compiler, verify
+from probe import check_capture_times, check_compiler, verify
 
 
 def fixture(height=448):
@@ -62,12 +62,17 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
     out = stage / f"picture-{mode[2:]}-{'auto' if auto else 'cpu'}"
     out.mkdir()
     settings = dict(env, PS2_SCALE="1", PS2_PREWARM_STANDARD="0")
+    # Check opt-in logging and its absence on both rendering paths.
+    trace = auto == (mode == "--pal")
+    if trace:
+        settings["PS2_READBACK_LOG"] = "1"
     if auto:
         settings.pop("PS2_GS")
     result = subprocess.run([runner, program.name, mode, "--frames", "2", "--no-record",
                              "--frame-every", "2", "--frames-dir", out, "--misses", out / "misses.txt"],
                             cwd=stage, env=settings, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log = result.stdout.decode(errors="replace")
+    captures = check_capture_times(log, [2] if trace else [])
     frame = out / "frame_00002.ppm"
     row = bytes.fromhex("2080c0") * 224 + bytes.fromhex("e03010") * 416
     expected = f"P6\n640 {height}\n255\n".encode() + row * height
@@ -83,6 +88,13 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
     elif auto and not adapter:
         raise RuntimeError(f"Missing adapter or explicit CPU fallback: {log[-3500:]}")
     print(f"{mode}: exact 640x{height} GIF sprites: {adapter or ('CPU fallback' if auto else 'CPU GS')}")
+    path = "Auto" if auto else "CPU"
+    if trace:
+        begin, display, opened, written, closed = captures[0]
+        print(f"{mode} {path}: frame 2 capture in us: display {display-begin}, "
+              f"open {opened-display}, write {written-opened}, close {closed-written}")
+    else:
+        print(f"{mode} {path}: capture logging off")
 
 
 def check_window_cache(runner, stage, program, env):
@@ -201,23 +213,28 @@ def check_menu_audio(runner, stage, program, env):
     print("SDL: menu audio held through save and missing-state load")
 
 
+def profile_arguments(profile, target, disc, data):
+    """Validate both actions before running either, even on a cold install."""
+    if profile["start"].get("opens") != "game":
+        raise RuntimeError("The installed profile does not declare direct play")
+    values = {"{input:game}": str(disc), "{data}": str(data), "{data}/cache/setup": f"{data}/cache/setup"}
+    commands = []
+    for action, flag in (("prepare", "--prepare"), ("start", "--direct")):
+        spec = profile[action]
+        if not isinstance(spec["program"], list) or spec["program"].count(target) != 1 or spec["args"] != [
+                flag, "--disc", "{input:game}", "--data-dir", "{data}", "--setup-dir", "{data}/cache/setup"]:
+            raise RuntimeError(f"Unexpected {action} command for {target}: {spec}")
+        commands.append([values.get(s, s) for s in spec["args"]])
+    return commands
+
+
 def launcher_arguments(entry, disc, data):
     """Resolve the installed archive's profile as the launcher would after extraction."""
     bundle = entry.parents[2] if sys.platform == "darwin" else entry.parent
     directory = bundle.parent if sys.platform == "darwin" else bundle
     profile = json.loads((directory / "recomplauncher.json").read_bytes())
     target = bundle.name if sys.platform == "darwin" else "TouristTrophy-Linux-x64.AppImage"
-    if profile["start"].get("opens") != "game":
-        raise RuntimeError("The installed profile does not declare direct play")
-    commands = []
-    for action, flag in (("prepare", "--prepare"), ("start", "--direct")):
-        spec = profile[action]
-        args = [s.replace("{input:game}", str(disc)).replace("{data}", str(data)) for s in spec["args"]]
-        if target not in spec["program"] or args != [
-                flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]:
-            raise RuntimeError(f"Unexpected {action} command for {target}: {args}")
-        commands.append(args)
-    return commands
+    return profile_arguments(profile, target, disc, data)
 
 
 def check_entries(stage, disc, jobs, entries):

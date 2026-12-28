@@ -21,6 +21,8 @@ jobs:
   native:
     strategy:
       fail-fast: false
+      # At most five compiler workers; leave one for a serial QA build.
+      max-parallel: 2
       matrix:
         os: [windows-2022, ubuntu-24.04, "${{ inputs.macos_runner == 'macos-15' && 'macos-15' || 'macos-26' }}"]
     runs-on: ${{ matrix.os }}
@@ -66,12 +68,12 @@ jobs:
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          python tools/build.py --tools-only
+          python tools/build.py --tools-only --jobs 3
       - name: Build Linux x64 and macOS arm64 tools
         if: runner.os != 'Windows'
         run: |
           if [ "$RUNNER_OS" = macOS ]; then test "$(uname -m)" = arm64; fi
-          CXX=clang++ python tools/build.py --tools-only
+          CXX=clang++ python tools/build.py --tools-only --jobs 2
       - name: Package clean host tools and test entry points
         shell: bash
         run: |
@@ -114,7 +116,7 @@ jobs:
           cp tools/check_runtime.py local/support/tools/
           mkdir local/support/tests
           cp tests/Test-AudioResume.cpp local/support/tests/
-          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --entries "${entries[@]}"
+          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --jobs 2 --entries "${entries[@]}"
       - name: Test the packaged Windows runtime with the portable toolchain
         if: runner.os == 'Windows'
         shell: pwsh
@@ -139,6 +141,8 @@ jobs:
           $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
           $env:CXX = 'clang++'
           python local/support/tools/check_runtime.py local/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$tools/python/python.exe" -I -B tests/WindowsSetup.py local/support
       - name: Attest public main builds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v4
@@ -156,6 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@v7
       - name: Check out ps2nr game SDK
@@ -172,4 +177,15 @@ jobs:
         with:
           pattern: TouristTrophy-*
           path: local/artifacts
-      - run: python3 tools/check_artifacts.py local/artifacts
+      - name: Verify the packages and require this run's attestations on public main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRE_PROVENANCE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: |
+          if [[ "$REQUIRE_PROVENANCE" == true ]]; then
+            python3 -uB tools/check_artifacts.py local/artifacts --commit "$GITHUB_SHA" | tee verified.txt
+            grep -F "Verified 6 packages from $GITHUB_SHA:" verified.txt | grep -E "/runs/$GITHUB_RUN_ID(,|$)"
+          else
+            python3 tools/check_artifacts.py local/artifacts
+          fi

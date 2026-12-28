@@ -38,9 +38,14 @@ or damaged generated files. Use `--data-dir DIR` consistently for a custom profi
 After an update, keep the same profile and run `--prepare` with the new
 package. An interrupted setup can be resumed with that same command.
 If preparation times out, close other CPU-intensive applications and retry.
-The development launcher allows 30–60 minutes for Twin Ring Motegi based
-on the time needed for the first track. It checks the compiled programs
-again before marking setup complete.
+The development launcher allows 30 minutes for the first track. If the
+game finished compiling a batch of vector programs in the last ten minutes,
+it gets another 30 minutes. Twin Ring Motegi gets 30–60 minutes based on
+the first track's duration. Setup checks the compiled programs again before
+marking the installation complete.
+On Windows, a second launch waits up to 30 minutes for the first to finish.
+If the preparation logs show progress, it can wait up to three hours in
+total. Close any running session before starting another one.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with
@@ -63,9 +68,13 @@ provides the DMG only on macOS.
 Keep your cards, their backups, `keys.ini` and
 `wheel.ini` when upgrading. Session logs are under `logs/`. The `cache/`
 directory is for tools, generated code and warmed programs.
-Prepare each disc once. Both editions can use the same profile.
+Both editions can use the same profile. After a runtime update, run
+`--prepare` once with each disc you use.
 Setup runs the opening course and Motegi without a memory card, then checks
 that a fresh process can load the compiled programs before enabling play.
+The [installation checks](docs/ACCEPTANCE.md#package-and-apple-silicon-checks)
+use disposable copies of both regional saves and verify the card opened
+and the compiled vector libraries after each test launch.
 
 ### Riding
 
@@ -191,6 +200,7 @@ The repository and host-tools workflow contain no game data.
   from the [local patches](patches/order.txt). The development build keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
+  The optional readback log now separates GPU waits from writing screenshots.
   The Motegi save test also checks directory timestamps and implements the
   memory card parity rules documented in Samir Nuri and exoteric33's
   [mcformat.py](https://github.com/exoteric33/ps2-native-recomp/blob/157e1781de61c1b338986a8f6350024838c048f1/scripts/mcformat.py)

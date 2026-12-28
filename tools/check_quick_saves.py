@@ -1,5 +1,7 @@
 """Test both v1.00 editions' quick saves via the menu and a fresh --load-state newest."""
 import argparse
+import csv
+import math
 import os
 from pathlib import Path
 import re
@@ -11,8 +13,8 @@ import wave
 
 from check_timing import check_adapter
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
-from probe import check_compiler, verify
-from routes import matches_device
+from probe import check_capture_times, check_compiler, verify
+from routes import matches_device, presentation
 
 
 def pcm(folder, name="chip"):
@@ -85,7 +87,107 @@ def check_audio(log, action, frames):
         raise RuntimeError(f"Incomplete device playback during {action}")
 
 
-def main():
+def refresh_sequence(action, start):
+    frames = list(range(start + 1 if action == "load" else 1, 601))
+    if action in ("rewind", "threaded"):
+        frames[480:] = range(start + 1, 601)
+    return frames
+
+
+def check_trace(out, log, action, start, samples, *, captures=None):
+    """Verify both frame sequences, including the repeated section after a successful load."""
+    frames = refresh_sequence(action, start)
+    with (out / "frames.txt").open() as stream:
+        rows = list(csv.DictReader(stream, delimiter=" ", skipinitialspace=True))
+    if [int(row["frame"]) for row in rows] != frames[1:]:
+        raise RuntimeError(f"Incomplete frame trace: {out}")
+    queues = [float(row["audio_ms"]) for row in rows]
+    if any(not math.isfinite(q) or q < 0 for q in queues):
+        raise RuntimeError(f"Bad audio queue trace: {out}")
+    # These v1.00 boot routes start the SPU2 partway through refresh 9
+    # (US) or 7 (PAL). A successful load restores the guest frame counter
+    # before the first new push. A failed load resumes from 480 instead.
+    first_audio, initial, regular = {300: (9, 11, 25), 360: (7, 6, 30)}[start]
+    index = blocks = 0
+    pushed = 0
+    last_time = 0.0
+    after_capture = []
+    marker = None
+    with (out / "pushes.txt").open() as stream:
+        for line in stream:
+            clock, size, waiting, frame = line.split()
+            now, queue = float(clock), float(waiting)
+            if not (math.isfinite(now) and now >= last_time and math.isfinite(queue) and queue >= 0):
+                raise RuntimeError(f"Bad audio trace clock or queue: {line}")
+            last_time = now
+            if index >= len(frames):
+                raise RuntimeError(f"Trailing audio trace event: {line}")
+            target = frames[index]
+            if size == "100000":
+                expected = regular if target > first_audio else initial if target == first_audio else 0
+                if int(frame) != target or blocks != expected:
+                    raise RuntimeError(f"Bad audio trace at refresh {index+1}: frame {frame}, "
+                                       f"{blocks} pushes; expected frame {target}, {expected} pushes")
+                index += 1
+                blocks = 0
+                marker = now
+            elif size == "32":
+                if int(frame) != target - 1:
+                    raise RuntimeError(f"Bad audio trace before frame {target}: {line}")
+                # dump_frame runs after the pacing marker on the emulation
+                # thread. The next batch can belong to a restored frame.
+                # Pair by refresh ordinal to keep both visits to 480.
+                if captures and not blocks and index and frames[index-1] % 60 == 0:
+                    after_capture.append((index, round(now * 1_000_000) - round(marker * 1_000_000)))
+                blocks += 1
+                pushed += 32
+            else:
+                raise RuntimeError(f"Unexpected audio trace event: {line}")
+    if index != len(frames) or pushed != samples:
+        raise RuntimeError(f"Incomplete audio trace: {out}")
+    first = re.findall(r"\[startup\] first (\w+) guest present returned ([\d.]+) ms after main", log)
+    if len(first) != 1 or first[0][0] not in ("WebGPU", "SDL"):
+        raise RuntimeError(f"Expected one known first presentation: {out}")
+    stats = {"presenter": first[0][0], "first_ms": float(first[0][1])}
+    returns = presentation(out, stats)
+    # Screen captures can add GPU display dispatches. Only count the guest
+    # pictures and actual returns, excluding the initial blank refreshes.
+    blanks = 6 if start == 300 else 5
+    pictures = len(frames) - blanks
+    pace = re.findall(r"^\[pace\] (\d+) new pictures in (\d+) refreshes", log, re.M)
+    if pace != [(str(pictures), str(len(frames)))] or stats["presents"] != pictures:
+        raise RuntimeError(f"Incomplete quick-save presentation trace: {out}")
+    if captures:
+        # A rewind has two runs of consecutive pictures. Count::picture
+        # does not count the backwards transition as a one-refresh gap.
+        consecutive = pictures - (2 if action == "rewind" else 1)
+        if f"gaps of 1 refresh {consecutive}, 2 0, 3 0, 4 or more 0;" not in log:
+            raise RuntimeError(f"Cannot map captures to presentation returns: {out}")
+        # Both capture and present use steady_clock since main. A WebGPU
+        # submit can finish during display readback, which drains that job.
+        # SDL already returned before dump_frame. The next guest picture
+        # cannot start until fclose. Capture timestamps truncate to us.
+        for (index, gap), times in zip([*after_capture, (len(frames), None)], captures, strict=True):
+            begin, display, opened, written, closed = times
+            picture = index - blanks
+            returned = returns[picture-1]
+            latest = begin if stats["presenter"] == "SDL" else display
+            if (returned > (latest+1)*1000 or
+                    (picture < pictures and returns[picture] < closed*1000)):
+                raise RuntimeError(f"Capture and presentation disagree at refresh {index}: {out}")
+            # The last PPM has no following push or return. Keep SDL
+            # clock durations separate: its rate can differ under WSL.
+            if gap is not None:
+                print(f"Capture at refresh {index}, frame {frames[index-1]} -> {frames[index]}: "
+                      f"marker to next push {gap} us; PPM {closed-begin} us "
+                      f"(display {display-begin}, open {opened-display}, write {written-opened}, "
+                      f"close {closed-written}); begin minus present return {begin-returned/1000:.3f} us, "
+                      f"close to next return {returns[picture]/1000-closed:.3f} us", flush=True)
+    print(f"{len(frames)} refreshes, {pushed} stereo frames, peak queue {max(queues):g} ms")
+    return after_capture
+
+
+def main(argv=None, *, before_launch=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for region in ("usa", "pal"):
         for item in ("slot", "disc", "card"):
@@ -97,7 +199,13 @@ def main():
                         help="require Intel DX12 and check that only a startup load submits initial uploads")
     parser.add_argument("--require-menu-hold", action="store_true",
                         help="require the continuous pause marker in builds with menu-hold.patch")
-    args = parser.parse_args()
+    parser.add_argument("--trace", action="store_true",
+                        help="record frame, audio push, present and slow GPU readback times for windowed sessions")
+    parser.add_argument("--require-capture-timing", action="store_true",
+                        help="include --trace and require timing for each PPM, including overwritten captures")
+    args = parser.parse_args(argv)
+    if args.require_capture_timing:
+        args.trace = True
     if args.intel_dx12:
         if args.api not in ("auto", "dx12") or args.adapter is not None:
             parser.error("--intel-dx12 selects its own adapter and needs DX12")
@@ -145,6 +253,11 @@ def main():
                    PS2_KEYS=str(keys), PS2_DUMP_AUDIO="chip.wav", PS2_NO_BEEP="1")
         if action != "load":
             env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+            if args.trace:
+                env.update(PS2_FRAME_LOG="frames.txt", PS2_AUDIO_PUSHLOG="pushes.txt",
+                           PS2_PRESENT_TRACE="presents.txt")
+        if args.trace and (args.api != "software" or args.require_capture_timing):
+            env["PS2_READBACK_LOG"] = "1"
         if action == "rollback":
             # Damage a private copy after the EE and graphics sections. The
             # header and end tag still pass the quick file preflight.
@@ -177,10 +290,22 @@ def main():
             pad.write_text("1 plug 0\n" + "".join(f"{at+18*i} button 0 {key} 6\n"
                                                   for i, key in enumerate(buttons)))
             env["PS2_PAD_SCRIPT"] = str(pad)
+        if before_launch is not None:
+            before_launch(program, action)
         with (out / "boot.log").open("wb") as stream:
             subprocess.run(cmd, env=env, cwd=out, check=True, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
         verify(out, 600, captures=action != "threaded")
         log = (out / "boot.log").read_text(errors="replace")
+        captures = None
+        if args.trace:
+            # A capture follows the vblank marker. Its cost can show up in
+            # the next frame, and the same frame can occur twice on rewind.
+            for line in log.splitlines():
+                if line.startswith(("[readback]", "[capture]")):
+                    print(program, action, line, flush=True)
+            if args.require_capture_timing or "[capture]" in log:
+                frames = [] if action == "threaded" else refresh_sequence(action, start)
+                captures = check_capture_times(log, [n for n in frames if n % 60 == 0])
         if args.adapter:
             check_adapter(log, args.api, args.adapter)
         if args.intel_dx12:
@@ -232,6 +357,8 @@ def main():
                 raise RuntimeError(f"Different guest audio after quick load: {out}")
         if action != "load":
             with wave.open(str(out / "chip.wav")) as audio:
+                if args.trace:
+                    check_trace(out, log, action, start, audio.getnframes(), captures=captures)
                 check_audio(log, action, audio.getnframes())
             check_taps(out, log, require_handoff=args.require_menu_hold and action in ("save", "rewind"))
         for path, digest in protected.items():

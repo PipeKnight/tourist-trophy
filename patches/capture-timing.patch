@@ -1,0 +1,93 @@
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -16,5 +16,6 @@
+ #include "ps2/disc.hpp"
+ #include "ps2/ee_live.hpp"
++#include "ps2/first_present.hpp"
+ #include "kernel.hpp"
+ #include "load_stats.hpp"
+ #include "ps2/generated.hpp"
+@@ -155,11 +156,27 @@
+ void dump_frame() {
++    static const bool trace = std::getenv("PS2_READBACK_LOG") != nullptr;
++    const auto stamp = []() -> long long {
++        if (!trace) return 0;
++        return std::chrono::duration_cast<std::chrono::microseconds>(
++            startup::Clock::now() - startup::start).count();
++    };
++    const auto begin = stamp();
+     std::vector<std::uint32_t> rgba;
+     std::uint32_t w = 0, h = 0;
+     if (!gs::display(rgba, w, h)) return;
++    const auto displayed = stamp();
+     char name[32];
+     std::snprintf(name, sizeof name, "/frame_%05llu.ppm", static_cast<unsigned long long>(g_frames));
+     std::FILE *f = os::open(g_options.frames_dir + name, "wb");
+     if (!f) return;
++    const auto opened = stamp();
+     const bool written = ps2::ppm::write(f, rgba.data(), w, h);
+-    if (std::fclose(f) != 0 || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
++    const auto encoded = stamp();
++    const bool closed = std::fclose(f) == 0;
++    if (!closed || !written) std::fprintf(stderr, "[capture] Failed to write %s\n", name);
++    else if (trace) {
++        const auto end = stamp();
++        std::fprintf(stderr, "[capture] frame %llu us since main: begin %lld display %lld open %lld write %lld close %lld\n",
++                     static_cast<unsigned long long>(g_frames), begin, displayed, opened, encoded, end);
++    }
+ }
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -3930,5 +3930,6 @@
+ void read_back(WGPUBuffer source, std::uint64_t bytes, void *out, std::uint64_t offset = 0) {
+-    post::drain();
+     const bool diagnose = readback_log_enabled();
++    const auto pending = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    post::drain();
+     const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+@@ -3954,8 +3955,13 @@
+     if (mapped) std::memcpy(out, mapped, bytes);
+     wgpuBufferUnmap(g_readback);
+-    if (diagnose && log_slow_readback(std::chrono::duration<double, std::milli>(ready - started).count())) std::fprintf(stderr, "[readback] sync frame %llu bytes %llu: encode/submit %.3f ms, map-wait %.3f ms, copy %.3f ms\n",
+-        static_cast<unsigned long long>(frame_count()), static_cast<unsigned long long>(bytes),
+-        std::chrono::duration<double, std::milli>(submitted - started).count(),
+-        std::chrono::duration<double, std::milli>(ready - submitted).count(),
+-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ready).count());
++    if (diagnose) {
++        const auto copied = std::chrono::steady_clock::now();
++        using Ms = std::chrono::duration<double, std::milli>;
++        const double total = Ms(copied - pending).count();
++        if (log_slow_readback(total) || total > 100.0)
++            std::fprintf(stderr, "[readback] sync frame %llu bytes %llu: encode/submit %.3f ms, map-wait %.3f ms, copy %.3f ms, drain %.3f ms\n",
++                static_cast<unsigned long long>(frame_count()), static_cast<unsigned long long>(bytes),
++                Ms(submitted - started).count(), Ms(ready - submitted).count(),
++                Ms(copied - ready).count(), Ms(started - pending).count());
++    }
+ }
+@@ -7202,13 +7208,25 @@
+ bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
++    const bool trace = readback_log_enabled();
++    const auto begin = trace ? startup::Clock::now() : startup::Clock::time_point{};
+     g_last_src = src;
+     apply_pending_scale();
+     flush_all();
+     const std::uint32_t param = display_params(src, 0);
+     push_display(src, 0, param);
++    const auto prepared = trace ? startup::Clock::now() : begin;
+     submit();
++    const auto submitted = trace ? startup::Clock::now() : begin;
+     width = src.width * g_scale;
+     height = src.height * g_scale;
+     rgba.resize(static_cast<std::size_t>(width) * height);
++    const auto ready = trace ? startup::Clock::now() : begin;
+     read_back(g_scratch, rgba.size() * 4, rgba.data());
++    if (trace) {
++        using Ms = std::chrono::duration<double, std::milli>;
++        if (Ms(ready - begin).count() >= 10.0)
++            std::fprintf(stderr, "[readback] display frame %llu: prepare %.3f ms, submit %.3f ms, resize %.3f ms\n",
++                         static_cast<unsigned long long>(frame_count()), Ms(prepared - begin).count(),
++                         Ms(submitted - prepared).count(), Ms(ready - submitted).count());
++    }
+     return true;
+ }

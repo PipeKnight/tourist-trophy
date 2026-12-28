@@ -4,38 +4,163 @@ import struct
 import sys
 import tempfile
 import unittest
+import wave
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
+from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup, verify_session
 from tools.check_runtime import launcher_arguments
-from tools import check_motegi, check_quick_saves, check_upgrade
+from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
+from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
 
 
 class PackageEntries(unittest.TestCase):
+    def test_mounted_card_matches_player_and_region(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            data = Path(tmp).resolve() / "player"
+            log = data / "logs/session.log"
+            log.parent.mkdir(parents=True)
+            for program, card, mode, cycles, pictures, seconds in (
+                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 2949134438, 594, "9.86"),
+                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960588, 595, "11.86")):
+                mounted = f"[mc] card in slot 1: {data / card}\n"
+                reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                        f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
+                        f"{mounted}[pace] {pictures} new pictures in 600 refreshes\n"
+                        f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached\n"
+                        f"{reads}[audio] the device got {seconds} s of sound in {seconds} s; "
+                        "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
+                        f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
+                log.write_text(text, encoding="utf-8")
+                verify_session(log, program)
+                other = "TouristTrophy.ps2" if program == desktop.EUROPE else "TouristTrophy-PAL.ps2"
+                for bad in ("", mounted*2, mounted.replace(card, other),
+                            mounted.replace(str(data), str(data.parent / "other")),
+                            mounted.replace(".ps2", ".fresh.ps2"), mounted.rstrip()+" (new, unformatted)\n"):
+                    log.write_text(text.replace(mounted, bad), encoding="utf-8")
+                    with self.subTest(program=program, mount=bad), self.assertRaisesRegex(RuntimeError, "mounted card"):
+                        verify_session(log, program)
+                for usage in ("", reads*2, reads.replace("391", "0"),
+                              reads+reads.replace("0 page writes", "1 page writes"),
+                              reads.replace("0 block erases", "1 block erases")+reads):
+                    log.write_text(text.replace(reads, usage), encoding="utf-8")
+                    with self.subTest(program=program, usage=usage), self.assertRaisesRegex(RuntimeError, "read-only"):
+                        verify_session(log, program)
+
+    def test_windows_install_commands(self):
+        source = Path(__file__).resolve().parents[1] / "recomplauncher.json"
+        exe = "TouristTrophy-Windows-x64.exe"
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
+            root = Path(tmp)
+            portable = root / exe
+            portable.write_bytes(b"fixture")
+            stage = root / "install [one]"
+            disc, data = root / "test {data} disc.iso", stage / "player"
+            archive = root / "Easy Setup.zip"
+
+            def unpack(profile, payload=b"fixture", extra=False):
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr(exe, payload)
+                    z.writestr(source.name, json.dumps(profile))
+                    if extra:
+                        z.writestr("unexpected", b"")
+                return easy_setup(archive, portable, stage, disc, data)
+
+            original = json.loads(source.read_bytes())
+            for action, mode in (("prepare", "--prepare"), ("start", "--direct")):
+                for key, wrong in (("program", exe), ("program", [exe, exe]), ("program", []),
+                                   ("args", [mode]), ("args", original[action]["args"] + ["--no-card"]),
+                                   ("args", [*original[action]["args"][:-1], "{data}/wrong"]),
+                                   ("args", ["--direct" if mode == "--prepare" else "--prepare",
+                                             *original[action]["args"][1:]])):
+                    broken = json.loads(source.read_bytes())
+                    broken[action][key] = wrong
+                    with self.subTest(action=action, key=key, wrong=wrong), self.assertRaises(RuntimeError):
+                        unpack(broken)
+            with self.assertRaisesRegex(RuntimeError, "direct play"):
+                unpack({**original, "start": {**original["start"], "opens": "launcher"}})
+            with self.assertRaisesRegex(RuntimeError, "ZIP contents"):
+                unpack(original, extra=True)
+            self.assertFalse(stage.exists())
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                unpack(original, b"wrong")
+            installed, actions = unpack(original)
+            self.assertEqual(installed.read_bytes(), portable.read_bytes())
+            self.assertEqual(actions, {
+                flag: [flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]
+                for flag in ("--prepare", "--direct")})
+
     def test_upgrade_checks_regional_paths_and_complete_cache(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             slot = Path(tmp)
             cache = slot / "vu"
             cache.mkdir()
-            (cache / ("12345678-batch" + desktop.LIB)).write_bytes(b"fixture")
+            boot = ("[run] started with: ps2run --game-dir tmp1 --quick-dir tmp1 --no-record\n"
+                    "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_VU_LIVE_DRAIN=1\n"
+                    f"[vu-live +0.0s] compiling vector programs with clang++, into {cache}\n")
+            reload = boot.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_GS=cpu")
+            check_setup_logs(boot, boot, reload)
+            for other in (boot.replace("tmp1", "tmp2"), boot.replace("quick-dir tmp1", "quick-dir tmp2"),
+                          boot.replace(str(cache), str(slot / "other" / "vu")), boot * 2,
+                          boot.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
+                          boot.replace("PS2_VU_LIVE_DRAIN=1", ""), boot.replace("--no-record", "")):
+                with self.subTest(other=other), self.assertRaises(RuntimeError):
+                    check_setup_logs(boot, other, reload)
+            with self.assertRaisesRegex(RuntimeError, "CPU reload"):
+                check_setup_logs(boot, boot, boot)
+            library = cache / ("12345678-batch" + desktop.LIB)
+            library.write_bytes(b"fixture")
+            (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
             log = slot / "session.log"
-            (slot / "warm.log").write_text("69 new vector programs compiled in 3s\n")
+            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
+                    "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
+                    "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
+            (slot / "warm.log").write_text(warm)
             for program, count, card, quick in (
                     (desktop.USA, 69, "TouristTrophy.ps2", "player"),
                     (desktop.USA, 75, "TouristTrophy.ps2", "player"),
                     (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
                 if count > 69:
+                    owner = f"Verified reuse of {count} compiled vector programs\n"
+                    wait = "Waiting for another Tourist Trophy setup or session to finish.\n"
+                    reuse = "Reusing verified EE build and warmed VU cache\n"
+                    check_concurrent_logs([owner, wait + reuse], program)
+                    check_concurrent_logs([wait + reuse, owner], program)
+                    for pair in ([owner, owner], [owner, reuse], [owner, reuse + wait],
+                                 [owner, wait + reuse * 2], [owner, wait + owner + reuse],
+                                 [owner.replace(str(count), "75" if count == 76 else "76"), wait + reuse]):
+                        with self.subTest(logs=pair), self.assertRaises(RuntimeError):
+                            check_concurrent_logs(pair, program)
                     (slot / "motegi.log").touch()
-                command = f"[run] started with: ps2run {program} --memcard {card} --quick-dir {quick}\n"
+                    (slot / "reload.log").touch()
+                command = (f"[run] started with: ps2run {program} --game-dir player "
+                           f"--memcard {card} --quick-dir {quick}\n")
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
                     check_upgrade.verify_launch(log, slot, program)
                     verify.assert_called_once_with(log, program)
+                    if count == 69:
+                        for broken in (warm.replace("3.0 s", "error"), warm.replace("switched in", "failed"),
+                                       warm.replace("4500 frames", "4400 frames"), warm.replace("69 new", "68 new")):
+                            (slot / "warm.log").write_text(broken)
+                            with self.assertRaises(RuntimeError):
+                                check_upgrade.verify_launch(log, slot, program)
+                        (slot / "warm.log").write_text(warm)
+                    else:
+                        for name in ("reload.log", "motegi.log"):
+                            (slot / name).unlink()
+                            with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
+                                check_upgrade.verify_launch(log, slot, program)
+                            (slot / name).touch()
                     for bad in (command.replace(card, "other.ps2") + loaded,
-                                command.replace(quick, "wrong") + loaded,
+                                command.replace("--quick-dir " + quick, "--quick-dir wrong") + loaded,
+                                command.replace("--game-dir player", "--game-dir tmp1") + loaded,
+                                command + command + loaded,
                                 command.rstrip() + " --memcard other.ps2\n" + loaded,
                                 command + loaded * 2, command + loaded.replace(str(cache), "elsewhere"),
                                 command + loaded.replace(f"loaded {count}", "loaded 68")):
@@ -87,6 +212,290 @@ class ReplayCard(unittest.TestCase):
 
 
 class MenuAudio(unittest.TestCase):
+    def test_first_movie_drift_precedes_the_worst_stall(self):
+        anchors = [(500, 9970.05, 9864, 9864), (800, 15967.89, 15864, 15864),
+                   (850, 16970.75, 16898 + 43/48, 16898 + 43/48),
+                   (1550, 32593.65, 32426.979, 32480.3125)]
+        span, crossing = check_movie.drift_metrics(anchors, 50)
+        self.assertGreater(span, crossing["range_ms"])
+        self.assertEqual(crossing, dict(
+            previous_frame=800, frame=850, range_ms=34.196, wall_ms=1002.86,
+            mixed_ms=1034.896, heard_ms=1034.896, change_ms=32.036))
+        # Same PCM in the shared region, despite a late US refresh and
+        # some game audio still queued at the end of the measurement.
+        source = bytes(8192)
+        us = [(2160, 0, 0, 0), (2220, 1016.07, 1000, 1000)]
+        alignment = check_movie.audio_alignment(source, source[:-4], us, 60)
+        self.assertEqual(alignment["matching_prefix_frames"], 2047)
+        self.assertEqual(alignment["compared_frames"], 2047)
+        self.assertEqual(alignment["sample_shifts"], [])
+        self.assertEqual(alignment["largest_wall_change"]["wall_extra_ms"], 16.07)
+        # A right-channel change after the first chunk, then two kinds
+        # of timing change. Skip an anchor in the second interval.
+        shifted = bytearray(source)
+        shifted[4099] = 1
+        pal = [*anchors[1:3], (950, 18970.75, 18898 + 43/48, 18898 + 2603/48)]
+        alignment = check_movie.audio_alignment(source, shifted, pal, 50)
+        self.assertEqual(alignment["matching_prefix_frames"], 1024)
+        self.assertEqual(alignment["sample_shifts"], [
+            dict(previous_frame=800, frame=850, mix_extra_frames=1675, device_extra_frames=0,
+                 wall_extra_ms=2.86),
+            dict(previous_frame=850, frame=950, mix_extra_frames=0, device_extra_frames=2560,
+                 wall_extra_ms=0.0)])
+        # A partial callback and two full silent callbacks. The first
+        # resumed sample is nonzero only in the right channel.
+        left = struct.pack("<hh", -6, 12) * 1536
+        right = struct.pack("<hh", 0, 10) * 1024
+        gap = bytes(4 * 2560)
+        mixed = left + right
+        heard = left + gap + right
+        self.assertEqual(check_movie.device_silence(mixed, heard), dict(
+            start_frame=1536, silent_frames=2560, resumed_frame=4096, matching_suffix_frames=1024))
+        for bad in (mixed, gap + mixed, mixed + gap, heard[:-1], heard[:-4] + bytes(4),
+                    left + b"\x01" + gap[1:] + right, left[:512] + gap[:64] + left[512:] + gap[64:] + right):
+            self.assertIsNone(check_movie.device_silence(mixed, bad))
+        self.assertIsNone(check_movie.device_silence(left + bytes(4) + right, left + gap + right))
+        # The device falls behind in small steps, with a missing anchor.
+        gradual = [(500, 0, 0, 0), (550, 1000, 1000, 1010),
+                   (650, 3000, 3000, 3020), (700, 4000, 4000, 4021)]
+        self.assertEqual(check_movie.drift_metrics(gradual[:3], 50), (20, None))
+        self.assertEqual(check_movie.drift_metrics(gradual, 50)[1]["frame"], 700)
+        self.assertEqual(check_movie.drift_metrics(gradual, 60)[1]["frame"], 650)
+        # With fractional wall times a floating-point subtraction can put
+        # exactly one frame above the limit, even with whole PCM samples.
+        for hz in (50, 60):
+            for direction in (-1, 1):
+                samples = 761472 + 48000 + direction * (48000 // hz)
+                start = (16 * hz, 16000.01, 15864, 15864)
+                end = (17 * hz, 17000.01, samples / 48, samples / 48)
+                self.assertEqual(check_movie.drift_metrics([start, end], hz),
+                                 (round(1000 / hz, 3), None))
+                for wall, heard in ((17000.01 - direction * .001, samples),
+                                    (17000.01, samples + direction)):
+                    late = (17 * hz, wall, samples / 48, heard / 48)
+                    self.assertEqual(check_movie.drift_metrics([start, late], hz)[1]["frame"], 17 * hz)
+                # 21 µs minus one stereo sample is a single tick. A tick
+                # above the limit still rounds to the displayed limit.
+                for step in (-1, 1):
+                    delta = direction * step
+                    edge = (17 * hz, 17000.01 - delta * .021, samples / 48, (samples - delta) / 48)
+                    span, crossing = check_movie.drift_metrics([start, edge], hz)
+                    self.assertEqual(span, round((6_000_000 // hz + step) / 6000, 3))
+                    self.assertEqual(crossing is not None, step > 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pushes.txt"
+            # Missing PCM anchor at refresh 3; only the absolute markers
+            # retain the extra microsecond of drift across the final interval.
+            points = [(1, 0, 0, 0), (2, 20, 20, 20), (4, 60, 80, 80)]
+            trace = ("870876.000000 100000 0 1\n870876.019100 32 0 1\n"
+                     "870876.020000 100000 0 2\n870876.040000 100000 0 3\n"
+                     "870876.059999 100000 0 4\n")
+            path.write_text(trace)
+            self.assertEqual(check_movie.drift_metrics(points, 50), (20, None))
+            span, crossing = check_movie.marker_drift(path, points, 4, 50)
+            self.assertEqual((span, crossing["previous_frame"], crossing["frame"]), (20.001, 2, 4))
+            path.write_text(trace.replace("059999", "060000"))
+            self.assertEqual(check_movie.marker_drift(path, points, 4, 50), (20, None))
+            for bad, reason in ((trace.replace("0 3\n", "0 2\n"), "movie marker"),
+                                (trace.replace("870876.040000", "nan"), "push clock"),
+                                (trace.replace("870876.040000", "870876.010000"), "push clock"),
+                                (trace.rsplit("\n", 2)[0], "movie marker"),
+                                (trace.replace("32 0 1", "32 0 2"), "audio push frame"),
+                                (trace.replace("019100", "020001"), "push clock"),
+                                (trace + "870876.060000 32 0 4\n", "movie push")):
+                path.write_text(bad)
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    check_movie.marker_drift(path, points, 4, 50)
+            for hz, initial, regular in ((50, 6, 30), (60, 11, 25)):
+                # Preserve total length and frame IDs but move one 32-frame
+                # batch across the end of the first audible refresh.
+                samples = (initial + 2 * regular) * 32
+                for moved in (0, 1):
+                    counts = (0, initial - moved, regular + moved, regular)
+                    path.write_text("".join(
+                        f"{n}.0 32 0 {n-1}\n" * count + f"{n}.0 100000 0 {n}\n"
+                        for n, count in enumerate(counts, 1)))
+                    if not moved:
+                        check_movie.marker_drift(path, points, 4, hz, samples=samples)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "movie audio count at frame 2"):
+                            check_movie.marker_drift(path, points, 4, hz, samples=samples)
+
+    def test_slow_refresh_before_between_and_after_audio_pushes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Three returns after five blank refreshes. The last return
+            # exceeds the threshold even though refresh 8 does not.
+            (Path(tmp) / "presents.txt").write_text("WebGPU 20\nWebGPU 120\nWebGPU 235.0511\n")
+            stats = dict(presenter="WebGPU", first_ms=20)
+            presentation(Path(tmp), stats)
+            rows = [dict(frame=n, wall_ms=106.85 if n == 4 else 96.71) for n in range(2, 9)]
+            self.assertEqual(stats["slow_returns_ms"], {3: 115.051})
+            self.assertEqual(stats["present_over100"], 1)
+            self.assertEqual(diagnostic_frames(rows, stats, 5), {4, 7, 8})
+            self.assertEqual(diagnostic_frames(rows, stats, None), {4})
+            self.assertEqual(diagnostic_frames(rows, dict(stats, presents=2), 5), {4})
+            # The clocks straddle 4096 ms. Subtracting them as floats can
+            # falsely report an exact 100 ms gap as an interruption.
+            for limit in (50, 100):
+                for extra_ns in (-1, 0, 1):
+                    end = 4050 + limit + (200 + extra_ns) / 1_000_000
+                    (Path(tmp) / "presents.txt").write_text(f"WebGPU 4050.000200\nWebGPU {end:.6f}\n")
+                    stats = dict(presenter="WebGPU", first_ms=4050)
+                    presentation(Path(tmp), stats)
+                    self.assertEqual(stats[f"present_over{limit}"], int(extra_ns > 0))
+                    self.assertEqual(stats["present_worst_ms"], limit)
+            path = Path(tmp) / "pushes.txt"
+            # Partial first interval, then a gap between pushes, a long
+            # wait after the last push and finally a silent refresh.
+            data = ("1.0 32 0 1544\n1.1 100000 86.9 1545\n"
+                    "1.101 32 86.9 1545\n1.216122 32 31.2 1545\n"
+                    "1.216333 32 46.5 1545\n1.440965 100000 6.6 1546\n"
+                    "1.55 100000 0 1547\n")
+            path.write_text(data)
+            self.assertEqual(audio_gaps(path, {1545, 1546, 1547}), {
+                1546: dict(pushes=3, before_ms=1.0, max_between_ms=115.122, after_ms=224.632),
+                1547: dict(pushes=0, before_ms=None, max_between_ms=None, after_ms=None),
+            })
+            # A complete timed run must reach the final marker and account
+            # for all chip samples, even if it had no slow refreshes.
+            run = (1544, 1547, 128)
+            self.assertEqual(audio_gaps(path, set(), run=run), {})
+            self.assertEqual(audio_gaps(path, {1546}, run=run), audio_gaps(path, {1546}))
+            for bad in (data.replace("32 0 1544", "32 0 0"),
+                        data.replace("1.0 32 0 1544\n", ""), data.rsplit("1.55", 1)[0],
+                        data.replace("0 1547", "0 1548"), data + "1.6 32 20 1547\n",
+                        data + "1.6 100000 20 1548\n", data.replace("0 1547", "-1 1547"),
+                        data.replace("0 1547", "nan 1547")):
+                path.write_text(bad)
+                for selected in (set(), {1546}):
+                    with self.subTest(trace=bad, selected=selected), self.assertRaises(RuntimeError):
+                        audio_gaps(path, selected, run=run)
+            for stamp in ("1.09", "1.5", "nan"):
+                path.write_text(data.replace("1.216122", stamp))
+                with self.assertRaisesRegex(RuntimeError, "push clock"):
+                    audio_gaps(path, {1546})
+            path.write_text(data.replace("31.2 1545", "31.2 1546"))
+            with self.assertRaisesRegex(RuntimeError, "audio push frame"):
+                audio_gaps(path, {1546})
+            folder = Path(tmp)
+            (folder / "presents.txt").write_text("WebGPU 20\nWebGPU 40\nWebGPU 60\n")
+            (folder / "boot.log").write_text(
+                "[env] PS2_ variables set: PS2_AUDIO_PUSHLOG=pushes.txt PS2_DUMP_AUDIO=chip.wav\n"
+                "[startup] first WebGPU guest present returned 20.00 ms after main\n"
+                "[state] loaded frame 1544\n[ee] stopped after 1547 frames\n"
+                "[audio] the device got 0.003 s of sound in 0.003 s; the queue ran dry "
+                "0 times (about 0.00 s), 0 samples dropped\n")
+            (folder / "frames.txt").write_text(
+                "frame wall_ms wait_window_ms wait_sound_ms cpu_ms interpreted audio_ms\n"
+                "1546 20 0 0 1 0 5\n1547 20 0 0 1 0 4\n")
+            for name in ("chip", "mixed", "heard"):
+                with wave.open(str(folder / f"{name}.wav"), "wb") as wav:
+                    wav.setparams((2, 2, 48000, 0, "NONE", ""))
+                    wav.writeframes(b"\x01" * (4 * 128))
+            path.write_text(data)
+            smooth = timing(folder)
+            self.assertEqual(smooth["presents"], 3)
+            self.assertNotIn("audio_gaps", smooth)
+            path.write_text(data.replace("1.0 32 0 1544\n", ""))
+            with self.assertRaisesRegex(RuntimeError, "96/128 stereo frames"):
+                timing(folder)
+            path.unlink()
+            with self.assertRaisesRegex(RuntimeError, "Missing requested audio trace"):
+                timing(folder)
+
+    def test_explicit_cpu_movie_requires_every_return_and_no_fallback(self):
+        log = "[env] PS2_ variables set: PS2_GS=cpu\n[window] presenting through SDL\n"
+        stats = dict(presenter="SDL", displays=None, presents=2295)
+        check_movie.check_presenter(log, stats, 2295, True)
+        for text, values, software in (
+                (log, stats, False), (log.replace("cpu", "auto"), stats, True),
+                (log + "[gs] WebGPU unavailable", stats, True),
+                (log + "[gpu] graphics API: Vulkan", stats, True),
+                (log, dict(stats, presents=2294), True), (log, dict(stats, displays=2295), True)):
+            with self.assertRaises(RuntimeError):
+                check_movie.check_presenter(text, values, 2295, software)
+
+    def test_trace_distinguishes_rewind_from_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for start, api, pictures in ((300, "WebGPU", 774), (360, "SDL", 715)):
+                ids = [*range(1, 481), *range(start + 1, 601)]
+                samples, per_frame = (617152, 800) if start == 300 else (684672, 960)
+                log = (f"[startup] first {api} guest present returned 20.00 ms after main\n"
+                       f"[pace] {pictures} new pictures in {len(ids)} refreshes\n")
+                returns = "".join(f"{api} {20 + n * 16}\n" for n in range(pictures))
+                (root / "presents.txt").write_text(returns)
+                frames = "frame audio_ms\n" + "".join(f"{n} 125\n" for n in ids[1:])
+                # Derive the partial first block count from the full WAV size.
+                startup = len(ids) * per_frame - samples
+                events = []
+                for i, n in enumerate(ids):
+                    count = min(per_frame, max(0, n * per_frame - startup)) // 32
+                    events.append(f"{i} 32 125 {n-1}\n" * count + f"{i} 100000 120 {n}\n")
+                pushes = "".join(events)
+                (root / "frames.txt").write_text(frames)
+                (root / "pushes.txt").write_text(pushes)
+                check_quick_saves.check_trace(root, log, "rewind", start, samples)
+                self.assertEqual(check_quick_saves.refresh_sequence("load", start), list(range(start+1, 601)))
+                visits = [n for n in ids if n % 60 == 0]
+                log = log.rstrip() + f"; gaps of 1 refresh {pictures-2}, 2 0, 3 0, 4 or more 0;\n"
+                lines = ""
+                for i, n in enumerate(ids, 1):
+                    if n % 60:
+                        continue
+                    returned = (20 + (i - (len(ids)-pictures) - 1) * 16) * 1000
+                    # The GPU submission completes during readback.
+                    begin = returned - 10 if api == "WebGPU" else returned
+                    lines += (f"[capture] frame {n} us since main: begin {begin} display {begin+20} "
+                              f"open {begin+22} write {begin+127} close {begin+130}\n")
+                stamps = check_quick_saves.check_capture_times(lines, visits)
+                # The second 480 precedes 481. The first 480 precedes 301 or
+                # 361, and the next push after 540 is on the restored timeline.
+                again = 480 + (480 - start)
+                modified = pushes.replace(f"480 32 125 {start}\n", f"479.25 32 125 {start}\n", 1)
+                modified = modified.replace(f"{again} 32 125 480\n", f"{again-1}.5 32 125 480\n", 1)
+                (root / "pushes.txt").write_text(modified)
+                intervals = check_quick_saves.check_trace(root, log, "rewind", start, samples, captures=stamps)
+                self.assertEqual(intervals[-1], (again + 60, 1000000))
+                self.assertEqual([x for x in intervals if ids[x[0]-1] == 480], [(480, 250000), (again, 500000)])
+                self.assertEqual(len(intervals), 12 if start == 300 else 11)
+                for visit, delta in ((-2, 16000), (-1, -21)):
+                    bad = stamps.copy()
+                    bad[visit] = [t+delta for t in bad[visit]]
+                    with self.assertRaisesRegex(RuntimeError, "Capture and presentation"):
+                        check_quick_saves.check_trace(root, log, "rewind", start, samples, captures=bad)
+                with self.assertRaisesRegex(RuntimeError, "Cannot map captures"):
+                    check_quick_saves.check_trace(root, log.replace("2 0,", "2 1,"), "rewind",
+                                                  start, samples, captures=stamps)
+                (root / "pushes.txt").write_text(pushes)
+                with self.assertRaisesRegex(RuntimeError, "frame trace"):
+                    check_quick_saves.check_trace(root, log, "rollback", start, samples)
+                resumed = f"480 32 125 {start}\n"
+                # Preserve the total length while moving a push across the load.
+                moved = pushes.replace("479 32 125 479\n", "", 1).replace(resumed, resumed * 2, 1)
+                for bad in (moved, pushes.replace(resumed, "480 32 125 480\n", 1),
+                            pushes.replace(resumed, "", 1), pushes + "801 32 125 600\n",
+                            pushes.replace("480 100000", "480 32"),
+                            pushes.replace(resumed, f"1 32 125 {start}\n", 1),
+                            pushes.replace(resumed, f"nan 32 125 {start}\n", 1),
+                            pushes.replace(resumed, f"480 32 -1 {start}\n", 1)):
+                    (root / "pushes.txt").write_text(bad)
+                    with self.assertRaisesRegex(RuntimeError, "audio trace"):
+                        check_quick_saves.check_trace(root, log, "threaded", start, samples)
+                (root / "pushes.txt").write_text(pushes)
+                for bad in (returns.rsplit("\n", 2)[0], returns + f"{api} 20000\n"):
+                    (root / "presents.txt").write_text(bad)
+                    with self.assertRaisesRegex(RuntimeError, "presentation trace"):
+                        check_quick_saves.check_trace(root, log, "rewind", start, samples)
+                # On rollback the original timeline continues with 480 -> 481.
+                plain = 600 - (6 if start == 300 else 5)
+                (root / "presents.txt").write_text("".join(returns.splitlines(True)[:plain]))
+                (root / "frames.txt").write_text("frame audio_ms\n" + "".join(
+                    f"{n} 125\n" for n in range(2, 601)))
+                (root / "pushes.txt").write_text("".join(events[:480] + events[-120:]))
+                baseline = log.replace(f"{pictures} new pictures in {len(ids)}", f"{plain} new pictures in 600")
+                check_quick_saves.check_trace(root, baseline, "rollback", start, 600 * per_frame - startup)
+
     def test_old_queue_and_priming_are_separate_from_underruns(self):
         log = ("the device got 12.86 s of sound in 14.22 s; the queue ran dry 0 times "
                "(about 0.00 s of silence in between), 0 samples dropped\n"

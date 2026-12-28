@@ -1,14 +1,12 @@
 """Install a second disc into a disposable check_install profile and alternate both regions."""
 import argparse
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
 
-from check_install import player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
 from desktop import EUROPE, USA, fingerprint, program_in, valid
-from probe import check_compiler
 
 
 def main():
@@ -81,15 +79,9 @@ def main():
                 verify_preparation(new.parent)
             else:
                 session, = added
-                log_text = session.read_text(encoding="utf-8", errors="replace")
-                loaded = re.search(r"loaded \d+ compiled vector programs from \d+ files in (.+)", log_text)
-                cache = slots[edition] / "vu"
-                if (not loaded or Path(loaded[1]) != cache or
-                        "Reusing verified EE build" not in text or
-                        f"--memcard {cards[edition]} " not in log_text or
-                        f"--quick-dir {EUROPE if edition == EUROPE else data.name} " not in log_text):
-                    raise RuntimeError(f"Wrong card, quick saves or cache: {session}")
-                check_compiler(log_text, cache, False, 76 if edition == EUROPE else 75)
+                if "Reusing verified EE build" not in text:
+                    raise RuntimeError(f"Missing cache reuse: {session}")
+                check_launch_cache(session, slots[edition], edition, 76 if edition == EUROPE else 75)
                 verify_session(session, edition)
         if (set(setup.glob("*/ready.json")) != {slot / "ready.json" for slot in slots.values()} or
                 any(not valid(slot) or program_in(slot / "game") != key for key, slot in slots.items())):

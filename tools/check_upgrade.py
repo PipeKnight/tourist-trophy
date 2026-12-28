@@ -1,39 +1,31 @@
 """Upgrade an isolated check_install profile using two actual package entry points."""
 import argparse
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
 from probe import check_compiler
 
 
 def verify_launch(log, slot, program):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
-    text = log.read_text(encoding="utf-8", errors="replace")
-    commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
-    if len(commands) != 1:
-        raise RuntimeError(f"Expected one guest launch: {log}")
-    args = commands[0].split()
     pal = program == EUROPE
-    for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
-                        ("--quick-dir", program if pal else "player")):
-        if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
-            raise RuntimeError(f"Expected {flag} {value}: {log}")
-    loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
-                        text, re.M)
-    if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
-        raise RuntimeError(f"Unexpected vector cache: {log}")
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
     count = 76 if pal else 75
-    if not pal and not (slot / "motegi.log").exists() and not (slot / "reload.log").exists():
-        warm = (slot / "warm.log").read_text(errors="replace")
-        if sum(map(int, re.findall(r"(\d+) new vector programs compiled in ", warm))) == 69:
-            count = 69
-    check_compiler(text, slot / "vu", False, count)
+    motegi = (slot / "motegi.log").is_file()
+    reload = (slot / "reload.log").is_file()
+    if not pal and not motegi and not reload:
+        warm = (slot / "warm.log").read_text(encoding="utf-8", errors="replace")
+        count, _ = check_compiler(warm, slot / "vu", True)
+        if (count != 69 or f" {program} --disc " not in warm or
+                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached" not in warm):
+            raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
+    elif not motegi or not reload:
+        raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
+    check_launch_cache(log, slot, program, count)
     verify_session(log, program)
 
 
@@ -72,13 +64,13 @@ def main():
         parser.error("Expected the earlier save, key settings and mod fixture")
     protected.update({p: fingerprint(p) for p in initial})
     stage = Path(tempfile.mkdtemp(prefix="upgrade-", dir=data.parent))
-    sessions = []
+    failures = []
     print(stage, flush=True)
 
-    def run(program, name, expected=None):
+    def run(entry, name, expected=None):
         before = set((data / "logs").glob("*.log"))
         start = time.monotonic()
-        command = [program.resolve(strict=True), "--disc", args.disc.resolve(strict=True),
+        command = [entry.resolve(strict=True), "--disc", args.disc.resolve(strict=True),
                    "--data-dir", data, "--setup-dir", setup, "--api", args.api, "--jobs", str(args.jobs)]
         if expected is None:
             command.append("--prepare")
@@ -99,7 +91,12 @@ def main():
                 raise RuntimeError("Unexpected player session during setup")
         else:
             log, = added
-            sessions.append((log, expected.parent))
+            # A later preparation or launch can change the set of libraries.
+            # Capture failures now, but still exercise rollback and forward.
+            try:
+                verify_launch(log, expected.parent, program)
+            except RuntimeError as error:
+                failures.append(f"{name}: {error}")
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)
 
     run(args.previous, "before", old)
@@ -121,9 +118,8 @@ def main():
     run(args.candidate, "forward", new)
     if set(setup.glob("*/ready.json")) != expected or not all(valid(s.parent) for s in expected):
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
-    # Always exercise rollback and forward even if e.g. an audio sink stalled.
-    for log, slot in sessions:
-        verify_launch(log, slot, program)
+    if failures:
+        raise RuntimeError("Upgrade launch checks failed:\n" + "\n".join(failures))
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")
 
 
