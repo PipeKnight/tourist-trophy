@@ -47,7 +47,8 @@ struct Pair {
         bounds();
     }
     void bounds() const {
-        const auto a=before.stats(), b=after.stats();
+        const auto a=before.stats();
+        const auto b=after.stats();
         require(before.full()==after.full() && before.tempo()==after.tempo(),"feedback changed");
         require(std::max(0.,before.queued_ms())==after.queued_ms(),"unexpected queue");
         require(b.consumed>=0 && b.discarded>=0 && b.consumed+b.discarded<=b.pushed+1e-6,

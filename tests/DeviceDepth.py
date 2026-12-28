@@ -33,7 +33,9 @@ if __name__=="__main__":
     pair = paired(*[(host/("stretch."+s)).read_text() for s in ("hpp","cpp")])
     assert sha256("\0".join(pair).encode()).hexdigest()==hashes["stock"]
     trial = report(*pair)
-    print("Device report",sha256("\0".join(trial).encode()).hexdigest())
+    digest = sha256("\0".join(trial).encode()).hexdigest()
+    print("Device report",digest)
+    assert digest=="e05cb046ef4593143da69ef75c4f09dfd4cba357cc7beaf85f62c61a686ee00e"
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         for s,source,test in zip(("hpp","cpp"),pair,trial,strict=True):
