@@ -13,9 +13,18 @@ import PushBoundary
 import SupplyMatrix
 
 
+hashes = {
+    "stock":"2ded61f0c20ebffb7d0f2541bb3df374c2c982843a15fdd51ec00d7823d1d19f",
+    "unity":"8c617a11f6bf84c575ec54712a4681df621500daafb56b472e021f1c04742cd8",
+    "supply":"b137565ce9efc1cfc7c47d0197c5682cfba05f0e016a743c6f13b7e02b6bca72",
+}
+
+
 def build(work, label, pair, limit):
     h, cpp = PushBoundary.paired(*pair)
-    print(label,"paired source",sha256((h+"\0"+cpp).encode()).hexdigest())
+    digest = sha256((h+"\0"+cpp).encode()).hexdigest()
+    print(label,"paired source",digest)
+    assert digest==hashes[label]
     store = "    head_.store(head + n, std::memory_order_release);"
     cpp = "void publish_point(bool);\n"+replace(cpp,store,
             "    publish_point(false);\n"+store+"\n    publish_point(true);")
