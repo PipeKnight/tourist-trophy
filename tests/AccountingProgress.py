@@ -6,6 +6,9 @@ import sys
 import tempfile
 
 import DeviceDepth
+import AcceptedAudio
+import PublicationControl
+import ThreadBoundary
 from PalTiming import replace
 
 
@@ -34,12 +37,16 @@ def progress(h, cpp):
     return h, cpp
 
 
-def main(host):
+def main(host, full):
     original = [(host/f"stretch.{s}").read_text() for s in ("hpp","cpp")]
     pair = DeviceDepth.at_step(*DeviceDepth.paired(*original))
     assert sha256("\0".join(pair).encode()).hexdigest()=="80245eadf918947337a304cd8fd73760b1634bf45881c8daf6c3625f99ddbfb0"
     trial = progress(*pair)
-    print("Cumulative usage", sha256("\0".join(trial).encode()).hexdigest())
+    digest = sha256("\0".join(trial).encode()).hexdigest()
+    print("Cumulative usage",digest)
+    assert digest=="e5e8589b40a8f8294b131a08c73de0f060839151fda4b69c164b0efd29561a62"
+    unpaired = progress(*DeviceDepth.at_step(*original))
+    assert DeviceDepth.paired(*unpaired)==trial
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
         for label,(h,cpp) in (("baseline",pair),("stretch",trial)):
@@ -50,15 +57,22 @@ def main(host):
                 if label=="baseline":
                     text = text.replace("ps2sound","baseline").replace('"stretch.hpp"','"baseline.hpp"')
                 (work/f"{label}.{ext}").write_text(text)
-        exe = work/"check"
+        exe = work/("check.exe" if sys.platform=="win32" else "check")
+        flags = ["-fsanitize=address,undefined","-fno-sanitize-recover=all"] if sys.platform=="linux" else []
         subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O2","-DNDEBUG","-pthread",
-                        "-fsanitize=address,undefined","-fno-sanitize-recover=all","-I",work,
+                        *flags,"-I",work,
                         work/"baseline.cpp",work/"stretch.cpp",Path(__file__).with_suffix(".cpp"),
                         "-o",exe],check=True)
         subprocess.run([exe],check=True,timeout=90)
+        if full:
+            AcceptedAudio.test(work,"progress",unpaired,digest)
+            ThreadBoundary.hashes["progress"] = digest
+            ThreadBoundary.stage(work)
+            ThreadBoundary.build(work,"progress",unpaired,5)
+            PublicationControl.playback(pair,trial)
 
 
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), "--full" in sys.argv[2:])
