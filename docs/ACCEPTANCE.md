@@ -42,6 +42,24 @@ original checklist link. Results below identify the build tested.
   attestations. An [independent rebuild](https://github.com/PipeKnight/tourist-trophy/actions/runs/52306616929/job/161766483110)
   applied all 81 patches and matched the runtime files of `9ab1e10`
   and `485a9da`. The packaged Python tools differ between these builds.
+- [x] **Both packaged disc readers and recovery, `2ae6085`:**
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225031/job/161778722137),
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225031/job/161778722741)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225031/job/161811127835)
+  passed four relocated-volume inspections, twelve bad images, both
+  interrupted and cold setups, both PADMAN-only changes and repair of
+  generated code, runner and VU libraries. Each Windows interruption
+  left zero of 275 processes active. Each waiter reused its owner's
+  cache. The first Apple job got no runner. The retry on macOS 15.8.3
+  verified both signatures, identical DMG and ZIP apps and six direct
+  launches of ten SDL refreshes each. These tests use synthetic discs.
+- [ ] **v0.1.1 update and rollback, `2ae6085`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794699773)
+  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52314951306/job/161794700109)
+  each passed four slots, eight direct starts, six startup loads and
+  ten live loads. Both comparison records survived rollback. The second
+  entry point reused each installation without scanning the volume again.
+  Apple Silicon remains open for this synthetic update test.
 - [x] **Waiting for Windows setup:** [two real processes](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225153/job/161778722693)
   exercised the embedded scripts from both EXEs. With an accelerated
   waiter clock, `485a9da` timed out at 1,800 seconds despite a new VU
@@ -2470,7 +2488,8 @@ Both regional results survived two direct and two prepare queries with
 further volume reads forbidden. The new route and library checks also
 passed on the existing v0.1.1 installations: 69+6 USA and 68+8 PAL
 programs, all reloaded without a card. This rechecked the original six
-logs and receipts. Fresh gameplay on 1.0.0 remains open.
+logs and receipts. See the regional boot and License School results
+below for subsequent runs on the replacement runtime.
 
 The original AppImage and AppRun from `d547c3e` each reported 1.0.0
 and agreed on all four inspections using the same two discs. Their
@@ -2492,8 +2511,8 @@ All 46 Python tests passed on Linux. An earlier private PAL preparation
 with these same files passed receipt and VU library checks. The old
 cycle check rejected it at 5100 refreshes, as expected: Tsukuba took
 30,081,093,938 cycles (+771), Motegi 40,697,981,110 (+856) and CPU
-reload 5,898,243 (unchanged). These are observations pending a second
-run. The first US preparation hit the external job limit. A separate
+reload 5,898,243 (unchanged). The first US preparation hit the external
+job limit. A separate
 retry completed after 372 seconds, preserving the player files. Laguna
 took 22,118,474,075 cycles (+378), Motegi 33,914,983,671 (+585) and CPU
 reload 4,915,201 (unchanged). The new runner loaded 69, then 75 VU
