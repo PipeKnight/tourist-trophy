@@ -1,4 +1,5 @@
 """Use the retail installation sequence on synthetic media, with explicit sprite expectations."""
+import os
 from pathlib import Path
 import re
 import sys
@@ -11,7 +12,9 @@ import check_install as install
 
 
 def check(stage, program):
-    packages = root/"local/previous"
+    build = os.environ.get("TEST_BUILD","previous")
+    assert build in ("previous","candidate")
+    packages = root/"local"/build
     portable, = packages.glob("*.exe")
     archive, = packages.glob("*.zip")
     pal = program == app.EUROPE
@@ -23,6 +26,7 @@ def check(stage, program):
     card.write_bytes(b"\xff"*(528*16384))
     protected = {p:app.fingerprint(p) for p in (disc,card)}
     seen = []
+    checked = []
 
     def roles(logs, requested):
         assert requested == program
@@ -38,7 +42,13 @@ def check(stage, program):
         seen.append("roles")
 
     def slot(path):
-        verify_slot(path,"previous",program)
+        verify_slot(path,build,program)
+        assert app.fingerprint(path/"game"/program) == (
+            "46394290f3e13113a12dd3b4325cd5b612a67de61cf1b4b2be3f7a167e69bfe6" if pal else
+            "688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7")
+        generated = {p.name:app.fingerprint(p) for p in (path/"game/generated").glob("unit_*.cpp")}
+        assert generated
+        checked.append((path,generated))
         seen.append("slot")
 
     def launched(log, path, requested, count):
@@ -79,6 +89,8 @@ def check(stage, program):
          patch.object(install,"verify_session",session):
         install.main()
     assert seen == ["roles","slot","launch","slot","launch","session","session"]
+    assert len(checked)==2 and checked[0]==checked[1]
+    print(program,build,"same cache slot, identical EE and",len(checked[0][1]),"generated units after repair")
     assert protected=={p:app.fingerprint(p) for p in protected}
     print(program,"interruption, direct rejection, rebuild, damage refusal, repair and two verified sessions",seen)
 
