@@ -2,7 +2,7 @@ name: Check search history at the ring capacity boundary
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: ['tests/RetainedAudio.*', 'tests/DeviceDepth.*', 'tests/AccountingProgress.*', .github/workflows/retained-audio.yml]
+    paths: ['tests/RetainedAudio.*', 'tests/DeviceDepth.*', 'tests/AccountingProgress.*', 'tests/WindowFeedback.*', .github/workflows/retained-audio.yml]
 permissions:
   contents: read
 jobs:
@@ -15,10 +15,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/AccountingProgress.py local/runtime/host
+      - run: python3 -uB tests/WindowFeedback.py local/runtime/host
+      - if: "!contains(github.event.head_commit.message, '[window-only]')"
+        run: python3 -uB tests/AccountingProgress.py local/runtime/host
       - if: contains(github.event.head_commit.message, '[check-depth]')
         run: python3 -uB tests/AccountingProgress.py local/runtime/host --check-depth
-      - if: "!contains(github.event.head_commit.message, '[progress-only]')"
+      - if: "!contains(github.event.head_commit.message, '[progress-only]') && !contains(github.event.head_commit.message, '[window-only]')"
         run: python3 -uB tests/DeviceDepth.py local/runtime/host
-      - if: "!contains(github.event.head_commit.message, '[depth-only]') && !contains(github.event.head_commit.message, '[progress-only]')"
+      - if: "!contains(github.event.head_commit.message, '[depth-only]') && !contains(github.event.head_commit.message, '[progress-only]') && !contains(github.event.head_commit.message, '[window-only]')"
         run: python3 -uB tests/RetainedAudio.py local/runtime/host
