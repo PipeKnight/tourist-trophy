@@ -55,6 +55,7 @@ jobs:
             pacing-macOS) id=18028619050; digest=3ac17ecd22780be69ef2e5e6329b66d0ab1a941487e2807d896b63a6070f6bdb ;;
             volume-Linux) id=18049730128; digest=dd33258860212796185acd7361108cb69e46e6fc2c34f00c86e27052e46cc2e5 ;;
             volume-Windows) id=18048873120; digest=8fc52dc7c8e44215478d4c589e5d271e33c32de231393beb0abc0f540a25f209 ;;
+            volume-macOS) id=18051570832; digest=607032be6e6b8f0b644d67111f88597c15a01e3d11f9b41e39df26cd2db46f13 ;;
             *) exit 1 ;;
           esac
           case "$TEST_BUILD" in
