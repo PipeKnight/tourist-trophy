@@ -60,7 +60,8 @@ class FieldAudio(unittest.TestCase):
                 tail, rows = play(fields, range(first+1, last+1))
                 write(source, *play(fields, fields))
                 stop = f"[ee] stopped after {last} frames, 123456 cycles: frame limit reached\n"
-                saved = f"[state] saved frame {first} to checkpoint.state\n"
+                (source/"checkpoint.state").write_bytes(bytes(3073))
+                saved = f"[state] saved frame {first} to checkpoint.state (3 KB)\n"
                 load = f"[state] loaded frame {first}\n"
                 (source/"boot.log").write_text(saved+stop)
                 ref = race_reference(source, first, last, pal)
@@ -87,9 +88,11 @@ class FieldAudio(unittest.TestCase):
                 write(restored, tail[128:]+tail[:128], rows)
                 with self.assertRaises(ValueError):
                     verify_race(restored, ref, first, last, window=False)
-                (source/"boot.log").write_text(load+saved+stop)
-                with self.assertRaises(ValueError):
-                    race_reference(source, first, last, pal)
+                for bad in (load+saved+stop, saved.replace("3 KB", "4 KB")+stop,
+                            saved+saved+stop, saved.replace("checkpoint.state", "other.state")+stop):
+                    (source/"boot.log").write_text(bad)
+                    with self.assertRaises(ValueError):
+                        race_reference(source, first, last, pal)
 
     def test_quick(self):
         for pal, save in ((False, 300), (True, 360)):

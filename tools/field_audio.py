@@ -86,8 +86,10 @@ def stopped(log, last):
 def race_reference(folder, first, last, pal):
     """Measure an uninterrupted run, independent of the restore and its selected renderer."""
     log = (folder / "boot.log").read_text(errors="replace")
-    if ("[state] loaded frame" in log or "[state] quick load" in log or
-            re.findall(r"^\[state\] saved frame (.+)$", log, re.M) != [f"{first} to checkpoint.state"]):
+    size_kb = (folder/"checkpoint.state").stat().st_size >> 10
+    expected = f"{first} to checkpoint.state ({size_kb} KB)"
+    if (not size_kb or "[state] loaded frame" in log or "[state] quick load" in log or
+            re.findall(r"^\[state\] saved frame (.+)$", log, re.M) != [expected]):
         raise ValueError("Expected a single checkpoint during uninterrupted play")
     samples = chip(folder)
     with (folder / "pushes.txt").open() as events:
