@@ -78,10 +78,15 @@ void guarded(int batch) {
                     seed=1664525u*seed+1013904223u;
                     v=int(seed>>17)-16384;
                 }
+                const double before=p.queued_ms()*48.;
                 p.push(input.data(),32,now());
                 offered+=32;
                 const auto queued = p.queued_ms()*48.;
-                check(queued>=0 && queued<=24032.001);
+                if (!(queued>=0 && queued<=24032.001)) {
+                    std::fprintf(stderr,"guarded %d request %d push %d queue %.9f -> %.9f speed %.9f\n",
+                                 batch,i,k,before,queued,p.tempo());
+                    check(false);
+                }
                 peak=std::max(peak,std::uint64_t(queued+.5));
             }
             p.frame(now());
@@ -95,6 +100,9 @@ void guarded(int batch) {
         (unsigned long long)peak,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
         (unsigned long long)stats.played,(unsigned long long)stats.dry,(unsigned long long)stats.stretched,
         expired_reads);
+    std::fprintf(stderr,"guarded %d offered %llu accepted %llu dropped %llu discarded %.9f peak %llu\n",
+        batch,(unsigned long long)offered,(unsigned long long)stats.pushed,(unsigned long long)stats.dropped,
+        stats.discarded,(unsigned long long)peak);
     check(stats.pushed+stats.dropped==offered && stats.pushed>8*capacity);
     check(peak>24000 && stats.dropped && stats.dry && stats.stretched && stats.discarded>0);
 }
