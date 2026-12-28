@@ -50,7 +50,12 @@ struct Pair {
         const auto a=before.stats();
         const auto b=after.stats();
         require(before.full()==after.full() && before.tempo()==after.tempo(),"feedback changed");
+#ifdef CUMULATIVE_USAGE
+        require(after.queued_ms()>=0. &&
+                std::abs(b.pushed-b.discarded-b.consumed-after.queued_ms()*48.)<1e-7,"unbalanced queue");
+#else
         require(std::max(0.,before.queued_ms())==after.queued_ms(),"unexpected queue");
+#endif
         require(b.consumed>=0 && b.discarded>=0 && b.consumed+b.discarded<=b.pushed+1e-6,
                 "accounting exceeds input");
         require(a.pushed==b.pushed && !a.dropped && !b.dropped && a.played==b.played &&
@@ -115,6 +120,9 @@ int run(int ratio,int depth,int phase,int pause,int reset,int batch,int inject=-
                 std::fprintf(stderr,"overlay refill charged %.9f frames\n",stats.consumed-depth-block);
                 return 3;
             }
+#ifdef CUMULATIVE_USAGE
+            require(std::abs(p.after.queued_ms()*48.-32.)<1e-7,"overlay refill depth");
+#endif
             p.after.rewind(p.time());
             p.before.rewind(p.time());
             require(p.after.stats().discarded==32,"overlay refill not preserved");
@@ -135,7 +143,13 @@ int run(int ratio,int depth,int phase,int pause,int reset,int batch,int inject=-
                 // belongs to the stretch that finished before this write.
                 const auto prior=p.after.stats();
                 p.push(32);
+#ifdef CUMULATIVE_USAGE
+                require(std::abs(p.after.queued_ms()*48.-32.)<1e-7,"refill depth");
+#endif
                 p.render();
+#ifdef CUMULATIVE_USAGE
+                require(std::abs(p.after.queued_ms()*48.-32.)<1e-7,"refill changed during silence");
+#endif
                 require(p.after.stats().played==prior.played,"unexpected restart");
                 if (p.after.stats().consumed!=prior.consumed) {
                     std::fprintf(stderr,"silent refill charged %.9f frames\n",

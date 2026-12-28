@@ -13,8 +13,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 tools/backend.py local/runtime --source-only
       - run: python3 -uB tests/AccountingProgress.py local/runtime/host
+      - if: contains(github.event.head_commit.message, '[check-depth]')
+        run: python3 -uB tests/AccountingProgress.py local/runtime/host --check-depth
       - if: "!contains(github.event.head_commit.message, '[progress-only]')"
         run: python3 -uB tests/DeviceDepth.py local/runtime/host
       - if: "!contains(github.event.head_commit.message, '[depth-only]') && !contains(github.event.head_commit.message, '[progress-only]')"

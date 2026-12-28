@@ -37,6 +37,44 @@ def progress(h, cpp):
     return h, cpp
 
 
+def check_depth(work, baseline, pair, trial):
+    """Run the exact packaged sources against the previous test and every refill."""
+    commit = "3851fd533b3775fcbad083d37fde821f7264b434"
+    previous = "9a3fffbbd1013ace149d1a70e279e73d439d9ac2"
+    def read(rev, name):
+        return subprocess.check_output(["git","show",rev+":"+name])
+    assert read(commit,"patches/order.txt")==read(previous,"patches/order.txt")+b"audio-progress.patch\n"
+    patch = read(commit,"patches/audio-progress.patch")
+    assert sha256(patch).hexdigest()=="5cb26ad1918f388561613cbf0550607274b9aba5145c79525832c8928fbb0bd7"
+    host = work/"host"
+    host.mkdir()
+    files = [host/f"stretch.{s}" for s in ("hpp","cpp")]
+    # Keep the original nominal queue and reset behavior for the negative controls.
+    for path,text,old in zip(files,pair,baseline,strict=True):
+        path.write_bytes(text.encode())
+        (host/path.name.replace("stretch","baseline")).write_text(
+            old.replace("ps2sound","baseline").replace('"stretch.hpp"','"baseline.hpp"'))
+    exe = work/"check"
+    resume = work/"Test-AudioResume.cpp"
+    resume.write_bytes(read(commit,"tests/Test-AudioResume.cpp"))
+    flags = ["clang++","-ffp-contract=off","-std=c++20","-O2","-DNDEBUG","-pthread",
+             "-fsanitize=address,undefined","-fno-sanitize-recover=all","-I",host,files[1],"-o",exe]
+    subprocess.run([*flags,resume],check=True)
+    control = subprocess.run([exe],timeout=30)
+    assert control.returncode==4
+    print("Predecessor rejected: incorrect depth after refill")
+    subprocess.run(["git","apply","--no-index"],cwd=work,input=patch,check=True)
+    assert tuple(p.read_bytes().decode() for p in files)==trial
+    subprocess.run([*flags,resume],check=True)
+    subprocess.run([exe],check=True,timeout=30)
+    subprocess.run([*flags,"-DCUMULATIVE_USAGE",host/"baseline.cpp",Path(__file__).with_name("DeviceDepth.cpp")],
+                   check=True)
+    subprocess.run([exe],check=True,timeout=180)
+    subprocess.run(["git","apply","--reverse","--no-index"],cwd=work,input=patch,check=True)
+    assert tuple(p.read_bytes().decode() for p in files)==pair
+    print("Exact accounting progress patch and reversal",commit)
+
+
 def main(host, full):
     original = [(host/f"stretch.{s}").read_text() for s in ("hpp","cpp")]
     pair = DeviceDepth.at_step(*DeviceDepth.paired(*original))
@@ -49,6 +87,8 @@ def main(host, full):
     assert DeviceDepth.paired(*unpaired)==trial
     with tempfile.TemporaryDirectory() as name:
         work = Path(name)
+        if "--check-depth" in sys.argv[2:]:
+            return check_depth(work, DeviceDepth.paired(*original), pair, trial)
         for label,(h,cpp) in (("baseline",pair),("stretch",trial)):
             h = replace(h,"    PipeStats stats() const;", """    PipeStats stats() const;
     bool searching() const { return stretcher_.stretching(); }
