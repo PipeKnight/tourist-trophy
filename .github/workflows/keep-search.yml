@@ -1,0 +1,27 @@
+name: Preserve search speed through a full contiguous copy before a PAL pause
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/KeepSearch.py, .github/workflows/keep-search.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/backend.py local/runtime --source-only
+      - run: python3 -uB tests/KeepSearch.py local/runtime/host reproduce
+      - run: python3 -uB tests/KeepSearch.py local/runtime/host early
+      - run: |
+          for suite in focus jitter nearby longer edges late paced arriving complete partial state thread; do
+            python3 -uB tests/KeepSearch.py local/runtime/host "$suite"
+          done
+      - run: |
+          for suite in Feedback Transition PalTiming RefillBoundary DoublePause AudioLimits LongClock clocks repeated Fixed7 Steer7 SlowPause uneven; do
+            python3 -uB tests/KeepSearch.py local/runtime/host "$suite"
+          done
