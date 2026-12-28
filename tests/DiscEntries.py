@@ -34,7 +34,7 @@ def sprite_core(pal):
     return body + pack("<I", crc ^ 0xffffffff)
 
 
-def image(program, *, changed=False, version="1.00", wrong=False):
+def image(program, *, changed=False, version="1.00", wrong=False, layout="regular"):
     """A small ISO descriptor, two directory sectors and one sector per test file."""
     pal = program == app.EUROPE
     mode = "PAL" if pal != wrong else "NTSC"
@@ -45,7 +45,10 @@ def image(program, *, changed=False, version="1.00", wrong=False):
                  "PDISTR PDIUSB SIO2D SIO2MAN USBD USTORAGE").split():
         files[f"IRX/{name}.IRX"] = b"\x7fELF" + name.encode() + bytes([changed and name=="PADMAN"])
     block = 2048
-    count = 20 + len(files)
+    assert layout in ("regular", "relocated", "missing")
+    root_sector = 18 if layout == "regular" else 20 + len(files)
+    root_size = block if layout == "regular" else 2*block
+    count = 20 + len(files) + (0 if layout == "regular" else 2)
     iso = bytearray(block*count)
 
     def both(n, size=4):
@@ -66,13 +69,22 @@ def image(program, *, changed=False, version="1.00", wrong=False):
     put(16, 40, b"QA SPRITES".ljust(32))
     put(16, 80, both(count))
     put(16, 120, both(1, 2)*2 + both(block, 2))
-    put(16, 156, entry(b"\0", 18))
+    put(16, 156, entry(b"\0", root_sector, root_size))
     put(17, 0, b"\xffCD001\x01")
-    dirs = {n: entry(b"\0", n)+entry(b"\1", 18) for n in (18, 19)}
-    dirs[18] += entry(b"IRX", 19)
+    dirs = {root_sector: entry(b"\0", root_sector, root_size)+entry(b"\1", root_sector, root_size),
+            19: entry(b"\0", 19)+entry(b"\1", root_sector, root_size)}
+    dirs[root_sector] += entry(b"IRX", 19)
     for sector, (path, data) in enumerate(files.items(), 20):
         put(sector, 0, data)
-        dirs[19 if "/" in path else 18] += entry((Path(path).name+";1").encode(), sector, len(data), False)
+        if path=="TT.VOL" and layout!="regular":
+            # Use two valid but unrelated files pointing at another sector.
+            # Only the versioned entry on the far side of the padding is the volume.
+            for decoy in (b"XTT.VOL;1",b"TT.VOL"):
+                dirs[root_sector] += entry(decoy,20,len(files["SYSTEM.CNF"]),False)
+            if layout=="relocated":
+                put(root_sector+1,0,entry(b"tt.vol;1",sector,len(data),False))
+            continue
+        dirs[19 if "/" in path else root_sector] += entry((Path(path).name+";1").encode(), sector, len(data), False)
     for sector, records in dirs.items():
         put(sector, 0, records)
     return iso
@@ -115,6 +127,8 @@ def check(stage, build):
     def snapshot():
         return {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in setup.glob("*/ready.json")}
 
+    for exe in (packed, unpacked):
+        assert run(exe, ["--version"]).strip()=="Tourist Trophy Recomp 0.1.2-dev"
     for program, disc in discs.items():
         serial, mode = ("SCES-53372", "PAL") if program==app.EUROPE else ("SCUS-97502", "NTSC")
         for exe in (packed, unpacked):
@@ -127,12 +141,17 @@ def check(stage, build):
                                 if program==app.EUROPE else
                                 "688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7")
             assert hashes.setdefault(program,match[2])==match[2]
+            assert " | TT.VOL 2 bytes | " in text
+            disc.write_bytes(image(program,layout="relocated"))
+            assert run(exe,inspect)==text
+            disc.write_bytes(image(program,layout="missing"))
+            run(exe,inspect,"TT.VOL;1")
             disc.write_bytes(image(program, wrong=True))
             run(exe, inspect, "Expected Tourist Trophy")
             disc.write_bytes(image(program)[:-2048])
             run(exe, inspect, "Truncated ISO volume")
             disc.write_bytes(image(program))
-        print(program, "both readers", hashes[program], "wrong video mode and truncation rejected")
+        print(program, "both readers", hashes[program], "relocated volume matched; decoys, wrong mode and truncation rejected")
     assert len(set(hashes.values()))==2 and not (data/"cache").exists()
     common = ["--jobs","1","--api","software","--presentation","sdl"]
     for program, disc in discs.items():
@@ -189,7 +208,7 @@ def check(stage, build):
     for exe in (unpacked, packed):
         for program in discs:
             launch(exe, program)
-    print("Both packaged readers: 8 bad inspections, 2 cold installs, 2 changed dependencies and 4 starts passed.")
+    print("Both packaged readers: 4 relocated volumes, 12 bad inspections, 2 cold installs, 2 changed dependencies and 4 starts passed.")
     if build!="previous":
         for program, slot in slots.items():
             path = slot/"ready.json"
