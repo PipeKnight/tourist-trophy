@@ -8,7 +8,7 @@ import CheckSupply
 from PalTiming import replace
 
 
-def check(host, candidate):
+def check(host, candidate, *, partial_reserve=False):
     pair = [(host/("stretch."+s)).read_text() for s in ("hpp","cpp")]
     h, cpp = candidate(*pair, startup=True)
     h = replace(h, "    PipeStats stats() const;", """    PipeStats stats() const;
@@ -21,6 +21,8 @@ def check(host, candidate):
         (work/"stretch.cpp").write_text(cpp)
         exe = work/("state.exe" if sys.platform=="win32" else "state")
         flags = ["-std=c++20","-O3","-DNDEBUG","-ffp-contract=off"]
+        if partial_reserve:
+            flags.append("-DPARTIAL_RESERVE")
         if sys.platform.startswith("linux"):
             flags.extend(["-fsanitize=address,undefined","-fno-sanitize-recover=all"])
         subprocess.run(["clang++",*flags,"-I",work,work/"stretch.cpp",
