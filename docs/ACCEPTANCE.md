@@ -34,6 +34,28 @@ original checklist link. Results below identify the build tested.
   matched all six attestations to `9ab1e10` and run `52297527740`,
   both ZIP profiles and all 247 runtime files. This build still searches
   for a substring in the directory and stores one shared disc comparison.
+- [x] **Development packages `2ae6085`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52303923398)
+  passed. Each host passed 52 Python tests, 16,184 sound-level checks,
+  4,447,512 EE checks and sample-exact rewind with mixer fingerprint
+  `F81CFEAD8F640EF9`. The verifier checked six package hashes, both ZIP
+  profiles and 247 matching runtime files. The QA run has no release
+  attestations. An [independent rebuild](https://github.com/PipeKnight/tourist-trophy/actions/runs/52306616929/job/161766483110)
+  applied all 81 patches and matched the runtime files of `9ab1e10`
+  and `485a9da`. The packaged Python tools differ between these builds.
+- [x] **Waiting for Windows setup:** [two real processes](https://github.com/PipeKnight/tourist-trophy/actions/runs/52310225153/job/161778722693)
+  exercised the embedded scripts from both EXEs. With an accelerated
+  waiter clock, `485a9da` timed out at 1,800 seconds despite a new VU
+  object or DLL. `2ae6085` acquired the lock at 1,801 seconds in both
+  cases. Activity after publication and unrelated files did not extend
+  the wait. The idle and total limits still fired at 5,400 and 10,800
+  seconds in the respective tests. A full slow retail installation remains open.
+- [ ] **Earlier retail F5 states:** Linux v0.1.1 reopened the US frame 320
+  and PAL frame 237 saves at startup and in play. Both editions rejected a
+  damaged IOP section and resumed the uninterrupted run. All six controls
+  matched their expected PCM and 52 images in total. The candidate checks
+  stopped before launch because the shared installation was being rebuilt.
+  Repeat them using independent copies. The separate US voice trace timed
+  out before reaching frame 4,000.
 - [x] **Windows, Linux and Apple Silicon packaged readers `485a9da`:**
   [x64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785)
   and [arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297451424)
