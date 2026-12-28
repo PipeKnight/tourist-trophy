@@ -48,6 +48,35 @@ class BootChecks(unittest.TestCase):
                 check_compiler(f"[vu-live +0.0s] loaded {count} compiled vector programs from {files} files in vu\n",
                                self.folder, False, programs)
 
+    def test_completed_batches_and_single_reload(self):
+        (self.folder / f"12345678-vector{LIB}").write_bytes(b"library")
+        line = ("[vu-live +1733.9s] 4 new vector programs compiled in 75.1 s "
+                "(4 with jump targets; generate 1.1, compile 71.2, link 2.6), switched in\r\n")
+        self.assertEqual(check_compiler(line, self.folder, True), (4, 1733.9))
+        for bad in (line.replace("75.1 s", "error"), line.replace("1733.9", "1.2.3"),
+                    line.replace("4 new", "0 new"), line[:-1], line + line,
+                    line.replace("link 2.6", "link failed")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "incomplete vector compilation"):
+                check_compiler(bad, self.folder, True)
+        loaded = "[vu-live +0.0s] loaded 4 compiled vector programs from 1 files in vu\r\n"
+        self.assertEqual(check_compiler(loaded, self.folder, False, 4), (0, None))
+        for bad in (loaded + loaded, loaded + loaded.replace("4 compiled", "2 compiled"),
+                    loaded[:-1], loaded.replace("in vu", "in "), loaded.replace("in vu", "in   ")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "cache load report"):
+                check_compiler(bad, self.folder, False, 4)
+        for name in (f"12345678-folder{LIB}", f"badstamp-batch{LIB}"):
+            entry = self.folder / name
+            if "folder" in name:
+                entry.mkdir()
+            else:
+                entry.write_bytes(b"not a VU library")
+            with self.assertRaisesRegex(RuntimeError, "Incomplete vector cache"):
+                check_compiler(loaded.replace("1 files", "2 files"), self.folder, False, 4)
+            if entry.is_dir():
+                entry.rmdir()
+            else:
+                entry.unlink()
+
     def test_reference_detects_one_changed_pixel(self):
         verify(self.folder, 60)
         reference = self.folder / "baseline"
@@ -66,6 +95,13 @@ class BootChecks(unittest.TestCase):
         added = "[vu-live +3.0s] 6 new vector programs compiled in 2.0 s, switched in\n"
         count, _ = check_compiler(loaded + added, self.folder, False, 69, expanding_from=previous)
         self.assertEqual(count, 6)
+        worker = "[vu-live +0.0s] compiling vector programs the build does not know with clang++, into vu\r\n"
+        check_compiler(loaded + worker + added, self.folder, False, 69, expanding_from=previous)
+        for bad in (added + loaded, worker + loaded + added, loaded + added + worker,
+                    loaded + worker + worker + added, loaded + worker.replace("+0.0s", "+x") + added,
+                    loaded + worker.replace("into vu", "into other/vu") + added):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "preceded|directories|worker"):
+                check_compiler(bad, self.folder, False, 69, expanding_from=previous)
         with self.assertRaises(RuntimeError):
             check_compiler(loaded, self.folder, False, 69, expanding_from=previous)
         with self.assertRaises(RuntimeError):
