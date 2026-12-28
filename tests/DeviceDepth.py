@@ -36,6 +36,23 @@ def accounting(h, cpp):
     return h,cpp
 
 
+def at_step(h,cpp):
+    h,cpp = accounting(h,cpp)
+    h = replace(h, "    bool stretching() const { return stretching_; }",
+                """    bool stretching() const { return stretching_; }
+    double consumed_position() const { return stretching_ ? stepped_ : double(read_); }""")
+    h = replace(h,"    double nom_ = 0.0;", """    double stepped_ = 0.0;        // input available to the last completed overlap
+    double nom_ = 0.0;""")
+    cpp = replace(cpp,"            nom_ = static_cast<double>(read_);",
+                  "            stepped_ = nom_ = static_cast<double>(read_);")
+    cpp = replace(cpp,"    nom_ += kHop * tempo;","""    nom_ += kHop * tempo;
+    // Audio published after this search belongs to a later step.
+    stepped_ = std::min(nom_, double(head));""")
+    cpp = replace(cpp,"std::min(stretcher_.position(), double(stretcher_.head()))",
+                  "stretcher_.consumed_position()")
+    return h,cpp
+
+
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Require assertions")
@@ -63,12 +80,20 @@ if __name__=="__main__":
         failed = subprocess.run([exe],stderr=subprocess.PIPE,text=True,timeout=30)
         print("Control",failed.returncode,failed.stderr)
         assert failed.returncode==42 and "silent refill charged" in failed.stderr
-        revised = accounting(*pair)
-        assert revised==paired(*accounting(*original))
+        control = accounting(*pair)
+        assert sha256("\0".join(control).encode()).hexdigest()=="81a9e899c3b7477a12a79015f8a9778f9325f4d15a17b71a6924874a437a7725"
+        for s,source in zip(("hpp","cpp"),control,strict=True):
+            (work/("stretch."+s)).write_text(source)
+        build("-DOVERLAY_CONTROL")
+        failed = subprocess.run([exe],stderr=subprocess.PIPE,text=True,timeout=30)
+        print("Overlay control",failed.returncode,failed.stderr)
+        assert failed.returncode==43 and "overlay refill charged" in failed.stderr
+        revised = at_step(*pair)
+        assert revised==paired(*at_step(*original))
         digest = sha256("\0".join(revised).encode()).hexdigest()
         print("Final accounting",digest)
         for s,source in zip(("hpp","cpp"),revised,strict=True):
             (work/("stretch."+s)).write_text(source)
         build()
         subprocess.run([exe],check=True,timeout=180)
-        AcceptedAudio.test(work,"accounting",accounting(*original),digest)
+        AcceptedAudio.test(work,"accounting",at_step(*original),digest)

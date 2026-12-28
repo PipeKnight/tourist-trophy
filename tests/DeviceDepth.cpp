@@ -57,10 +57,23 @@ struct Pair {
                 a.stretched==b.stretched && a.silence==b.silence && a.dry==b.dry &&
                 a.at_cap==b.at_cap && a.slowest==b.slowest && a.priming==b.priming,"counter changed");
     }
-    void render() {
+    static inline ps2sound::SoundPipe *writer = nullptr;
+    static inline double stamp = 0;
+    static void late_write(Sample*,std::size_t) {
+        std::array<Sample,64> data{};
+        writer->push(data.data(),32,stamp);
+    }
+    void render(bool refill=false) {
         std::array<Sample,2*block> a,b;
         before.render(a.data(),block,time());
-        after.render(b.data(),block,time());
+        if (refill) {
+            std::array<Sample,64> data{};
+            before.push(data.data(),32,time());
+            writer=&after;
+            stamp=time();
+        }
+        after.render(b.data(),block,time(),refill ? late_write : nullptr);
+        writer=nullptr;
         require(a==b,"device PCM changed");
         bounds();
         ticks+=block;
@@ -77,7 +90,7 @@ struct Pair {
     }
 };
 
-int run(int ratio,int depth,int phase,int pause,int reset,int batch) {
+int run(int ratio,int depth,int phase,int pause,int reset,int batch,int inject=-1) {
     Pair p(ratio);
     // Prime, let one device block play, then suspend the producer.
     p.push(depth+block-batch);
@@ -94,11 +107,29 @@ int run(int ratio,int depth,int phase,int pause,int reset,int batch) {
             delayed=true;
             p.ticks+=pause*48;
         }
-        p.render();
+        p.render(i==inject);
+        if (i==inject) {
+            const auto stats=p.after.stats();
+            require(stats.pushed==depth+block+32,"overlay write missing");
+            if (stats.consumed!=depth+block) {
+                std::fprintf(stderr,"overlay refill charged %.9f frames\n",stats.consumed-depth-block);
+                return 3;
+            }
+            p.after.rewind(p.time());
+            p.before.rewind(p.time());
+            require(p.after.stats().discarded==32,"overlay refill not preserved");
+            p.bounds();
+            p.taps();
+            return 1;
+        }
         if (p.before.queued_ms()<0.) {
             const auto stats=p.before.stats();
             require(stats.consumed>stats.pushed && p.after.stats().consumed==stats.pushed,
                     "negative depth without overcount");
+            if (reset==5) {
+                require(inject==-1,"earlier exhaustion on replay");
+                return run(ratio,depth,phase,pause,reset,batch,i);
+            }
             if (reset>2) {
                 // A 32-frame refill cannot restart playback. None of it
                 // belongs to the stretch that finished before this write.
@@ -143,6 +174,8 @@ int run(int ratio,int depth,int phase,int pause,int reset,int batch) {
 int main() {
 #ifdef DEPTH_CONTROL
     return run(5,3488,0,224,3,800)==2 ? 42 : 1;
+#elif defined(OVERLAY_CONTROL)
+    return run(5,3488,0,224,5,800)==3 ? 43 : 1;
 #else
     constexpr int expected[]={0,69,153,0,71,154,0,60,111,0,54,98};
     int index=0;
@@ -155,9 +188,10 @@ int main() {
             if (!negatives) std::printf("first depth=%d phase=%d\n",depth,phase);
             ++negatives;
             for (int reset:{1,2,3,4}) require(run(ratio,depth,phase,pause,reset,batch)==1,"repeat");
+            require(run(ratio,depth,phase,pause,5,batch)==1,"overlay");
         }
-        std::printf("ratio %d batch %d device delay %d ms: %d/%d negative, %d resets; PCM exact\n",
-                    ratio,batch,pause,negatives,tested,4*negatives);
+        std::printf("ratio %d batch %d device delay %d ms: %d/%d negative, %d resets, %d overlay; PCM exact\n",
+                    ratio,batch,pause,negatives,tested,4*negatives,negatives);
         require(tested==297 && negatives==expected[index++],"negative depth control");
     }
 #endif
