@@ -46,9 +46,9 @@
      s.tag("spu2");
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -776,4 +776,5 @@
+@@ -780,4 +780,5 @@
+     iop::state(s);
      sif::state(s);
      s.tag("end");
 +    iop::spu2::disk_tail(s);
-     if (s.loading() && !s.transient()) invalidate_window_instances();
- }
+     if (s.loading()) {
