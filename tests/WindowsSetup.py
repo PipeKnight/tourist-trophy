@@ -13,7 +13,7 @@ import zipfile
 support = Path(sys.argv[1]).resolve(strict=True)
 sys.path.insert(0, str(support / "tools"))
 import desktop
-from check_runtime import PAL_FIELD, check_compiler, fixture
+from check_runtime import PAL_FIELD, check_compiler, fixture, profile_arguments
 
 
 def profile_commands(root, packages):
@@ -22,18 +22,8 @@ def profile_commands(root, packages):
         if archive.read(exe) != (packages / exe).read_bytes():
             raise RuntimeError("The Easy Setup launcher differs from the tested EXE")
         profile = json.loads(archive.read("recomplauncher.json"))
-    if profile["start"].get("opens") != "game":
-        raise RuntimeError("The Windows profile does not declare direct play")
-    disc, data = str(root / "blank.iso"), str(root / "player")
-    commands = {}
-    for action, mode in (("prepare", "--prepare"), ("start", "--direct")):
-        spec = profile[action]
-        args = [s.replace("{input:game}", disc).replace("{data}", data) for s in spec["args"]]
-        if not isinstance(spec["program"], list) or spec["program"].count(exe) != 1 or args != [
-                mode, "--disc", disc, "--data-dir", data, "--setup-dir", f"{data}/cache/setup"]:
-            raise RuntimeError(f"Unexpected Windows {action} command: {spec}")
-        commands[action] = args
-    return commands
+    prepare, start = profile_arguments(profile, exe, root / "blank.iso", root / "player")
+    return {"prepare": prepare, "start": start}
 
 
 def cardless_command(log):

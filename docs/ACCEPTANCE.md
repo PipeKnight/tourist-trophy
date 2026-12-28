@@ -1,6 +1,6 @@
 # Tourist Trophy acceptance
 
-Status on 2026-12-27. Results concern SCUS-97502 v1.00 (USA, NTSC)
+Status on 2026-12-28. Results concern SCUS-97502 v1.00 (USA, NTSC)
 unless explicitly marked SCES-53372 (Europe, PAL).
 The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
 The [v0.1.0 release](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.0)
@@ -62,6 +62,10 @@ original checklist link. Results below identify the build tested.
 - [x] **Hosted `6cbf91b`:** [all four jobs](#package-and-apple-silicon-checks)
   passed on the first attempt. All six packages have matching runtime
   sources and both launcher profiles match. The QA branch has no attestations.
+- [x] **Public `main` build `5458df5`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088125857)
+  passed on attempt one, including provenance for all six downloads from
+  that run. Independent local checks matched all six attestations to
+  the same run. Local installation, gameplay and release remain separate.
 - [x] **Independent download checks:** a [separate run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52087071555)
   verified all 12 downloads from `99b1466` and `60aed52` against
   their respective public `main` attestations, including both DMGs and ZIPs.
@@ -70,6 +74,10 @@ original checklist link. Results below identify the build tested.
   only `host/window.cpp`, `runtime/src/system.cpp` and
   `runtime/src/gs/gpu/gpu.cpp` changed. The embedded revision changed
   from `6813fccd6e56` to `6fb604a36f7d`. Both regions require preparation again.
+- [x] **Local source comparison:** reapplying the 76 patches to
+  `157e1781` on Windows produced source revision `d389fee4726a`
+  and bundle revision `6fb604a36f7d`. Of 242 inputs, 239 including the
+  licence matched the earlier installation. The same three files changed.
 - [x] **Windows USA `95a38f4`, RTX Vulkan:** retail preparation, throttle
   release, Laguna, movie and the complete Motegi save/reload passed.
 - [x] **Linux package updates:** both regions passed preparation, four
@@ -92,8 +100,8 @@ original checklist link. Results below identify the build tested.
   Windows quick saves, Linux software movie timing, recovery of the
   interrupted PAL setup on `b607a75` and a slow US first track crossing
   1,800 s. Check that recovery preserves all 13 old cache files separately.
-  Verify all six packages and their attestations from one `main` run
-  after the runtime changes.
+  Qualify the downloaded `5458df5` packages on the original discs and
+  verify update, rollback and forward with the new runtime cache key.
 - [x] **Synthetic Windows setup `6cbf91b`:** [job 161034446496](https://github.com/PipeKnight/tourist-trophy/actions/runs/52080066915/job/161034446496)
   ran `tests/WindowsSetup.py` with portable Python and the support
   files extracted from the EXE. The Easy Setup ZIP contained the same EXE.
@@ -114,6 +122,58 @@ original checklist link. Results below identify the build tested.
   Both verified the result. The backup retained the extra file and the
   bindings were unchanged. This runs the compiled installer method after
   the disc check, separately from the synthetic PAL preparation above.
+- [x] **Windows bootstrap `5458df5`:** [job 161067043164](https://github.com/PipeKnight/tourist-trophy/actions/runs/52090228812/job/161067043164)
+  verified both attestations. Both EXEs rejected a blank ISO on both
+  actions before creating any cache. The compiled installers overlapped
+  for 27.639 s on first use and 1.721 s during repair. Only one process
+  fetched each archive. The repair replaced Ninja alone and preserved
+  the damaged tree and bindings. Portable Python passed 4,320 settings
+  combinations with setup and the guest process stubbed.
+- [x] **Windows command validation in QA:** [job 161092148094](https://github.com/PipeKnight/tourist-trophy/actions/runs/52098023475/job/161092148094)
+  passed 37 tests on `bf5cdd6`. The new retail checker uses both ZIP
+  commands for the interrupted install, concurrent setup, direct play
+  and repair. It rejected 15 profile changes, an extra ZIP member and
+  a different EXE. Both real `5458df5` launchers rejected the blank ISO
+  with these resolved commands. Tool installation and repair overlapped
+  for 29.274 s and 2.162 s respectively; all 4,320 settings cases passed.
+- [x] **Upgrade checker in QA:** [Linux `ed454ce`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52131830716/job/161200267896)
+  reproduced a missed error in the checker shared by `6cbf91b` and
+  `5458df5`. An extra VU library present during the first launch was
+  gone after preparation. The old checker compared all logs against
+  the final directory. The revised checker detected the discrepancy
+  immediately and still tested rollback and forward before reporting it.
+  All 38 unit tests passed with simulated package launches. This is a
+  test coverage fix; the fixture says nothing about how often a real
+  installation changes between launches.
+- [x] **Card actually opened by the guest:** the abbreviated command
+  reports a basename. The `[mc]` log identifies the full path, which
+  can differ if a damaged card makes the runtime use a fresh file.
+  The [old Windows checker](https://github.com/PipeKnight/tourist-trophy/actions/runs/52138890431/job/161222894353)
+  accepted 16 invalid logs. The new check requires exactly one mount
+  of the expected regional file in the current profile and one report
+  of read-only use. Both regional controls passed and all 22 invalid
+  logs failed as expected. The same run exposed a DOS alias in the
+  rollback test's temporary path. After resolving the path in that
+  fixture, [Windows and Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52139099714)
+  passed 39/39 tests each, including rejection of the transient VU
+  library. The Windows runner used a short path; Linux did not.
+- [x] **VU library substitution during rollback:** `8a20ab5` accepted
+  three transient changes that kept the file count: a rename, changed
+  contents, and both together. `a31b8a0` compares the names and hashes
+  to `ready.json` immediately after each direct launch. The
+  [upgrade tests](https://github.com/PipeKnight/tourist-trophy/actions/runs/52145682784)
+  reproduced all three misses and passed 40/40 tests each on Windows,
+  Linux and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52145682784/job/161250842310).
+  The first Mac attempt never acquired a runner.
+  A local check matched 34 archived Windows sessions to five current
+  manifests (9–13 DLLs each) and rejected all 15 same-size substitutions
+  in copies. The earlier US audio failure remained visible. This cannot
+  recover the original DLL bytes at the time of those archived launches.
+  Both [Windows executables](https://github.com/PipeKnight/tourist-trophy/actions/runs/52145682845/job/161244629870)
+  rejected blank media before setup. Tool installation overlapped by
+  30.513 s and repair by 1.862 s. Both verified the repaired tools and
+  preserved bindings. All 4,320 settings combinations passed with setup
+  and game execution stubbed.
 - [ ] **Concurrent Windows setup with retail discs:** verify bootstrap,
   actual compilation times and cache reuse on both discs.
   Run `check_install.py --concurrent --interrupt --jobs 3` with the updated
@@ -123,13 +183,21 @@ original checklist link. Results below identify the build tested.
   and `60aed52` resolved both Windows commands with spaces and brackets
   in the paths. Both rejected 10/10 mutations to the launch declaration,
   executable list, mode, input and setup arguments. The actual Windows
-  launcher and the live Developer Hub score still need separate checks.
-  For the cardless window test, inspect `--memcard` on the single
-  `[run]` line. Four archived PAL window logs contain that flag in
-  a usage hint even though the game had no card. Reject a mounted
-  card, any card activity or a `.ps2` file in the disposable profile.
+  launch with retail media and the live Developer Hub score still need
+  separate checks.
+- [x] **Cardless window logs:** the offline Windows check accepted all
+  four PAL logs with `--memcard` in a usage hint and rejected 20
+  mutations. Both the actual Motegi save and the read-only replay were
+  rejected with and without the command-line flag. The two downloaded
+  ZIPs matched their EXEs and both commands. Ten profile mutations and
+  a different EXE were rejected before launch.
 - [x] **Synthetic capture timing `6cbf91b`:** [All three hosts](#package-and-apple-silicon-checks)
   passed both opt-in and disabled logging with exact NTSC and PAL sprites.
+- [x] **Windows capture plan:** verified the 76-patch revision, short
+  paths for CMake and Ninja, host objects, libraries and four DLLs in
+  each reference build. The expected capture counts for save, load,
+  rewind, threaded load and rollback are 10/5/13/0/10 (USA) and
+  10/4/12/0/10 (PAL). The 74 timings still need to be measured.
 - [ ] **Retail capture timing:** run the new packages with `--require-capture-timing`
   and compare the US rewind at 540 with the next audio push. Keep the
   earlier `95a38f4` run as a separate control.
@@ -139,18 +207,48 @@ original checklist link. Results below identify the build tested.
   12.425 GiB. This covers the lock simulation, synthetic capture and
   audio traces, and log validation. Real package checks remain open.
 - [x] **Hosted regressions `6cbf91b`:** Windows, Linux and macOS ran all 36 Python tests.
-- [ ] **Offline regression checks:** recheck two v0.1.0 US launches, four regional Windows
-  installations and eight Linux quick-save traces, including the SPU2
-  batches around frame 480. Confirm the independent 32-launch comparison
-  using the revised Python checker. Retain the known US audio failure on
-  the first upgrade attempt.
-  Recalculate 20 Windows checkpoint runs and both full Motegi runs
-  with the complete audio trace check. Keep the PAL race timing failure.
-  Preserve both passing and both failing Linux movie
+- [x] **Windows offline launch comparison on `5458df5`:** all 32 logs
+  matched their original installation and 96 wrong slots were rejected.
+  The checker passed 31 sessions and retained the US audio failure on
+  the first upgrade attempt. Six real lock tests with accelerated waiter
+  clocks reproduced the hosted results.
+- [x] **Windows card paths on archived sessions:** all 20 US and 14 PAL
+  logs opened the expected regional file, including the two v0.1.0 US
+  launches. The checker rejected all 136 substitutions: replacement card,
+  wrong folder, wrong edition and a second report showing a write.
+  The earlier US upgrade still failed on device audio. Peak job memory
+  was 22.68 MiB, with at least 12.696 GiB free at the sample points.
+- [x] **Windows archive review (`5458df5`):** the two v0.1.0 US boots,
+  four regional preparations and all files in 18 receipts passed.
+  The interrupted PAL setup retained both cards, bindings and the original
+  partial log, with no receipt. Rechecking 20 restored sessions and two
+  full Motegi runs preserved the PAL failure: underruns at 8337 and 15764,
+  frame and presentation gaps over 100 ms and different device audio.
+- [ ] **Linux archive review:** recheck eight quick-save traces including
+  the SPU2 batches around frame 480. Preserve both passing and both failing Linux movie
   results when applying the updated diagnostics to the stored runs.
+- [x] **Windows audio trace reader:** five offline Python tests covered
+  tempo decisions, playback state, active time, queue history and the
+  recorded gap. The tests used 17.23 MiB peak commit. Device callback
+  timestamps still require a live recording.
 - [x] **Virtual PAL retries:** [Linux `25e1b9d`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52085589430/job/161052181497)
   matched 432/432 short retries with both 32 and 64 priming requests.
+  The combined `e07eebc` tests passed on Windows x64, Linux x64 and
+  macOS arm64, including 684 clock comparisons on each host.
   The experimental copy has no package or retail qualification.
+- [x] **Synthetic 46-second PAL test:** [Linux `267f3e4`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52098477462/job/161093614861)
+  reproduced drift above 20 ms in 112/144 delayed controls. The trial
+  passed all 144 delayed runs and 144 ordinary runs. The separate
+  224.632 ms interruption is outside this test.
+- [x] **Recovery experiment `fe9235d`:** all 13 virtual-device
+  suites passed their comparisons on Linux x64, Windows x64 and macOS
+  arm64. The [first-refill measurements](#first-refill-after-a-second-delay)
+  still show losses following a 224 ms interruption. The retail default
+  remains unchanged.
+- [x] **Combined synthetic PAL interruptions:** [two sets of 1,152 runs](#pal-clock-after-two-interruptions)
+  checked the effect of the long pause on the same clock. The trial
+  still lost audio at 5× and exceeded 20 ms of drift in some runs
+  even at 8×. Keep the current release settings.
 - [ ] **PAL movie drift:** recheck the first 800–850 interval on the
   saved recording with the updated Python checks. The recorded WSOLA
   crossfade matches both output taps. Measure the actual tempo and the
@@ -182,25 +280,31 @@ original checklist link. Results below identify the build tested.
   Separate time in the Windows timer wait, audio tap reads and WAV writes.
   Check all recorded queue depths against the published playback positions.
   Require uninterrupted sound on the retail run.
-- [ ] **PAL Motegi audio:** locate the two gaps in the device recording,
-  account for all 250,880 missing stereo frames, and compare the modeled
-  512-frame windows with both recordings around the gaps. Verify the
-  first callback after each refill and reconcile the later recovery at
-  8345–8347 with the run's total time at the 5× limit. The
+- [x] **PAL Motegi device recording:** all 15,870 requests accounted for.
+  The two gaps contained 242,176 and 8,704 missing stereo frames.
+- [x] **PAL Motegi audio accounting:** one modeled sequence matched both
+  recordings through the gaps and restarts, including recovery at
+  8345–8347 and all 40 steps at the 5× limit. The
   [17 + 23 model](#motegi-recovery) fails under immediate publication
-  even with a return to normal speed. Test the [five capped slowdowns](#motegi-cap-accounting)
-  and distinguish the two earlier schedules at 932 against both taps.
-  Check the predicted 829 blocks after the
-  second interruption. On recurrence, record the producer and device
+  even with a return to normal speed. See the [five capped slowdowns](#motegi-cap-accounting).
+  At 932 only the eight-request example matched both recordings.
+  Both taps matched the 829 blocks after the second interruption,
+  with the source ambiguity described below.
+- [ ] **PAL Motegi stalls:** on recurrence, record the producer and device
   clocks and separate the emulation thread's VU, GS, disc and audio
-  waits from concurrent rendering. The timed race still fails.
+  waits from concurrent rendering. The timed race still fails. The
+  initial timer fixture incorrectly expected rejection at the inclusive
+  upper bound of a rounded marker. Check the first tick outside that
+  bound separately from the reset decision and both period limits.
 - [ ] **Windows process exit:** measure [headless shutdown](#windows-process-exit)
   independently of guest timing. Check both the headless quick loads and
   their windowed save controls, plus the two GPU preparation routes and
   the CPU reload. Identify which threads outlive the last output and
-  verify the cache and card before treating a run as complete. First
-  validate the observer on two threads with known exit order and reject
-  mismatched process and thread creation times.
+  verify the cache and card before treating a run as complete.
+- [x] **Windows exit observer:** the worker handle signaled while the main
+  thread was still active. The child exited with the expected code 23.
+  Names, process and thread IDs, three clock pairs and both exit bounds
+  matched. Changing either creation timestamp by one tick was rejected.
 - [ ] **Replay exchange:** separate the [recording from its preview](#replay-interoperability)
   using the two existing Linux controls and two new crossed cases. Compare
   the card reads, menu captures, motion after Play and guest audio.
@@ -1884,6 +1988,38 @@ verified all three downloaded archive digests, six package digests,
 icons, both ZIP profiles and 242 matching runtime files on the first
 attempt. Only public `main` builds issue release attestations.
 
+**December 27, `5458df5` on `main`.** The runtime, packaging code,
+tests, setup scripts and profile matched `6cbf91b`. The hosted build
+limited Windows to three compiler workers and each other host to two,
+with at most two hosts compiling concurrently.
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088125857/job/161060275970),
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088125857/job/161060275934)
+and [macOS arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088125857/job/161060275703)
+each passed all 36 Python tests, 78/89/22 controller checks, 87 save
+checks, threaded NTSC/PAL quick load and partial-state rollback.
+The SPU2 fingerprint was `64EFDF5544AA83C0` with sample-exact rewind
+on all three. Windows repeated the concurrent synthetic PAL preparation.
+Linux and macOS repeated synthetic USA/PAL preparation, rejected a
+direct launch of the unprepared region and reused USA/PAL/USA. The
+signed Mac apps matched between the mounted DMG and unzipped copy.
+The [verification job](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088125857/job/161065038658)
+verified all six checksums, icons, ZIP profiles, 242 shared runtime
+inputs and the public `main` attestations against the full commit
+`5458df5aea04fa9312e35c1e5cb7e55e823f163b` and run `52088125857`.
+
+The independent local check verified archives `17967911909`,
+`17967807391` and `17967719422` and the six package checksums. The
+profiles and 242 runtime inputs matched across the packages. The
+embedded revision was `6fb604a36f7d`. All six provenance records
+identified the same commit and run as the hosted verifier. The local
+Windows profile test exercised both regions and all seven options in
+4,320 combinations with the setup and game processes stubbed.
+The Linux retail test will use AppRun and the AppImage to inspect each
+disc, compare the serial, version, video standard and extracted ELF
+digest, then exercise clean setup and a separate copy of the `419b494`
+profile. The original installations and saves stay outside the test
+profile. Retail setup and rollback on these packages are still pending.
+
 For a private Mac install test, mount the DMG read-only and unpack the
 matching ZIP with `unzip`. Set `CMAKE_PREFIX_PATH="$(brew --prefix sdl2)"`
 in the environment. Pass the two executable paths, not the bundle folders:
@@ -2806,6 +2942,95 @@ correlation changed 40 outputs. Moving the selected window by one
 frame failed 300/300 comparisons. The test ran under AddressSanitizer
 and UndefinedBehaviorSanitizer on Linux.
 
+**Device phase boundaries.** The [wider sweep](https://github.com/PipeKnight/tourist-trophy/actions/runs/52088922925/job/161062800501)
+kept the 120 original pairs and added 564, including device requests
+one sample before, at and one sample after both a refill and the
+32 ms stall boundary. It excluded phases that put a prelude request
+after the next simulated push. The 32 ms version failed 84 of the
+new pairs: 64 exceeded 20 ms of paired drift, and 104 of 1,128
+individual streams changed samples. Checking only the difference
+between a pair misses the cases where both streams shift equally.
+
+The [40 ms trial](https://github.com/PipeKnight/tourist-trophy/actions/runs/52089167887/job/161063592848)
+changed when the copy path requires a whole new 1,024-frame block.
+The slowdown threshold stayed at 32 ms. All 684 pairs matched the
+entire generated stereo input at both output taps, including 13,680
+anchors. On all 732 returns from consecutive copying to normal
+speed, the nominal position resumed at the audible position. The
+worst paired span was 1.513 ms. In individual runs, the largest
+range between the first and last of ten anchors was 16.846 ms.
+All 150 transition checks passed again. These 480-field simulations
+do not establish full-length movie sync or the safety of a second
+interruption. Neither trial is in the packaged mixer.
+
+**Second interruption after a 49 ms pause.** The [first refill sweep](https://github.com/PipeKnight/tourist-trophy/actions/runs/52089426727/job/161064456208)
+tested 2,816 schedules on each mixer, varying stereo polarity, gap
+history, request phase, queue depth, refill size, second delay and
+request spacing. All three produced 86 underruns and 279,552 missing
+stereo frames. The 32 ms trial ended slower than stock in 37 cases;
+the 40 ms trial did so in 39. Both failed. The [detailed trace](https://github.com/PipeKnight/tourist-trophy/actions/runs/52089626048/job/161065091989)
+placed every slower result in the 20 ms second-delay group. In 24 of
+the 39 cases the entire audio still matched the input. In the 4,736
+frame, phase 511, 960-frame refill example the nominal tempo at tick
+50,495 was 0.992569 and the audible offset was zero. In the 3,712
+frame example with 928 new frames, both stock and trial had already
+changed the output at stereo frame 67,604. The nominal position and
+the samples need separate checks even after one second of recovery.
+
+**Recovery with a full queue.** [Skipping smoothing](https://github.com/PipeKnight/tourist-trophy/actions/runs/52089814459/job/161065701871)
+when the audible queue recovered reduced the 39 slower results to 12.
+[Ignoring old gaps](https://github.com/PipeKnight/tourist-trophy/actions/runs/52090026033)
+with only a block plus the search reserve cleared those 12 but failed
+60 of the earlier 1,800 cases. Underruns rose from 244 to 256 and
+missing stereo frames from 1,148,928 to 1,233,920. Reject that change.
+
+[`9a0d8fb`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52090228797/job/161067043309)
+also required the mixer's 60 ms target (2,880 frames) before bypassing
+the historical gap guard. The separate frame clock still steers to
+90 ms. All 2,816 cases had no additional losses or slower final tempo.
+The stock and trial totals were both 86 underruns and 279,552 missing
+frames. The exact streams increased from 89 to 180.
+
+`e07eebc` used one generator for the entire virtual suite.
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52097349111/job/161089995040),
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52097349111/job/161089995292)
+and [macOS arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52097349111/job/161184262702)
+passed the 1,800 and 2,160 schedules after both 32 and 64 priming
+requests, including 432/432 short retries with exact PCM. All three passed
+30 rewinds per mixer per warm-up, 104 steady runs, eight startup cases,
+136 stalls, 24 size changes and flushes, 340 double ring wraps, 70
+paired interruptions and 2,816 first-refill schedules. The 684 pairs
+had zero changed anchors, sample mismatches or shifted final positions.
+The largest paired span was 0.759 ms and the largest individual span
+was 16.372 ms. The first Mac job expired waiting for a runner. The
+retry used Apple Clang 17.0.0. All 150 transitions passed and
+300 shifted windows were rejected. The paired interruptions still
+include the known loss at 5×. This remains an experiment.
+
+**46-second virtual clock.** The [long test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52098477462/job/161093614861)
+ran 2,300 fields at 50 Hz with 30 synthetic pushes per field, a
+48 MHz clock and one 512-frame anchor each second from fields 500
+through 2,250. It varied the stereo signal, initial device phase,
+producer work and a longer active interval at 763. The delayed runs
+held field 832 for 2,312 sample ticks after production (48.167 ms).
+The following fields used the original clock deadlines. The test
+measured the full range of the difference between device and frame
+clocks within each run. It checked the rest of the samples too.
+
+| Mixer | Delayed wake | Exact streams | Shifted anchors | Runs above 20 ms | Worst range |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Packaged policy | No | 144/144 | 0 | 0 | 3.231 ms |
+| Trial | No | 144/144 | 0 | 0 | 3.231 ms |
+| Packaged policy | Yes | 32/144 | 3,248 | 112 | 47.918 ms |
+| Trial | Yes | 144/144 | 0 | 0 | 3.433 ms |
+
+Neither mixer lost an anchor or ran dry in this experiment. The
+trial matched all 10,368 anchors and ended each stream at the correct
+source position. The test uses a simulated wake and regular device
+requests. It cannot establish the Windows driver's actual callback
+times. Check the original PAL recording and a new pair of retail boots
+before adopting the trial.
+
 **Separate PAL underrun at 1546.** A streaming comparison of the two
 Windows WAV files found an identical prefix of 1,551,872 stereo frames,
 then 2,560 zero frames in `heard.wav`. From device frame 1,554,432 all
@@ -2928,6 +3153,525 @@ This endpoint comparison uses fixed push times. Only a timed run can
 check the full drift range with the frame timer responding to the queue.
 No new default follows from the model.
 
+#### PAL clock after two interruptions
+
+The [first comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52129189224/job/161191776652)
+used 2,300 fields and one device clock throughout. It varied the wake
+at 832 and split production at 1546 with 115.122 ms between pushes
+six and seven. The last push was followed by another 150 or 224.632 ms
+pause. With the longer pause, the trial at 5.5× lost sound in all 128
+cases. The shorter grouped test above did not predict these losses.
+The comparison also exposed a duplicate 512-frame antiphase sample
+at field 1050. Unsigned multiplication wrapped and produced the same
+snippet 7,461 frames later. The checker rejected both matches.
+
+The [second comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52130107457/job/161194693835)
+reduced the sample index modulo 31,001 before multiplication. It kept
+both clock resets fixed at 1546 and 1547 and varied how much of the
+second pause `note_wait()` excluded from the producer's running time.
+Each group of 64 used eight device phases, two producer workloads,
+two stereo signals and either an ordinary or a delayed wake at 832.
+Both taps matched the last 8,192 stereo frames at the reported cursor
+in every run. Only anchor 1550 could be missing, during stretching.
+The clock range uses all 35 or 36 unique matches on both taps.
+
+| Mixer, 224.632 ms pause | Excluded fraction | Underruns / 64 | Above 20 ms / 64 | Worst drift |
+|---|---:|---:|---:|---:|
+| Stock 5× | None | 56 | 48 | 124.065 ms |
+| Trial 5× | None | 64 | 32 | 81.788 ms |
+| Trial 6× | None | 0 | 32 | 125.478 ms |
+| Trial 8× | None | 0 | 32 | 132.653 ms |
+| Stock 5× | Half or all, each | 56 | 32 | 54.444 ms |
+| Trial 5× | Half or all, each | 64 | 0 | 15.721 ms |
+| Trial 6× | Half or all, each | 0 | 0 | 13.071 ms |
+| Trial 8× | Half or all, each | 0 | 0 | 8.533 ms |
+
+At 5× the trial lost 163,840 stereo frames per group, compared with
+135,168 on stock. All 576 shorter controls on the trial avoided both
+underruns and drift above 20 ms. The longest range was 18.845 ms.
+Every injected long frame still violates the separate 100 ms limit.
+These synthetic inputs do not identify the actual Windows wait.
+
+**Longer rate estimate.** [Two further trials](https://github.com/PipeKnight/tourist-trophy/actions/runs/52130859488/job/161197139276)
+checked one second of production when the half-second rate fell below
+0.98 after an active interval of at least 100 ms. The second trial
+also delayed use of the extra stretch reserve until 75 ms after the
+last push. At 6×, both avoided silence and kept drift within 20 ms in
+384/384 cases each. With the delay the worst ranges were 12.792 ms
+for the shorter pause and 4.370 ms for the longer one. Both trials
+still lost 2,560 frames per long pause at 5×.
+
+**Sustained load rejected the delayed reserve.** [The next test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52131279738/job/161198496634)
+fed four seconds at 25, 40, 46 or full regional FPS, then five seconds
+at full speed. It held production times fixed, without frame clock
+feedback. Each mixer saw 1,536 schedules across PAL and NTSC.
+
+| Policy | Underruns | Missing stereo frames | Largest queue after two seconds |
+|---|---:|---:|---:|
+| Stock 5× | 64 | 276,480 | 248.958 ms |
+| Trial 6× | 32 | 118,784 | 252.271 ms |
+| Longer estimate 6× | 32 | 118,784 | 171.583 ms |
+| Longer estimate and 75 ms delay, 6× | 32 | 135,168 | 170.688 ms |
+
+The delay added 16,384 silent frames in 32 schedules relative to the
+longer estimate alone. Against stock, 208 schedules worsened on at
+least one measure: 182 final queue readings, 26 tempo RMS errors,
+one mean tempo error and one peak queue reading. Counts overlap.
+All runs ended at normal tempo. Fixed production at real time does
+not drain an excess queue once playback reaches normal speed. The
+final queue test still failed. Neither change is in a package.
+
+**Recovery with frame steering.** A [separate comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52131941271/job/161200621524)
+kept the same four seconds of load and then used the 90 ms target
+and ±1% clock adjustment for 15 seconds. The stock and delayed-reserve
+peak queues fell from 198.833 and 171.750 ms at five seconds to 106.500
+and 97.188 ms at 15 seconds. No end queue exceeded 120 ms. Against
+stock, 26 delayed-reserve cases and 23 longer-estimate cases still
+worsened during the load. For example, at 46 FPS on PAL with an
+initial queue of 4,352 frames, device phase 192 and a 150 ms pause,
+the delayed reserve raised RMS tempo error from 0.060314 to 0.063922.
+The delayed reserve also retained the 32 additional half-block losses
+compared with the longer estimate. The regression check failed.
+
+**Two causes at 46 FPS.** [The instrumented comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52132696794/job/161203036178)
+placed all 26 regressions in PAL at 46 FPS. In 25 of those schedules
+the gap guard limited tempo on both mixers. The 960-frame bursts
+arrive every 1,043 audio ticks, while the device requests 1,024.
+For phase 192 and a 150 ms pause, two requests in the measured two
+seconds had no intervening burst. At tick 185,536 the next burst was
+17 ticks away. The delayed reserve still budgeted the full 1,043.
+With 51.906 ms queued, that lowered requested tempo from about 0.929
+to 0.609289. The next request was 0.927495, but smoothing held the
+actual tempo to 0.651474.
+
+The next trial removed the 75 ms delay and reserved the remaining
+interval, with a minimum of one 512-frame hop, during slow production
+with short gaps and an on-time producer. A [separate check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52132998434/job/161203997084)
+reconstructed 94 requests on each of four mixers and rejected ten
+mutations per mixer. RMS tempo error for that schedule fell to
+0.014171. The mean advance of the selected source windows was
+0.930332 per output frame. Individual WSOLA windows can overlap;
+their advance differs from the smoothed tempo.
+
+The two remaining failures against stock both had 3,712 frames
+queued initially, phase 1 and a 225 ms pause. Neither used the gap
+guard during the measurement. In the paired case the producer
+estimate was still 0.400932 after six regular intervals at 0.920422.
+The [next experiment](https://github.com/PipeKnight/tourist-trophy/actions/runs/52133265613/job/161204864727)
+used those six intervals when their durations agreed within 5% and
+the sample counts matched. After two seconds of load the paired
+case's peak queue fell from 164.146 to 77.147 ms. No measure worsened
+against stock in the 1,536 schedules. The 32 underruns and 118,784
+silent frames in the stress inputs remain.
+
+**Pause during slow production.** A [second workload](https://github.com/PipeKnight/tourist-trophy/actions/runs/52133472959/job/161205536062)
+started at 40 or 46 FPS, paused after three seconds and resumed at
+full speed for five seconds. It covered both regions, four device
+block sizes, four phases, both signals and delays of 0–150 ms.
+All 640 schedules on each mixer played without underruns or drops.
+The six-interval trial still failed 32 cases: the end queue exceeded
+both 120 ms and the stock result. The failure was excess latency.
+
+**Returning to full speed.** When six regular production intervals
+showed more than 1.1 times normal speed, the next trial let playback
+return to normal despite a low half-second estimate. The two
+comparisons on `688b1a1` used the same reference mixer and criteria:
+
+| Linux virtual device workload | Schedules | Worse than stock | Largest end queue |
+|---|---:|---:|---:|
+| [Slow before pause, five seconds to recover](https://github.com/PipeKnight/tourist-trophy/actions/runs/52133735735/job/161206376335) | 640 | 0 | 97.354 ms |
+| [Pause before load, 15 seconds to recover](https://github.com/PipeKnight/tourist-trophy/actions/runs/52133735606/job/161206375981) | 1,536 | 0 | 85.604 ms |
+| [Fixed production, five seconds to recover](https://github.com/PipeKnight/tourist-trophy/actions/runs/52134214050/job/161207901701) | 1,536 | 0 | 138.250 ms |
+
+With steering, the peak after five seconds in the second row fell
+from 170.146 to 98.354 ms. Fixed production could still leave over
+120 ms queued. Both 1,536-case tests recorded 32 underruns and
+118,784 silent stereo frames on the trial, compared with 64 and
+276,480 on stock. Worst RMS tempo error during sustained load fell
+from 0.067165 to 0.022076.
+
+[Linux `84243e5`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52134214050)
+also ran the existing tests on the same temporary mixer. Both warm-ups
+passed 432/432 short retries with exact PCM. The 1,800, 2,160 and
+2,816 refill schedules found no new losses or slower recoveries.
+All 684 paired trajectories retained the intended samples and positions.
+The worst individual clock range was 16.372 ms. The two-interruption
+test matched both 8,192-frame tails in all 1,152 cases. At 6×, all
+384 avoided silence and drift above 20 ms (worst 18.416 ms). At 5×,
+only 192 did. The artificial stalls themselves still exceed the
+100 ms limit. No change has been applied to the distributed mixer.
+
+[Windows `ffe9800`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52134842088/job/161209872341)
+used LLVM-MinGW 23.1.1. The generated header and source matched Linux.
+The same tests passed, including 150 transitions with 300 negative
+controls, both sets of 432 exact short retries and all 384 clock
+trajectories at 6×. The fixed and steered load tests reproduced the
+same queue peaks and missing samples.
+
+[Apple Silicon `ffe9800`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52134842088/job/161222614619)
+passed all eleven workloads on macOS 15 with Apple Clang 17.0.0
+targeting arm64. The generated source digest matched Linux and Windows.
+Both sets of 432 retries were sample-exact. The same 32 low-queue
+failures occurred with 118,784 missing stereo frames per load suite.
+The runner tested synthetic audio only. Retail setup and gameplay
+on this platform remain open.
+
+**Uneven production.** [Varying the intervals](https://github.com/PipeKnight/tourist-trophy/actions/runs/52135480672/job/161211936864)
+by ±2 ms exposed four new regressions. Alternating the sample count
+by ±32 stereo frames alone exposed none. Varying both exposed three.
+All seven were larger mean tempo errors at 46 FPS in PAL. The test
+kept the duration and sample count per pair constant. A six-field
+check requiring nearly identical individual intervals could miss
+that steady average.
+
+[Three pairs of fields](https://github.com/PipeKnight/tourist-trophy/actions/runs/52136214093/job/161214307865)
+instead gave zero regressions against stock in all 4,608 schedules.
+Each pair had to agree with the six-field average within 5% for time
+and 2.5% for sample count. Individual fields still had limits of 25%
+and 12.5% respectively. The worst RMS tempo error was 0.053717.
+Each group of 1,536 still had 32 underruns and 118,784 missing stereo
+frames. This variant needs the other workloads and real recordings.
+
+**When the virtual device runs out of samples.** In the first
+[paired-field comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52137813488/job/161219471943),
+the estimate incorrectly assumed that every phase had two plain
+requests before slowdown and omitted the extra field between pauses.
+The source passed the short retries, 684 clock pairs, the long
+clock and all 384 two-pause trajectories at 6×. The load model failed.
+
+The [corrected calculation](https://github.com/PipeKnight/tourist-trophy/actions/runs/52139017281/job/161223310201)
+matched all 32 underruns and all 118,784 missing stereo frames at 6×,
+both with and without clock steering. All had 3,712 frames queued,
+a 225 ms pause and the first request one sample tick after production.
+The second request arrives at tick 1,025, before the 22 ms late-push
+threshold. The two plain requests leave 1,664 frames. The lower search
+bound must stay at or below `head − 1024`, leaving 1,280 frames of
+nominal progress before the last step can start. At 6×, 16 steps fit;
+the single pause needs 18. For the double pause, one field at tick
+5,526 raises the minimum tempo for two requests. Applying the existing
+150 ms smoothing reproduces the partial final block. In both cases
+the calculation includes the wait for a 2,400-frame refill.
+
+The same source at **7× during stalls** avoided all missing frames in
+both sets of 1,536 schedules. The largest end queue was 85.604 ms
+with steering and 135.917 ms with fixed deadlines. All fixed cases
+above 120 ms followed a 25 FPS load. No comparison regressed against
+stock, including the 640 pauses after slow production. The separate
+[uneven production step](https://github.com/PipeKnight/tourist-trophy/actions/runs/52139371373/job/161224449182)
+found no losses or regressions in 4,608 cases at 7×; the largest RMS
+tempo error was 0.053799. The clock step in that job failed during
+test generation, before the compiler ran.
+
+The [corrected clock test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52139950675/job/161226316209)
+ran 384 trajectories at each limit. No run exhausted the queue or
+exceeded 20 ms of drift. The worst measured ranges were 14.623 ms at
+6.75×, 10.767 ms at 7× and 12.170 ms at 7.25×. Every run matched both
+8,192-frame tails. The only unmatched anchors were at field 1550,
+during recovery (624 of 1,152 runs, including 192 at 7×). These
+results measure synthetic audio under forced stalls. They cannot
+establish real-time playback or explain why the host stopped.
+
+**Rechecking short interruptions with the actual playback limit.**
+The default `Test` constructor in the earlier short tests still used
+5×. With the paired mixer at 7× and scale recovery enabled,
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52140918438/job/161229438509),
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52140918438/job/161229438579)
+and [macOS arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52140918438/job/161229438198)
+each found **31 slower endings among 1,800 first refills and 24 among
+2,160 subsequent refills** after 32 warm-up blocks. There was no
+additional silence. All 432 short retries still matched exactly.
+All 684 clock pairs retained the correct samples and the 288 long
+trajectories passed. The first failure stopped the 64-block comparison.
+
+A [separate comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52141876323/job/161232494039)
+reproduced both counts, then found 26 and 30 slower endings respectively
+after 64 blocks. A trace of the 4,096-frame case with a 32-frame first
+refill and a 60 ms pause showed a second slowdown 1,047.667 ms into
+the test. The latest push was only 18.667 ms old and the producer rate
+estimate was 1.804×. A historical 61 ms interval still selected the
+40 ms reserve. Subtracting the 38.667 ms floor from the 77.333 ms
+queue gave a requested tempo of 0.966667. In the other trace, the
+same calculation gave 0.963750 for a 77.217 ms queue.
+
+The next experiment keeps the full history. With a healthy producer,
+a historical gap of at least 40 ms, a push less than 22 ms old and
+at least 60 ms queued, it caps the historical reserve at the larger
+of one callback and 20 ms. All four comparisons against stock then
+had zero slower endings and zero new losses. No case lost more samples
+than the previous 7× trial. This comparison checks recovery one second
+after refill. It does not certify playback on a real device.
+
+**A second pause during recovery.** In a [separate Linux comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52142928784/job/161235844528),
+the producer paused for 60 ms, supplied 1, 3, 6, 12, 24 or 48 fields,
+then supplied 0, 32, 480 or 928 frames before another delay of 0, 100,
+150 or 225 ms. The two signals, three starting depths and six device
+phases gave 3,456 schedules per mixer. Stock lost 41,984 stereo frames
+in 16 underruns, all at 225 ms. Both 7× trials had zero losses. The
+earlier trial still finished below the stock tempo twice after a 100 ms
+delay. The fresh-input rule resolved both cases.
+
+That rule [failed a separate test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52142251235/job/161233687427).
+With the explicit 5× limit and the irregular callback schedule, the
+queue no longer matched the recorded recovery after the long outage.
+The short retries passed twice (432/432 each), as did the 2,816
+boundary cases, 684 clock pairs, 288 long trajectories and 4,608
+irregular workloads. The 7× recovery clock passed all 384 cases
+with worst drift 16.003 ms. Fixed production reached a final queue of
+141.333 ms, compared with 85.563 ms with timing feedback.
+
+The [diagnostic run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52143220689/job/161236781007)
+showed why a check on the previous tempo alone failed. At 386 ms in
+the model, the queue held 66.635 ms, the last push was 11.202 ms old
+and the tempo was 1.0. The stretcher still had an active WSOLA search.
+While waiting for enough audio to restart, the device publishes 1.0
+without pulling any samples. Releasing the reserve at tempo ≥0.90
+left 49.333 ms at the fourth marker instead of 51.719 ms and
+61.333 ms at the last instead of 79.963 ms. That variant failed.
+Waiting for plain playback preserved all 70 paired results and passed
+both sets of 1,800 and 2,160 refills. These times describe the model;
+no callback timestamps were recorded during the original outage.
+
+**Plain playback before releasing the reserve.** All 13 suites passed on
+[Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52143478238/job/161237616223),
+[Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52144640354/job/161241274600)
+and [macOS arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52144640354/job/161241274264).
+The Windows and Mac workflow at `fc49610` used the same `fe9235d` mixer digest
+`d2589191e52c6dba8d39acf5436f63aeaabf80de4623dc49ffb85ee3bd6c576f`.
+It checked the active WSOLA search directly. All 70 paired results matched
+the control, including the 5× queue fit. Repeated interruptions caused
+no losses or slower endings in 3,456 cases. The 2,816 boundary cases
+had zero losses, and all 432 short retries matched the input at each
+priming length. Both priming lengths passed 30 rewinds on each mixer.
+
+The 684 feedback pairs had no changed anchors or final offsets. The
+largest paired span was 0.948125 ms. The 288 long runs matched every
+anchor, with a worst delayed drift of 3.662 ms. All 150 crossfade
+transitions passed, and the checker rejected all 300 shifted windows.
+The 104 steady rates, eight startups, 136 stalls, 24 size changes and
+flushes, and 340 double ring wraps passed. Both sets of 1,536 load
+changes, the 640 slow-pause cases and 4,608 uneven schedules showed
+no regression. Final queue peaks were 135.917 ms at fixed cadence
+and 85.604 ms with feedback.
+
+All 384 two-interruption trajectories at each limit passed the audio
+and drift bounds. Worst drift was 14.623, 10.767 and 12.170 ms at
+6.75×, 7× and 7.25×. Both 8,192-frame tails matched in each run.
+624 missing anchors were all at field 1550. The injected delays still
+fail the frame-time criterion. The earlier fresh-input variant failed
+on Linux; its pending Windows and Mac jobs were cancelled.
+
+#### First refill after a second delay
+
+The [independent check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52145138890/job/161242904359)
+compared the predicted first silent callback, first missing 512-frame
+hop, total silence and first resumed callback with the C++ mixer.
+All 7,200 outcomes matched: two mixers, two priming lengths and 1,800
+schedules. Each schedule started with a 49 ms pause. Results per
+priming length were identical:
+
+| Mixer | Underruns after a second pause of 100 / 150 / 224 ms | Missing stereo frames | Outages starting at or after the second refill |
+| --- | ---: | ---: | ---: |
+| Stock 5× | 2 / 32 / 210 | 1,148,928 | 14 |
+| Trial 7× | 0 / 0 / 56 | 244,736 | 2 |
+
+Neither mixer lost samples at 20 or 60 ms. For the trial, starting
+depths of 3,712, 4,096, 4,736 and 5,120 stereo frames accounted for
+34, 12, 0 and 10 failures respectively. Queue depth alone cannot
+predict survival: a deeper queue can spend another full block at
+normal speed before slowing down. The first-refill check measures an
+improvement, with a residual failure in 56 of 1,800 schedules. The
+separate 2,160-case refill suite had no losses on the trial.
+
+**Could an earlier slowdown avoid those 56 losses?** An additional
+3,456 schedules varied the queue, phase, producer gap, callback
+spacing, signal and delay before a single field. Each continued
+with regular production for a second. The `fe9235d` control played
+1,976 streams without changing any samples. A new mismatch means
+that a stream that used to match the input changed. Counts below
+use 64 priming blocks. All variants were private test copies.
+
+| Policy | First refill: dry / missing frames | First refill regressions | New mismatches on short delays | Slower endings on short delays |
+|---|---:|---:|---:|---:|
+| Plain-playback guard, `fe9235d` | 56 / 244,736 | — | — | — |
+| Earlier slowdown to 1/5 | 2 / 5,120 | 0 | 22 | 0 |
+| Earlier slowdown to 1/7 | 0 / 0 | 0 | 22 | 3 |
+| Cancel at the historical gap plus search reserve | 18 / 79,872 | 12 | 1 | 3 |
+| Cancel with one search window available | 102 / 657,408 | 96 | 6 | 23 |
+
+Both [early slowdowns](https://github.com/PipeKnight/tourist-trophy/actions/runs/52147310388)
+changed two streams with no added field delay. At a starting depth
+of 3,712, the next request came just 18 ms after the first. The first
+sample difference with the 7× limit was at stereo frame 67,621.
+The [cancellation tests](https://github.com/PipeKnight/tourist-trophy/actions/runs/52147619915)
+also show why a total count alone is insufficient: the first rule
+matched 1,976 streams overall but lost a previously exact stream with
+a 20 ms delay. All four policies failed the comparison.
+
+The [next comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52148091155)
+remembered the last push and queue head when the slowdown started.
+Triggering only between 18 and 24 ms preserved all previously exact
+streams and added one. Ten underruns remained, totaling 54,272 missing
+frames. Allowing a second opportunity after 32 ms prevented all ten
+but again lost an exact stream. Requiring at least 512 new frames
+gave the same result. The failed case started with 5,120 queued frames,
+an 18 ms request interval and a 20 ms field delay. Its first changed
+stereo frame was 68,655.
+
+[Releasing the reserve on a full block](https://github.com/PipeKnight/tourist-trophy/actions/runs/52148360167)
+avoided losses in the 1,800 refill cases and preserved every previously
+exact stream in the original 3,456 short-delay cases. One or two runs,
+depending on the guard, still ended with a lower reported tempo.
+
+[A wider test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52148637165)
+added 4,608 combinations of nearby phases, spacing, delays and depths.
+Each row covers 8,064 schedules. A slower ending means the last
+reported tempo was below both 0.999 and the stock result. The sample
+comparison covers the entire output after priming.
+
+| Mixer | Priming blocks | Exact streams | Previously exact stock streams lost | Slower endings vs stock |
+|---|---:|---:|---:|---:|
+| Stock | 64 | 3,994 | — | — |
+| Plain-playback guard | 64 | 4,431 | 0 | 203 |
+| Earlier reserve, `3d080af` | 64 | 4,424 | 7 | 198 |
+| Stock | 32 | 3,957 | — | — |
+| Plain-playback guard | 32 | 4,399 | 0 | 192 |
+| Earlier reserve, `3d080af` | 32 | 4,394 | 5 | 192 |
+
+The earlier reserve avoided every first-refill loss at both priming
+lengths. All 12 new mismatches occurred in the additional schedules:
+two at 128 ticks of delay and ten at 384 ticks (8 ms). Some slower
+endings still had exact samples. A final tempo reading alone cannot
+establish that a splice was audible.
+
+The [next comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52149180508)
+used 2,688 frames (one request plus the search window) as the threshold
+for cancelling a provisional slowdown, returning to plain playback,
+or both. All three avoided dry requests in the 1,800 refill cases
+after each warm-up. They lost respectively 42/41, 22/22 and 57/58
+previously exact streams over the 8,064 short-delay cases (64/32
+priming blocks). The first also had 198/192 slower endings than stock.
+The other two had none.
+
+[Six consecutive fast fields](https://github.com/PipeKnight/tourist-trophy/actions/runs/52149860878)
+also avoided losses at refill and slower endings. The three variants
+still lost 22/22, 20/22 and 20/22 previously exact streams. Both
+comparisons gave the same new mismatch counts against stock and the
+plain-playback guard. None of these variants passed.
+
+[One hop of reserve](https://github.com/PipeKnight/tourist-trophy/actions/runs/52150391626/job/161259714755)
+keeps 2,176 stereo frames available before a plain read after six
+regular fields. It tied two smaller reserves on both warm-ups: zero
+losses in 1,800 first-refill schedules and no new PCM mismatches or
+slower endings against either stock or `unity` in 8,064 jitter tests.
+With 64 priming blocks, 2,041/3,456 and 2,625/4,608 streams matched
+the input exactly. With 32, the counts were 2,041 and 2,621. The
+largest of the three reserves went forward for further tests.
+
+The [extended check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52151648139/job/161263723987)
+varied the time of the second request by one sample tick and repeated
+the comparison eight requests after the original endpoint. Of 7,776
+schedules, 3,645 were sample-exact at both endpoints with `hop`.
+Stock went from 2,944 to 2,924 and `unity` from 3,617 to 3,605.
+No formerly exact stream regressed and neither comparison showed a
+slower ending. Peak queue at the two checkpoints was 101.104 ms.
+An earlier build used the wrong include path and failed to compile.
+
+The [first full run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52150968068/job/161261549911)
+passed 12 of 14 Linux suites. Fixed and steered load both stopped
+before comparison because the test generator called its own replacement.
+The [retry](https://github.com/PipeKnight/tourist-trophy/actions/runs/52152541028/job/161266589825)
+supplied the already verified header and source together. All 14
+suites passed. Peak ending queues were 135.917 ms with fixed pacing
+and 85.604 ms with steering.
+
+**Pause inside a field.** A [separate comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52152837662/job/161267527953)
+stopped production after the first 32 stereo frames of the next field.
+All 5,832 schedules reached the intended queue depth. `hop` ran dry
+in 144 of 972 cases at 150 ms. At 2,176 queued frames, after six fast
+fields, a full-speed request left only 1,152 frames. With 32 priming
+requests, a 21 ms historical gap and phase 1, this caused 3,072
+missing stereo frames where both controls had uninterrupted sound.
+Reject `hop`. The additional loss affected 200 schedules against
+stock and 312 against `unity` across the 150 and 224 ms pauses.
+
+The [completed-field trial](https://github.com/PipeKnight/tourist-trophy/actions/runs/52153155504/job/161268569461)
+recorded the sample count at the last regular field boundary. New
+samples invalidated that estimate until the next complete field.
+At 150 ms it had zero dry requests, compared with 72 on stock and
+zero on `unity`. At 224 ms, 144 cases still ran dry, losing 454,656
+frames in total, the same as `unity`. Across all pauses, 1,018
+streams were sample-exact, compared with 861 on stock and 928 on
+`unity`. Neither comparison lost a formerly exact stream or showed
+a slower ending.
+
+**Pause after a complete field.** Moving the next request to either
+side of 18, 22, 32, 40 and 50 ms exposed another failure in
+[`field`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52153661548/job/161270200645).
+The device had already consumed a block since the last write. For
+240 of the 4,860 schedules with a 150 ms pause, `field` ran dry
+where `unity` did not. Across 19,440 schedules the trial lost more
+samples than stock in 320 cases and more than `unity` in 624.
+All regressions occurred at ages of 863–865 or 1,055–1,056 sample
+ticks. Reject `field`.
+
+[`arrival`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52154073719/job/161271543349)
+required a new write since the last device request. It passed the
+5,832 partial-field and 19,440 complete-field comparisons. On the
+latter it ran dry 300 times, all at 224 ms, with 1,136,640 missing
+stereo frames and 4,326 exact streams.
+
+**Shrinking queue.** A producer that supplies 960 samples every
+1,024 ticks falls behind by 64 samples per device request. Its
+active time excludes the pacing wait. A [further 6,912 schedules](https://github.com/PipeKnight/tourist-trophy/actions/runs/52154534672/job/161273030163)
+stopped after 128, 480, 928 or 960 stereo frames. `arrival` lost
+more samples than stock in 224 cases and more than `unity` in 500.
+After 20 fields, with 3,712 initial frames and a 21 ms historical
+gap, one 480-frame refill left 1,952 queued frames on `arrival`
+and 2,321.46 on `unity`. With phase 1 and a 224 ms pause this
+produced 3,072 silent frames on `arrival` and none on `unity`.
+Reject `arrival`. The earlier [16 Linux tests of `field`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52153387995/job/161269313936)
+also completed successfully. They did not cover pauses after a full field.
+
+**Supply measured in elapsed time.** [`supply`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52154837150/job/161273997440)
+included pacing waits when checking the six latest intervals. The
+generated source pair had SHA-256
+`434c172ece4f8ee039c5553794aad07554f20e64fe6dde3cec25eb5a01826d71`.
+On the 6,912 declining queues it matched `unity` for dry events
+(44 at 150 ms, 672 at 224 ms) and missing stereo frames (2,414,592).
+It preserved exact output on 848 schedules, up from 720. The partial
+and complete field tests recorded 144 and 300 dry events respectively,
+all at 224 ms. Neither control lost a previously exact stream to the trial.
+The [state checks](https://github.com/PipeKnight/tourist-trophy/actions/runs/52155254625/job/161275325193)
+covered 24 thresholds and partial writes plus 24 flush and rewind
+cases including the first audio after reset.
+
+With the same generated source, [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52156082242/job/161277980190)
+completed the other 12 suites. [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52156082242/job/161277980212)
+and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52156082242/job/161277979822)
+each passed all 19, including 432/432 exact short retries per warm-up.
+The worst clock ranges at 6.75×, 7× and 7.25× were 14.623, 10.767 and
+12.170 ms. These measurements use synthetic clocks.
+
+**Reject `supply` on small rate changes.** [25,920 additional schedules](https://github.com/PipeKnight/tourist-trophy/actions/runs/52156284571/job/161278637032)
+kept the device period fixed at 1,024 ticks. With 960 samples every
+979 ticks, the incoming rate exceeds 98% while the queue still shrinks.
+The trial lost more samples on 31 schedules against stock and 84 against
+`unity`. At 980 ticks there were no regressions. After slower production
+and six real-time fields, one case lost 2,560 frames against stock.
+After seven fields there were 40 additional losses against `unity` and
+four previously exact streams changed against both controls even with
+zero pause. Counts across controls can overlap.
+
+The [focused comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52194476800/job/161401599716)
+reproduced four cases. At tick 20,481 in the 979-tick test, all three
+mixers requested tempo 0.952381 with 2,816 queued frames. `supply`
+overrode that to 1.0. By the 128-frame partial write the trial had
+1,600 frames left versus 1,969.46 on `unity`; it lost 4,096 frames.
+In the six-field case both trials overrode 0.985507 at a queue of
+2,944, even though the fast-cadence marker was clear. This implicates
+the earlier refill rule too. The Windows movie, actual device timing
+and any retail mixer change remain open.
+
 **Recovery after the earlier splice at 832.** With the measured
 1,675-frame PCM delay and full 1,024-frame blocks, the queue after
 `b` blocks should be `4736 + 32 * pushes - 1024 * b + 1675` stereo
@@ -2999,7 +3743,28 @@ thread once and report simultaneous work on other threads separately.
 5× limit. With 512-frame steps at 48 kHz, only 40 such steps round to
 that duration. One model allocates 17 to the first interruption and 23
 to the second. It predicts that both interruptions start halfway through
-a 1,024-frame request. This is testable against the two WAV files.
+a 1,024-frame request. The device recording confirms this alignment.
+
+The Windows offline check matched SHA-256 for all three PCM streams.
+It compared all 15,870 device requests to the mixer output, including
+half-block returns, and rejected a one-block displacement at both
+restarts. Positions are zero-based stereo frames; the end is exclusive.
+
+| Refresh | Heard start | Heard end | Mixed position | Missing stereo frames | Duration |
+|---|---:|---:|---:|---:|---:|
+| 8337 | 8,007,168 | 8,249,344 | 8,007,168 | 242,176 | 5,045.333 ms |
+| 15764 | 15,393,280 | 15,401,984 | 15,151,104 | 8,704 | 181.333 ms |
+
+Both first requests returned 512 frames. The missing 250,880 frames
+account for the entire length difference. This check locates the
+silence without determining the onset of stretching or its tempo.
+Before 15764, both 8,192 and 65,536 frames gave multiple matches.
+Using 262,144 frames on both taps reached the transition into a
+constant signal. The last 1,018,663 stereo frames from the chip all
+have the same value. They begin at 14,958,841 in `chip.wav`,
+14,978,048 in `mixed.wav` and 15,220,224 in `heard.wav`. The onset
+distinguishes the four candidate prefixes below. Within that constant
+signal, even the fades match with either one-frame displacement.
 
 At 8337, assume a healthy producer and a recent active interval of
 34.2 ms. A 34.20 ms refresh at 8287 included 28.096 ms between two
@@ -3022,8 +3787,11 @@ intervals of 19.45, 19.4, 31.1, 19.7 and 19.75 ms. The nominal cursor
 lags the input by about 347 additional frames before request six. If
 the mixer returns to the original samples on that request, there can
 still be 47,104 uninterrupted frames on both taps. Compare that whole
-segment against source offsets 7,945,877 and 7,945,876. These are
-predictions from the rounded queue, pending a sample comparison.
+segment against source offsets 7,945,877 and 7,945,876. On both
+recordings the 47,104 frames before the proposed 21 hops matched
+only the former offset in the search interval. They end at 7,992,981,
+leaving 3,307 frames. The samples alone cannot distinguish a copy
+from an identical WSOLA output.
 
 The switch on request six has a separate timing check. Assume one
 immediately published request per queue change and recovery toward
@@ -3056,8 +3824,31 @@ Of 100,001 values from 30 to 40 ms at 0.1 µs spacing, these fit all
 Both include 34.2 ms. The ranges depend on the assumed request
 times. They are **not measurements** of the mixer's active interval.
 Even at whole microseconds, some fitting cases change the centre of
-the WSOLA search by one sample. Check the actual selections on both
-audio taps before inferring which queue was present.
+the WSOLA search by one sample.
+
+**Comparison with the recordings.** The same ranges held over all
+1,988 queue readings (lines 256694–258681). From 8287 through push
+seven at 8337, both starting depths fit 1,527 readings. Moving a
+request across the marker at 8290 broke the fit. Only a depth of
+3,307 at the pause matched the preceding 47,104 stereo frames on
+both taps, starting at chip offset 7,945,877. The corresponding depth
+at 8287 was 3,147.
+
+Searching the chip stream from a unique 2,048-frame prefix located
+84 consecutive windows around the first silence. Each tap matched
+86,016 channel values including both fades. The last window before
+silence began at 7,995,224. Playback resumed at 7,995,736, leaving
+552 source frames at the last push before the pause. A single changed
+channel value at restart failed the comparison at each silence.
+
+At exactly 34.2000 ms the model picked 7,995,225 for that last
+window, giving 997 channel differences. Moving the fourth request
+near 8287 from 782.800 to 782.920 ms relative to 871101 s and using
+34.2015 ms matched both taps and all 1,988 readings. On the tested
+grid, 34.2013–34.2016 ms worked with that request time; 34.2017 ms
+also worked at 782.960 ms. These are possible schedules. The
+recordings do not identify the request times or the cause of the
+5.236 s interruption.
 
 At 15764, both of these sequences consume 4,403.2 input frames, leaving
 370.8 or 371.8 frames from starting queues of 4,774 or 4,775:
@@ -3076,6 +3867,23 @@ the 2,688 required for the short-pause guard. With a healthy producer,
 times. The two predictions differ by **4,096 output frames**. With 120
 new pushes, a full-speed restart from the final 512 available frames
 would give 3,328 queued frames at marker 15768 (69.3 ms) in either case.
+
+Only the second sequence, starting with **4,775** queued frames,
+predicts the observed onset. With 19 steps, the preceding 262,144
+frames end at chip position 15,122,169. With 27 they end at
+15,118,073, inconsistent with both candidate queue levels.
+The predicted onset misses by one frame at 4,774 and 19 steps,
+and by 4,096 or 4,097 frames with 27 steps.
+
+Across all 515,947 queue readings, the last 27,343 allow just one
+starting depth for straight playback: 3,328 frames and 827 whole
+advances of 1,024. Including the refill and one request after the
+last marker gives 829 requests. Both taps matched all 829, including
+the fade. Together with the preceding checks this covers all 31,250
+non-missing 512-frame blocks. Under straight playback, the source
+ends at 15,975,328, leaving 2,176 frames and a net shift of 24,672.
+The constant samples cannot prove this interpretation. The log
+allows exactly 200 stretched blocks, including 40 at the limit.
 
 For the sample check, advance the absolute double-precision cursor
 and apply `floor` before subtracting the start of the sample buffer.
@@ -3181,9 +3989,18 @@ search centres across the interval above. At marker 941, queues of
 891,942 and a plain copy from 892,455 or 892,454. The first schedule
 predicts a shift of 473 or 474 stereo frames. The second predicts
 1,497 or 1,498. After that copy, 725 more full requests predict
-3,289 or 3,290 frames before the pause at 1715. Compare the search
-results and all 726 blocks to both recorded taps before accepting
-either explanation. The request times here are examples.
+3,289 or 3,290 frames before the pause at 1715.
+
+All 283 readings around the change allowed both schedules. Comparing
+the recorded audio removed that ambiguity between the two examples.
+The eight-request case with 3,354 frames queued matched both taps
+across all five search grids. The last window started at 891,942,
+then all 726 plain blocks matched the chip stream from 892,454 up to
+1,635,878 (exclusive). Shifting the first plain block by one frame
+either way failed. The net shift was 474 frames, leaving 3,290 queued
+before 1715. Every nine-request grid instead resumed at 893,478.
+The 865 preceding and 725 subsequent whole requests agree with the
+queue readings. The request times remain examples.
 
 Two shorter gaps **without underruns** may account for eight of the
 ten outstanding steps in the 13-step model at 15764. Each push row
@@ -3226,8 +4043,8 @@ formatting to one decimal place, as `PushLog` does.
 Holding the number of pushes fixed, varying the time since the
 last capped request in 1 µs steps gave the following ranges for the
 first recovery request. Each range admits **two** integer positions
-for the centre of the search for its second 512-frame window. Test
-both against the samples.
+for the centre of the search for its second 512-frame window. Both
+positions were checked against the samples.
 
 | Refresh | Starting queue (frames) | Interval matching the readings (ms) | Possible `floor(nom_)` at the second step |
 |---|---:|---:|---:|
@@ -3252,16 +4069,36 @@ in the examples were 1,642,567 and 9,295,918. The same schedules also
 fit eight additional readings after 1715 and nine after 9687,
 including the last push before each predicted change. Moving only the second
 request by ±0.75 ms with unchanged push counts broke 18 of 21
-readings in each case. Check the full intervals and both audio taps
-before accepting either prediction.
+readings in each case.
+
+The full comparison on December 27 covered 309 readings at 1715
+(lines 52936–53244) and 273 at 9687 (300080–300352). At 1715, a
+starting queue of 3,289 placed the device one frame off the block
+boundary. With 3,290, the last window started at 1,642,645. At 9687
+it started at 9,296,121. Both taps matched the stretched windows and
+the next 1,024 plain stereo frames from 1,643,157 and 9,296,633
+respectively. Shifting either copy by one frame in either direction
+failed. Of the examples tested, only final queues of 4,331 and 3,207
+fit both the recordings and the readings. The callback times remain
+modeled.
 
 Together with the 8345 continuation above, the candidate counts at
 1715, 8337, 8345, 9687 and 15764 are **4 + 17 + 2 + 4 + 13 = 40**.
 That gives 20,480 frames, or 0.427 s, consistent with the logged
-0.43 s. Substituting 23 at the last gap gives 0.53 s. Compare both
-audio taps with the original samples, including the transitions into
-and out of each slowdown. Matching the rounded queue and the global
-counter does not establish a unique sequence or explain the stalls.
+0.43 s. Substituting 23 at the last gap gives 0.53 s.
+
+An independent search with the 34.2015 ms example at 8337 recovered
+the windows without supplying their offsets. It matched 61, 464
+and 49 queue readings around 1715, 8337–8351 and 9687 respectively,
+and 8,192, 54,272 and 10,240 channel values per tap. Single-value
+mutations failed. Both endpoints in each recovery interval passed
+the queue test; moving 1 µs outside either endpoint failed. The
+3,289-frame case displaced the device boundary by one stereo frame.
+At 8337, starting with 3,308 instead of 3,307 gave 1,023 differences
+on the first step. At 15764 only 4,775 and three plain requests
+matched the long prefix and the remaining 13 capped steps. This
+accounts for the entire counter under one schedule. The constant
+tail and the unknown callback times still preclude a unique solution.
 
 There is a separate prediction for the end of the race. If the
 device returned to plain playback at 15768 and stayed there, the
@@ -3315,14 +4152,27 @@ returned before the marker. These are host API times, not scan-out times.
 | PAL Motegi 15764 | −336.700 to −327.107 |
 | US movie 2211 | +0.749 to +23.479 |
 
-**Windows Motegi, default submit path.** A tighter check is possible
-for this recording. Its startup log lists the Windows runner and all
+**Windows default submit path.** A tighter check is possible for
+all three recordings. Their startup logs list the Windows runner and all
 `PS2_` settings. There was no `PS2_GPU_SUBMIT_THREAD` override. The
 Windows default in `gpu.cpp` is zero, so the WebGPU call returned
 inside `on_present()` before `gs.cpp` incremented `g_presented`. The
 emulation thread could finish posting `f+2` only after return `f`.
 The more conservative `f+3` bounds above also cover a separate submit
 thread.
+
+Applying `f+2` to all 21,694 returns narrows the three offset
+intervals to 7.831309 ms (PAL movie), 0.437800 ms (Motegi) and
+12.872020 ms (US movie). The following bounds round outwards.
+
+| Refresh | WebGPU return minus audio marker (ms), default Windows path |
+|---|---:|
+| PAL movie 763 | −30.042 to −22.208 |
+| PAL movie 832 | −47.512 to −39.678 |
+| PAL movie 1546 | −223.890 to −216.056 |
+| PAL Motegi 8337 | +0.660 to +1.101 |
+| PAL Motegi 15764 | −336.700 to −336.260 |
+| US movie 2211 | +0.749 to +13.624 |
 
 Two observations suffice to bound the clock offset to a 1.1159 ms
 interval. Return 15764 followed the last audio push of that refresh;
@@ -3335,26 +4185,27 @@ picture two refreshes earlier.
 
 | Refresh | Time inside `post_present()` (ms) | Earlier picture | Minimum time in the post before that return (ms) |
 | ---: | ---: | ---: | ---: |
-| 8344 | 22.20 | 8342 | 21.006 |
-| 8345 | 41.58 | 8343 | 40.411 |
-| 8346 | 42.16 | 8344 | 41.035 |
-| 8347 | 44.71 | 8345 | 43.589 |
+| 8344 | 22.20 | 8342 | 21.684 |
+| 8345 | 41.58 | 8343 | 41.090 |
+| 8346 | 42.16 | 8344 | 41.713 |
+| 8347 | 44.71 | 8345 | 44.267 |
 
 These four posts took 150.65 ms of 176.25 ms across the four refreshes.
-For at least 146.042 ms in total an earlier picture had yet to return.
+The full trace bounds the overlap with outstanding returns to at
+least 148.754 ms, up from 146.042 ms using only the two observations.
 This slowdown followed the 5,236.104 ms gap between pushes at 8337.
 Picture 8336 had returned at least 17.060 ms before push seven.
-Picture 8337 returned at least 2.381 ms after push eight. Both pushes
+Picture 8337 returned at least 3.059 ms after push eight. Both pushes
 precede the post of 8337. Waiting for the previous presentation to
 return cannot explain that gap.
 
 The same ordering holds during the other two long pauses between
-pushes within a refresh. Using the two clock observations above:
+pushes within a refresh. Using the full trace:
 
 | Refresh | Previous return before the gap, at least (ms) | Current return after the gap, at least (ms) | Return interval (ms) | Independent `DwmFlush()` completed inside the gap (ms) |
 |---|---:|---:|---:|---:|
-| 1715 | 20.862 | 0.902 | 88.0172 | 4.198 / 7.258 |
-| 9687 | 17.790 | 1.089 | 95.0491 | 2.959 / 5.961 |
+| 1715 | 20.862 | 1.580 | 88.0172 | 4.198 / 7.258 |
+| 9687 | 17.790 | 1.767 | 95.0491 | 2.959 / 5.961 |
 
 Both probes succeeded. This rules out a continuous compositor stop
 covering either entire pause. Neither probe identifies where the
@@ -3416,6 +4267,18 @@ ceiling if the published cursor did not move backwards. At least
 223.978 ms elapsed between the end of the post and the marker. This
 leaves the thread's scheduling, audio processing and diagnostic I/O
 open. The recorded `wait_sound_ms` alone cannot distinguish them.
+
+Marker 1548 occurred only 27.333 ms after marker 1546. Subtracting
+two minimum periods and allowing 1 µs of rounding puts the reset at
+1546 **at least 12.264 ms before its marker**. A model placing the
+whole pause before the call to `frame()` conflicts with this bound.
+Without a second reset, the last push at 1547 must precede the target
+at 1546 plus two maximum periods. This would put the reset at 1546
+between 191.705 and 212.368 ms after its last push. If 1547 also
+reset, the 1546 target preceded its marker by at least 32.063 ms.
+In that case the reset at 1547 occurred within 61 µs of its last
+push: marker 1548 followed that push by 19.859 ms. The bounds allow
+both branches and do not locate `note_wait()`.
 
 On the next diagnostic run, record the producer and audio thread IDs
 and compare them with the host sample collection intervals. Bracket
@@ -3510,7 +4373,10 @@ the process queries. These readings cannot rule out a blocked operation.
 Available memory during those samples was 1,025–7,014 MiB. Keep these
 results separate from the repeat with at least 12 GiB free.
 
-The sampler can miss a thread during enumeration. For the repeat, retain
+The sampler can miss a thread during enumeration. The two-thread
+fixture verified process and thread lifetime matching on Windows. The
+main thread and process exit intervals overlapped; the observer could
+only establish that the worker exited first. For the repeat, retain
 handles for the process and each observed thread. Match names by process
 and thread ID plus both creation times. Check when Windows signals each
 handle, especially `ps2 emulation` and `ps2 live-vu`. Count a delay after
@@ -3548,8 +4414,11 @@ each matched three pinned archive digests and six package checksums.
 Both ZIP profiles, icons and all 242 embedded runtime inputs matched
 within each build. `gh attestation verify` required the original commit,
 the public `main` ref and the hosted `host-tools.yml` signer. All six
-subjects per job resolved to the expected original run. These checks
-ran on GitHub Actions; the local Windows copies still lack the Apple files.
+subjects per job resolved to the expected original run. The independent
+Windows review subsequently verified Apple archives `17931943053` and
+`17931442278`, both DMG/ZIP pairs and their four attestations against
+the original runs. Both complete local sets matched their ZIP profiles
+and 242 shared runtime files.
 
 **Windows USA `95a38f4`, RTX 4070 621.47 Vulkan, 1×, 1280×720.**
 The installed runner (`b635174c…`) matched the neutral control after
@@ -3841,7 +4710,7 @@ Linux files and the macOS ZIP. The Hub accepted this release.
 
 SDK → Check My Release read v0.1.1 and returned “Looks good.”
 
-Separately, on `b607a75`, `95a38f4` and `419b494` the parser extracted from each
+Separately, on `b607a75`, `95a38f4`, `419b494` and `5458df5` the parser extracted from each
 Windows EXE processed all 4,320 combinations of the ZIP's seven settings
 and two regions. The test inspected the runner command and environment,
 including card and quick directories, FFB off and static EE. It stubbed
