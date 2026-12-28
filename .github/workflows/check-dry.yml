@@ -1,8 +1,8 @@
-name: Compare callbacks on both sides of sound buffer publication
+name: Compare the staged patch with the generated mixer and interrupt device reads
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/PushBoundary.py, tests/PushBoundary.cpp]
+    paths: [tests/RequestSnapshot.py, tests/RequestSnapshot.cpp, .github/workflows/check-dry.yml]
 permissions:
   contents: read
 jobs:
@@ -15,5 +15,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/backend.py local/runtime --source-only
-      - run: python3 -uB tests/ThreadBoundary.py local/runtime/host
-      - run: python3 -uB tests/PushBoundary.py local/runtime/host
+      - run: python3 -uB tests/RequestSnapshot.py local/runtime/host
