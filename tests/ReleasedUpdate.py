@@ -92,6 +92,7 @@ def programs(build):
             revision.update(sha256(archive.read(name)).digest())
     digest = revision.hexdigest()
     if build == "released":
+        assert digest == "dc320e871e8a069f62a5772f3e2294e0d4eeb0c6f6060573cc305fbfda27ea17"
         revisions[build] = digest[:12]
     assert revisions[build] == digest[:12]
     print(build, "bundled revision", digest)
@@ -157,7 +158,14 @@ def check(stage):
                            text=True, errors="replace", timeout=1500)
         logs = set((data / "logs").glob("*.log")) - before
         if action == "refuse":
-            assert p.returncode and "Setup missing or incomplete" in p.stdout and not logs, p.stdout[-2500:]
+            # The Windows bootstrap verifies the toolchain before Python can inspect a slot.
+            cold_tools = os.name == "nt" and not slots
+            expected = ("Missing or damaged llvm-mingw tools. Please run --prepare to repair the cache."
+                        if cold_tools else "Setup missing or incomplete; run --prepare to repair it")
+            assert p.returncode and p.stdout.count(expected) == 1 and not logs, p.stdout[-2500:]
+            if cold_tools:
+                assert not (data / "cache/portable/llvm-mingw/bin/clang++.exe").exists()
+            print("Refused:", expected)
         elif prepare:
             assert not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
@@ -229,6 +237,13 @@ def check(stage):
         for program in cards:
             launch(build, program, "refuse", True)
             launch(build, program, "prepare")
+            # Repeat with all tools installed and only the dependency changed.
+            original = discs[program].read_bytes()
+            try:
+                discs[program].write_bytes(image(program, changed=True))
+                launch(build, program, "refuse")
+            finally:
+                discs[program].write_bytes(original)
             launch(build, program, "direct", True)
             if build == "pacing":
                 previous, current = (slots[b, program] for b in packages)
