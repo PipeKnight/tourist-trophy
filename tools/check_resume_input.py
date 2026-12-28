@@ -10,6 +10,7 @@ import tempfile
 from check_quick_saves import pcm
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
+from field_audio import check_span, resume_tail
 from probe import check_compiler, verify
 
 
@@ -34,7 +35,7 @@ def main():
         parser.error("Select an available graphics API and name the expected hardware adapter")
     program = program_in(slot / "game")
     pal = program == EUROPE
-    start, samples, cycles = (4290, 960, 26719096367) if pal else (4050, 800, 21086281697)
+    start, cycles = (4290, 26719096367) if pal else (4050, 21086281697)
     save, load, end = start + 120, start + 180, start + 240
     stage = Path(tempfile.mkdtemp(dir=work, prefix="resume-input-"))
     print(stage, flush=True)
@@ -46,41 +47,52 @@ def main():
     if args.low_power:
         settings["PS2_GPU_LOW_POWER"] = "1"
 
-    def run(name, state, *options):
+    def run(name, state, *options, prefix=None):
         out = stage / name
         out.mkdir()
         shutil.copyfile(slot / "game" / program, out / program)
         rewind = name == "rewind"
+        stop = load if name == "prefix" else end
         env = dict(settings, PS2_TEST_KEYS=f"{save}:save,{load}:load") if rewind else settings
         command = [slot / "build" / RUNNER, program, video_mode(program), "--disc", disc,
                    "--load-state", state, "--game-dir", out, "--quick-dir", out,
-                   "--frames", str(end), "--misses", "misses.txt", "--frame-every", "15",
+                   "--frames", str(stop), "--misses", "misses.txt", "--frame-every", "15",
                    "--frames-dir", ".", "--rtc", "1797969482", *options]
         with (out / "boot.log").open("wb") as stream:
             subprocess.run(command, cwd=out, env=env, stdout=stream, stderr=subprocess.STDOUT,
                            timeout=600, check=True)
-        verify(out, end)
+        verify(out, stop)
         log = (out / "boot.log").read_text(errors="replace")
         if args.adapter:
             check_adapter(log, args.api, args.adapter)
         check_compiler(log, stage / "vu", False, 76 if pal else 75)
-        frames = end - save + (load - start if rewind else 0)
+        first = start if state == initial else save
+        frames = stop - first + (load - save if rewind else 0)
         audio = pcm(out)
-        if (len(audio) != frames * samples * 4 or f"[pace] {frames} new pictures in {frames} refreshes" not in log or
-                f"[state] loaded frame {start if rewind else save}" not in log.splitlines() or
-                f"[ee] stopped after {end} frames, {cycles} cycles:" not in log or "[mc] card in slot" in log):
+        if (f"[pace] {frames} new pictures in {frames} refreshes" not in log or
+                f"[state] loaded frame {first}" not in log.splitlines() or
+                (stop == end and f"[ee] stopped after {end} frames, {cycles} cycles:" not in log) or
+                "[mc] card in slot" in log):
             raise RuntimeError(f"Unexpected playback length, state or card in {out}")
+        if name == "prefix":
+            check_span(audio, first=start, last=load, pal=pal)
+            return audio
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
             if log.count(f"[state] quick load {saved} (frame {save})") != 1:
                 raise RuntimeError(f"Expected F8 to restore this ride's F5 file: {out}")
             protected[saved] = fingerprint(saved)
+            audio = resume_tail(audio, prefix, first=start, save=save, load=load, last=end, pal=pal)
+        else:
+            check_span(audio, first=save, last=end, pal=pal)
         images = [fingerprint(out / f"frame_{n:05d}.ppm") for n in range(save + 15, end + 1, 15)]
-        return images, audio[-(end - save) * samples * 4:]
+        return images, audio
 
     # Release on the first frame after saving. F8 should sample that same neutral
     # pad, even though its host-side value hasn't changed for nearly a second.
-    rewind = run("rewind", initial, "--no-record", "--press", f"{start+50}:cross:71")
+    throttle = ("--no-record", "--press", f"{start+50}:cross:71")
+    prefix = run("prefix", initial, *throttle)
+    rewind = run("rewind", initial, *throttle, prefix=prefix)
     state, = (stage / "rewind/states").glob("quick_*.state")
     neutral = run("neutral", state, "--record", "neutral.inputs")
     held = run("held", state, "--no-record", "--press", f"{save+1}:cross:120")

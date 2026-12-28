@@ -9,8 +9,9 @@ import sys
 import tempfile
 import wave
 
-from check_timing import check_adapter
+from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, quick_directory, valid, video_mode
+from field_audio import field_offsets, quick_pcm, verify_quick
 from probe import check_compiler, verify
 from routes import matches_device
 
@@ -19,7 +20,26 @@ def pcm(folder, name="chip"):
     with wave.open(str(folder / f"{name}.wav")) as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
             raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
-        return audio.readframes(audio.getnframes())
+        data = audio.readframes(audio.getnframes())
+        if len(data) != 4 * audio.getnframes():
+            raise RuntimeError(f"Truncated audio: {folder}/{name}.wav")
+        return data
+
+
+def verify_chip(folder, action, start, pal):
+    """Measure batch positions once on the continuous run, before comparing each load."""
+    before = folder.parent / "save"
+    reference = pcm(before)
+    with (before / "pushes.txt").open() as events:
+        offsets = field_offsets(events, reference, first=0, last=600)
+    if action == "save":
+        quick_pcm(reference, offsets, start=start, pal=pal)
+        print("Stereo frames through save, F8 and end:", *(offsets[n] // 4 for n in (start, 480, 600)))
+    elif action == "load":
+        verify_quick(reference, offsets, pcm(folder), start=start, pal=pal, action=action)
+    else:
+        with (folder / "pushes.txt").open() as events:
+            verify_quick(reference, offsets, pcm(folder), start=start, pal=pal, action=action, events=events)
 
 
 def check_taps(folder, log, *, require_handoff=False):
@@ -144,7 +164,7 @@ def main():
         env.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_LOG_COPY="1",
                    PS2_KEYS=str(keys), PS2_DUMP_AUDIO="chip.wav", PS2_NO_BEEP="1")
         if action != "load":
-            env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+            env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav", PS2_AUDIO_PUSHLOG="pushes.txt")
         if action == "rollback":
             # Damage a private copy after the EE and graphics sections. The
             # header and end tag still pass the quick file preflight.
@@ -191,7 +211,7 @@ def main():
         state, = (quick_directory(data, program) / "states").glob("quick_*.state")
         snapshot = state.with_suffix(".state.ps2")
         frame = int(re.search(r"_f(\d+)\.state$", state.name)[1])
-        if (frame != start or fingerprint(snapshot) != protected[card] or
+        if (frame != start or checkpoint_version(state) != 13 or fingerprint(snapshot) != protected[card] or
                 f"[ee] stopped after 600 frames, {cycles} cycles:" not in log):
             raise RuntimeError(f"Incorrect quick state, card or game progress: {out}")
         if action == "save":
@@ -217,19 +237,7 @@ def main():
                     if fingerprint(out / image) != fingerprint(before / image):
                         raise RuntimeError(f"Different picture after quick load: {out / image}")
 
-            count = (600 - frame) * (960 if program == EUROPE else 800)
-
-            reference = pcm(before)
-            expected = reference[-4 * count:]
-            if len(expected) != 4 * count or not any(expected):
-                raise RuntimeError(f"Missing guest audio before quick load: {before}")
-            if action in ("rewind", "threaded"):
-                # The dump also contains the uninterrupted play up to the menu.
-                expected = reference[:-4 * 120 * (960 if program == EUROPE else 800)] + expected
-            elif action == "rollback":
-                expected = reference
-            if pcm(out) != expected:
-                raise RuntimeError(f"Different guest audio after quick load: {out}")
+        verify_chip(out, action, start, program == EUROPE)
         if action != "load":
             with wave.open(str(out / "chip.wav")) as audio:
                 check_audio(log, action, audio.getnframes())
