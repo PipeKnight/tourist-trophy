@@ -10,19 +10,19 @@ Tourist Trophy (Polyphony Digital, 2006) for PlayStation 2, compiled on your com
 
 ### New since 0.1.1
 
-- **The License School no longer crashes** when you open a test. The game unpacks a demonstration ride for each test, and tiny rounding errors in my port turned those files into garbage. A player told me about it, thank you!
-- **The engines sound right.** While you rode, parts of the engine sound started over 30 times a second and others got stuck on top of it, far too loud. A player told me about it. Now you hear one clean engine that follows the revs.
+- **License School:** I fixed a crash when opening the third US novice test. Rounding errors affected how the game read demonstration rides. All 120 demonstration files on the two discs now pass the game's checksum.
+- **Engine sound:** I fixed a problem that made engine sounds restart repeatedly and overlap. On one US license ride the game started 42 sound voices in 1,400 frames, down from 15,447 in 0.1.1.
 - **Computers without Direct3D 12 and Vulkan:** the game could crash before it began. It now starts and says over the picture what is missing. It is too slow to play there, because the processor has to draw the picture.
 - **NVIDIA cards on Windows:** the Direct3D 12 driver sometimes crashes before the game starts. The port now tries Vulkan once by itself and keeps the log of the first attempt.
 - **Quick saves:** a button or stick that was held while saving no longer stays held after loading. The sound pauses while you save or load from the F1 menu.
 - **Setup on slow computers** takes as long as it needs. Before, it could stop after 30 minutes. Now it gives up only when nothing has moved for an hour.
 - **Setup checks the game data on your disc image** once and warns you if it is not as on the known disc. A damaged image can cause crashes.
-- **RecompLauncher** now opens the game directly, and on Windows no empty console window stays beside it. The console can still flash for a moment.
+- **RecompLauncher:** the profile now requests a direct start after setup. On Windows the direct launch closes its own empty console window. It can still flash for a moment.
 - **Full screen on Linux without a window manager** fills the screen. Before, most of the picture was cut off there.
 - **"F1: menu and quit"** appears for five seconds at the start. In full screen nothing said how to leave the game.
 - **The game has its own icon** on Windows, Linux and macOS.
 
-**Coming from an earlier version?** Start the new version with the same disc image and let it set the game up once more. That takes about as long as the first time. Your memory cards, quick saves and keys stay. Before you update, also save in the game itself: an older version cannot read new quick saves.
+**Coming from an earlier version?** Save in the game first. Keep the same player folder and disc image, then let the new version run setup again. That takes about as long as the first time. Your memory cards, quick saves and keys stay in the player folder. Version 0.1.0 cannot load the newer quick saves. Use your in-game save if you go back to 0.1.0.
 
 ### Start here
 
@@ -55,7 +55,7 @@ I test with programs that press the buttons, on Linux with an NVIDIA card.
 - **License School, American disc:** I repeated the ride that crashed, up to the third test, and it opens. I also ran six rides with random buttons on an earlier test build. Two ran to the end; I stopped the other four after the point where the game used to crash.
 - **Engine sound:** I replayed the same 1,400 frames of a license ride and counted 42 voice starts, down from 15,447 in 0.1.1.
 - **Full screen without a window manager:** seen on a simulated screen.
-- **Computers without a graphics driver:** I tested this change in my other ports, where the game starts and shows the note.
+- **Computers without a usable GPU:** I checked the warning and CPU fallback with a software Vulkan driver on Linux and a small test program.
 - **Racing, with earlier versions of this port:** a full race over two laps in Motegi with sound and replay, with both discs.
 
 The packages for all three systems are built and started on GitHub's machines without a disc.
