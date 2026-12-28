@@ -12,13 +12,20 @@ import DeadlineMatrix
 import LoadChange
 from PalTiming import replace
 import PreviewReserve
+import PlainPlayback
 
 
 def simulate(work,label,pair):
     h, cpp = LoadChange.probes(*pair,label)
     h = replace(h,"    double request = 1.;","""    bool copying() const { return stretcher_.preview; }
+    double pace_limit() const { return pace_limit_ms_; }
     bool active() const { return stretcher_.stretching(); }
     double request = 1.;""")
+    h = replace(h, "const { return ring_[", """const {
+        if (frame < 0 || std::uint64_t(frame) >= head() || head()-frame > kCapacity) std::abort();
+        if (std::uint64_t(frame) < keep_.load()) ++older_reads;
+        return ring_[""")
+    h = "#include <cstdlib>\ninline thread_local unsigned long long older_reads = 0;\n"+h
     (work/"stretch.hpp").write_text(h)
     (work/"stretch.cpp").write_text(cpp)
     tests = Path(__file__).parent
@@ -27,15 +34,24 @@ def simulate(work,label,pair):
                    r"""        const auto initial = pipe.queued_ms()*48;
         const auto available = input-pipe.audible();
         pipe.render(out.data(), block, clock(t));
-        if (t>=0) std::printf("%d %d %.5f %lld %.6f %.6f %d %d %lld\n",
+        const auto s = pipe.stats();
+        const double after = pipe.queued_ms()*48;
+        require(std::abs(s.consumed + s.discarded + after - input) < 1e-6, "published position");
+        require(pipe.full() == (pipe.queued_ms() > pipe.pace_limit()), "pacing");
+        if (t>=0) std::printf("%d %d %.5f %lld %.6f %.6f %d %d %lld %.6f %.6f %.6f %d %llu\n",
             t,input,initial,(long long)available,pipe.request,pipe.tempo(),
-            int(pipe.copying()),int(pipe.active()),(long long)(pipe.audible()-output-block));""")
+            int(pipe.copying()),int(pipe.active()),(long long)(pipe.audible()-output-block),
+            after,s.consumed,pipe.pace_limit(),int(pipe.full()),older_reads);
+        older_reads = 0;""")
     (work/"PalTiming.cpp").write_text(test)
     (work/"trace.cpp").write_bytes((tests/"PreviewTrace.cpp").read_bytes())
     exe = work/"trace"
     subprocess.run(["clang++","-ffp-contract=off","-std=c++20","-O3","-DNDEBUG","-I",work,
                     work/"stretch.cpp",work/"trace.cpp","-o",exe],check=True)
-    raw = subprocess.check_output([exe],text=True,timeout=40).split("start\n")
+    run = subprocess.run([exe,label],cwd=work,capture_output=True,text=True,timeout=40)
+    print(label,run.stderr.strip())
+    run.check_returncode()
+    raw = run.stdout.split("start\n")
     assert len(raw)==4 and not raw[0]
     return [[tuple(map(float,line.split())) for line in group.splitlines()] for group in raw[1:]]
 
@@ -46,19 +62,31 @@ def main(host):
         unity = CheckUnity.candidate(*stock, True)
     trial = PreviewReserve.candidate(*stock,True)
     assert sha256("\0".join(trial).encode()).hexdigest()=="92027b7d9ce80f2e7bcedcd068472e24b5ef0c9f3abfb1d1b0340d9c52c80788"
+    plain = PlainPlayback.candidate(*stock,True)
+    assert sha256("\0".join(plain).encode()).hexdigest()=="2be7981620789fd7b16e55fa20166ca006fbac78dbd1a6f791c005261cf3225a"
     with tempfile.TemporaryDirectory() as name:
         runs = [simulate(Path(name),label,pair) for label,pair in
-                (("unity",unity),("deadline",DeadlineMatrix.pinned(*stock,True)),("preview",trial))]
+                (("unity",unity),("deadline",DeadlineMatrix.pinned(*stock,True)),("preview",trial),("plain",plain))]
+        for i in range(3):
+            assert (Path(name)/f"preview-{i}.pcm").read_bytes()==(Path(name)/f"plain-{i}.pcm").read_bytes()
     for i,tempo in enumerate((.925926,.922559,.948230)):
         traces = [r[i] for r in runs]
         assert all([v[:2] for v in group]==[v[:2] for v in traces[0]] for group in traces)
         assert traces[2][-17][5]==tempo
         print("Case",i,"end index",len(traces[0])-17)
-        print("Each: queue, audible, choice, tempo, preview, WSOLA, next source minus emitted frames")
-        for label,trace in zip(("unity","deadline","preview"),traces,strict=True):
+        print("Each: queue, audible, choice, tempo, preview, WSOLA, next source minus emitted frames, queue after, consumed, pace ms, full, older reads")
+        for label,trace in zip(("unity","deadline","preview","plain"),traces,strict=True):
             last = trace[-17]
             print(label,"end",last,"later",trace[-1])
-        diff = [j for j,(a,b,c) in enumerate(zip(*traces,strict=True)) if b[5:]!=c[5:]]
+        diff = [j for j,(a,b,c,d) in enumerate(zip(*traces,strict=True)) if b[5:]!=c[5:]]
+        assert traces[3][-17][5:8]==(1.,0.,0.)
+        assert traces[3][-17][9]==traces[3][-17][3]-1024
+        assert traces[3][-1][5]==1.
+        for label,trace in zip(("preview","plain"),traces[2:]):
+            deltas = [b[10]-a[10] for a,b in zip(trace,trace[1:])]
+            print(label,"min consumed step",min(deltas),"backwards",sum(d<0 for d in deltas),
+                  "requests reading before keep",sum(row[13]>0 for row in trace))
+        print("changed limit / full decisions",*[sum(a[k]!=b[k] for a,b in zip(*traces[2:])) for k in (11,12)])
         if diff:
             print("First difference with deadline",diff[0])
         for j,group in enumerate(zip(*traces,strict=True)):

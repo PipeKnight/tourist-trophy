@@ -1,7 +1,9 @@
 #define REFILL_TEST
 #include "PalTiming.cpp"
 
-int main() {
+int main(int argc, char **argv) {
+    require(argc==2,"name");
+    int index=0;
     for (int n : {0,8,9}) {
         std::puts("start");
         const int phase = n ? 384 : 160;
@@ -43,7 +45,16 @@ int main() {
             if (t<limit && t+block>=limit)
                 std::fprintf(stderr,"case %d first mismatch %d\n",n,x.mismatch);
         }
-        x.taps();
+        char path[80];
+        std::snprintf(path,sizeof path,"%s-%d.pcm",argv[1],index++);
+        auto *file = std::fopen(path,"wb");
+        std::vector<std::int16_t> mixed, heard;
+        x.pipe.device_tap.take(mixed);
+        x.pipe.heard_tap.take(heard);
+        const auto stats = x.pipe.stats();
+        require(!stats.dropped && stats.pushed==unsigned(x.input) && stats.played==unsigned(x.output) &&
+                mixed==heard && mixed.size()==2u*(x.output-x.tap_start),"tap accounting");
+        require(file && std::fwrite(mixed.data(),2,mixed.size(),file)==mixed.size() && !std::fclose(file),"trace");
         require(!x.pipe.stats().dry && !x.pipe.stats().silence,"lost audio");
     }
 }
