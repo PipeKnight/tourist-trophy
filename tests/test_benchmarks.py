@@ -46,7 +46,10 @@ class PackageEntries(unittest.TestCase):
                                    f"frame latency {latency or 'default'}\n")
                     quick = mode == "fifo"
                     opts = dict(quick=quick, timer=quick, hitch_ms=None if quick else 100,
-                                sampling="predecode" if quick else "direct", height=448 if quick else 512)
+                                sampling="predecode" if quick else "direct", height=448 if quick else 512,
+                                low_power=api == "dx12")
+                    if opts["low_power"]:
+                        flags += " PS2_GPU_LOW_POWER=1"
                     flags += " PS2_WINDOW_SIZE=1280x720"
                     flags += (" PS2_FRAME_TIMER=1 PS2_DECODE=1 PS2_PREWARM_STANDARD=0" if quick else
                               " PS2_FRAME_TIMER=0 PS2_DECODE=0 PS2_HITCH_LOG=100")
@@ -58,7 +61,13 @@ class PackageEntries(unittest.TestCase):
                         text += "[gpu] prepared 2x programs\n"
                     args = api, "Device", presenter, mode, latency
                     self.assertEqual(check_race_display(text, *args, **opts), "Device One")
+                    if not quick:
+                        full = text + "[gpu] prepared 3x programs\n[gpu] prepared 4x programs\n"
+                        self.assertEqual(check_race_display(full, *args, **opts), "Device One")
                     for bad in (text + window, text + adapter, text + surface, text.replace(window, ""),
+                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_GPU_LOW_POWER=0"),
+                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_PREWARM_ULTRA=1"),
+                                text + "[gpu] prepared 8x programs\n",
                                 text + "[gpu] graphics API: Other\n", text.replace("NO_LIMIT=0", "NO_LIMIT=1"),
                                 text.replace("EE_LIVE=0", "EE_LIVE=1"), text.replace("SCALE=1", "SCALE=2"),
                                 text.replace(surface, surface.rstrip() + "0\n"), text.replace("MODE=", "MODE=x"),
@@ -105,6 +114,7 @@ class PackageEntries(unittest.TestCase):
             text = request + " PS2_SDL_RENDERER=1\n" + gpu + sdl
             check_play_settings(text, api, "sdl", "racing-triggers")
             for bad in (cpu, text + sdl, text.replace(sdl, standard), text.replace(gpu, ""),
+                        text + f"[gpu] Device Two on {name}\n",
                         text.replace(request, request + " PS2_GS=cpu"), text.replace(request, request + " PS2_GPU_BACKEND=auto"),
                         text.replace("NVIDIA RTX 4070", "llvmpipe"), text.replace(gpu, gpu*2),
                         text.replace("racing-triggers", "classic"), text.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),

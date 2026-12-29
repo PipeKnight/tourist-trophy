@@ -242,7 +242,7 @@ def check_play_settings(text, api, presentation, controls):
             chosen = choices[selected[0]]
             if render and render != [f"PS2_GPU_BACKEND={chosen}"]:
                 raise RuntimeError(f"Automatic GPU selection disagrees with {render}")
-            print("Adapter:", check_adapter(text, chosen), flush=True)
+            print("Adapter:", check_adapter(text, chosen, automatic=not render), flush=True)
         elif not fallback and (presenters == ["WebGPU"] or adapters or render):
             raise RuntimeError(f"Inconsistent automatic GPU selection: {adapters}, {presenters}")
     if presentation == "sdl" or api == "software":

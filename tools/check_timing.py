@@ -166,11 +166,12 @@ def presentation_fault(stats, pictures):
     return None
 
 
-def check_adapter(log, api, expected=None):
+def check_adapter(log, api, expected=None, *, automatic=False):
     """Require hardware on the requested API and, when specified, the named adapter."""
     names = {"dx12": "Direct3D 12", "vulkan": "Vulkan", "metal": "Metal"}
     adapters = re.findall(r"^\[gpu\] (.*?) on (Vulkan|Direct3D 12|Metal)$", log, re.M)
-    if not adapters or adapters[-1][1] != names[api] or "[gs] WebGPU unavailable" in log:
+    if (not adapters or (not automatic and len(adapters) != 1) or
+            adapters[-1][1] != names[api] or "[gs] WebGPU unavailable" in log):
         raise RuntimeError(f"Expected {names[api]}, observed {adapters}")
     name = adapters[-1][0]
     software = ("llvmpipe", "lavapipe", "swiftshader", "microsoft basic render driver")
@@ -181,11 +182,10 @@ def check_adapter(log, api, expected=None):
     return name
 
 
-def check_race_display(log, api, adapter, presenter, mode, latency, *, height, sampling, quick, timer, hitch_ms):
+def check_race_display(log, api, adapter, presenter, mode, latency, *, height, sampling, quick, timer, hitch_ms,
+                       low_power):
     """Match the selected GPU, presenter and VSync to a single timed ride."""
     name = check_adapter(log, api, adapter)
-    if len(re.findall(r"^\[gpu\] .* on (?:Vulkan|Direct3D 12|Metal)$", log, re.M)) != 1:
-        raise RuntimeError("Ambiguous race adapter")
     # Metal is selected through Auto and may omit the forced API report.
     reported = re.findall(r"^\[gpu\] graphics API: (.+?)(?: \(.*\))?$", log, re.M)
     expected = {"dx12": "Direct3D 12", "vulkan": "Vulkan", "metal": "Metal"}[api]
@@ -198,6 +198,8 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
                  f"PS2_DECODE={int(sampling == 'predecode')}"]
     if quick:
         requested.append("PS2_PREWARM_STANDARD=0")
+    if low_power:
+        requested.append("PS2_GPU_LOW_POWER=1")
     if hitch_ms:
         requested.append(f"PS2_HITCH_LOG={hitch_ms}")
     if api != "metal":
@@ -208,14 +210,16 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
         requested.append(f"PS2_FRAME_LATENCY={latency}")
     keys = ("PS2_EE_LIVE=", "PS2_NO_LIMIT=", "PS2_PRESENT_MODE=", "PS2_SCALE=", "PS2_GPU_BACKEND=",
             "PS2_GS=", "PS2_SDL_RENDERER=", "PS2_FRAME_LATENCY=", "PS2_WINDOW_SIZE=", "PS2_FRAME_TIMER=",
-            "PS2_DECODE=", "PS2_PREWARM_STANDARD=", "PS2_HITCH_LOG=", "PS2_GPU_SUBMIT_THREAD=", "PS2_AUTO_SCALE=")
+            "PS2_DECODE=", "PS2_PREWARM_STANDARD=", "PS2_HITCH_LOG=", "PS2_GPU_SUBMIT_THREAD=", "PS2_AUTO_SCALE=",
+            "PS2_GPU_LOW_POWER=", "PS2_PREWARM_ULTRA=", "PS2_PACE=", "PS2_QA_FIRST_PRESENT_STALL=")
     if sorted(f for f in flags if f.startswith(keys)) != sorted(requested):
         raise RuntimeError("Unexpected race renderer, frame cap, scale or presentation request")
     if (re.findall(r"^\[video\] requested (.*)$", log, re.M) != ["1280x720, SDL 1280x720, windowed"] or
             re.findall(r"^\[video\] render (.*)$", log, re.M) != [f"1x 640x{height}"]):
         raise RuntimeError("Unexpected race window or render size")
     prepared = re.findall(r"^\[gpu\] prepared (.*) programs$", log, re.M)
-    if (quick and prepared) or (not quick and prepared.count("2x") != 1):
+    # Limits on the size of GPU buffers can rule out the higher scales.
+    if prepared not in ([[]] if quick else [["2x"], ["2x", "3x"], ["2x", "3x", "4x"]]):
         raise RuntimeError("Unexpected shader preparation")
     actual = re.findall(r"^\[window\] presenting through (.*)$", log, re.M)
     first = re.findall(r"^\[startup\] first (\w+) guest present returned [\d.]+ ms after main$", log, re.M)
@@ -377,7 +381,7 @@ def main():
         log = (out / "boot.log").read_text(errors="replace")
         adapter = check_race_display(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
                                      presenter, mode, args.latency, height=height, sampling=sampling, quick=quick,
-                                     timer=not args.timer_off, hitch_ms=args.hitch_ms)
+                                     timer=not args.timer_off, hitch_ms=args.hitch_ms, low_power=device == "low")
         primitives = check_geometry(log, out, reference)
         actual_raster, actual_decode = race_dispatches(log)
         if (actual_raster, actual_decode) != (reference.raster, reference.decode if sampling == "predecode" else 0):
