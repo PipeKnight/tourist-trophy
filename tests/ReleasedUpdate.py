@@ -206,6 +206,23 @@ int main(int argc, char **argv) {
                       "remembered" if remembered else "pending")
 
 
+def check_setup_reports(stage, data, packages, slots, discs):
+    compiler = data / "cache/portable/llvm-mingw/bin/clang++.exe" if os.name == "nt" else Path(shutil.which("clang++"))
+    for build, (binaries, _, _, _) in packages.items():
+        if os.name == "nt":
+            support = stage / f"report tools {build}"
+            with open_zip(binaries[0]) as archive:
+                archive.extractall(support)
+        elif sys.platform == "darwin":
+            support = binaries[1].parents[1] / "Resources"
+        else:
+            support = binaries[1].parent / "support"
+        for program, disc in discs.items():
+            subprocess.run([sys.executable, "-IBu", Path(__file__).with_name("SetupReports.py"),
+                            build, support, slots[build, program], disc, compiler], check=True, timeout=180)
+    print("Both regions: four clean controls, 12 faulty reports accepted by v1.0.0, 12 rejected before publication")
+
+
 def check(stage):
     from DiscEntries import image
 
@@ -416,6 +433,9 @@ def check(stage):
         verify()
         assert len(list((data / "logs").glob("*.log"))) == 24
         print("16 direct launcher exit checks with synthetic reports; four original installations intact")
+    if os.environ.get("TEST_SETUP_REPORTS") == "true":
+        check_setup_reports(stage, data, packages, slots, discs)
+        verify()
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@ name: Both packaged disc readers and profile commands with synthetic sprites
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, tests/ReleasedUpdate.py, tests/InterruptTree.py, tools/interrupt_setup.py, .github/workflows/disc-entries.yml]
+    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, tests/ReleasedUpdate.py, tests/SetupReports.py, tests/InterruptTree.py, tools/interrupt_setup.py, .github/workflows/disc-entries.yml]
 permissions:
   contents: read
   actions: read
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[posix-only]') && '["ubuntu-24.04","macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
+        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[linux-only]') && '["ubuntu-24.04"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[posix-only]') && '["ubuntu-24.04","macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     # Keep macOS 15 as the deployment floor. An Apple-only retry can also
     # exercise the very same archives on a newer arm64 host.
     runs-on: ${{ matrix.host == 'macos-15' && contains(github.event.head_commit.message, '[macos-26]') && 'macos-26' || matrix.host }}
@@ -21,6 +21,7 @@ jobs:
     env:
       TEST_UNPLUG: ${{ contains(github.event.head_commit.message, '[unplug]') }}
       TEST_EXIT: ${{ contains(github.event.head_commit.message, '[exit]') }}
+      TEST_SETUP_REPORTS: ${{ contains(github.event.head_commit.message, '[setup-reports]') }}
       PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
@@ -52,6 +53,11 @@ jobs:
             test "$variant" = unplug
             variant=exit
           fi
+          if [ "$TEST_SETUP_REPORTS" = true ]; then
+            test "$variant" = exit
+            test "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true
+            variant=setup-reports
+          fi
           case "$variant-$RUNNER_OS" in
             previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
             previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
@@ -80,6 +86,7 @@ jobs:
             exit-Windows) id=18113487860; digest=39d6afc983b1bb33478a074ecfc5226a8226c11d3f9be4f681ba328aa79b40da ;;
             exit-Linux) id=18113675977; digest=34d7ad25e53fd2ea3e1a244d024b39e9383bd2708b66336b8b673aa3afe8ab2e ;;
             exit-macOS) id=18113768306; digest=8a714ea818d792503089247750835bd60091de8bcd6f5bc25d01af26318bf8b6 ;;
+            setup-reports-Linux) id=18115587922; digest=4d672e154b1a8606a4d1a0e84c41c3976a61d977ce378d702948e0fea852b754 ;;
             *) exit 1 ;;
           esac
           case "$variant" in
@@ -92,6 +99,7 @@ jobs:
             regional) source=$'52417897894\tb725fd2c09cded42c9fae8b334cefe2d2819bb5d' ;;
             unplug) source=$'52420564133\t7846c3dc067607d39f9cf36078cd7d3b42231b93' ;;
             exit) source=$'52444611561\tcf2b52a45723f8ed7b1719990cd2173bc1836d59' ;;
+            setup-reports) source=$'52452290726\t57899958e18f015c5d37d10fd0c39c06c3726af6' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"
