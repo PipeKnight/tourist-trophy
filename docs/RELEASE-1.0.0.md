@@ -52,10 +52,12 @@ For a wide picture, launch with `--widescreen` and choose **Options â†’ Screen â
 
 I test with programs that press the buttons, on Linux with an NVIDIA card.
 
-- **License School, American disc:** I repeated the ride that crashed, up to the third test, and it opens. I also ran six rides with random buttons on an earlier test build. Two ran to the end; I stopped the other four after the point where the game used to crash.
+- **License School, American disc:** I repeated the ride that crashed. The third test opens and can be ridden. Two runs with random buttons on the release build finished without a crash. I also ran six on an earlier build and stopped four of those after the point where the game used to crash.
 - **Engine sound:** I replayed the same 1,400 frames of a license ride and counted 42 voice starts, down from 15,447 in 0.1.1.
 - **Full screen without a window manager:** seen on a simulated screen.
 - **Computers without a usable GPU:** I checked the warning and CPU fallback with a software Vulkan driver on Linux and a small test program.
+- **Racing with this version:** the start of a race in Laguna Seca with the American disc and in Tsukuba with the European one, with engine sound, quick saves and riding on after loading.
+- **Updating from 0.1.1, both discs:** memory card, keys and quick saves stay, and the old quick saves load.
 - **Racing, with earlier versions of this port:** a full race over two laps in Motegi with sound and replay, with both discs.
 
 The packages for all three systems are built and started on GitHub's machines without a disc.
@@ -64,6 +66,7 @@ The packages for all three systems are built and started on GitHub's machines wi
 
 - I have not tested this version by hand. Not tested with a disc: a real Windows PC and a Mac with this version. Real controllers and wheels are untested too.
 - **A real Steam Deck and AMD cards are untested.** If it does not work for you there, please send me the newest file from the `logs` folder.
+- If other programs use the graphics card heavily, the game can start very slowly, at about one picture per second, and stay that way. The first setup can stall in the same way. Earlier versions do this too. Close the other programs and start again. I am working on a fix for the next version.
 - Now and then the picture can stop for a moment, and the sound with it. If that happens often on Windows, try `--api vulkan` or `--api dx12`, or `--presentation sdl`.
 - A place I have not prepared can stutter on first use while something new is compiled.
 - Replays do not move between this port and PCSX2, in either direction. Licence results do.

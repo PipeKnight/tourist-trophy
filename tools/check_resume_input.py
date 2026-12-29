@@ -62,7 +62,7 @@ def main():
         parser.error("Select an available graphics API and name the expected hardware adapter")
     program = program_in(slot / "game")
     pal = program == EUROPE
-    start, samples, cycles = (4290, 960, 26719096367) if pal else (4050, 800, 21086281697)
+    start, samples, cycles = (4290, 960, 26719097138) if pal else (4050, 800, 21086282075)
     save, load, end = start + 120, start + 180, start + 240
     results = {}
     if args.observe_clocks:
