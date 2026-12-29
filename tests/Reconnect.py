@@ -111,12 +111,15 @@ print("Virtual SDL only. No timing inference about physical controller enumerati
 # Apply the actual diff to the exact window.cpp from the unplug candidate.
 # Keep test delays out of the patch. Check the reverse before instrumentation.
 patch = root/"tests/sdl-events.patch"
-apply = ["git","apply","--no-index",patch]
+# The user-level Git setting can otherwise rewrite every LF in the extracted
+# source, including when reversing the patch outside the checkout.
+apply = ["git","-c","core.autocrlf=false","apply","--no-index"]
 env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work))
-subprocess.run(apply, cwd=src, env=env, check=True)
+subprocess.run([*apply,patch], cwd=src, env=env, check=True)
 trial_source = window.read_bytes()
-assert trial_source != unplug and b"test_delay" not in trial_source
-subprocess.run([*apply[:3],"--reverse",patch], cwd=src, env=env, check=True)
+assert sha256(trial_source).hexdigest()=="f239484831572ebd9fc10813025ed312cecdd81521a2f07d9106b51e3609e0f3"
+assert b"test_delay" not in trial_source
+subprocess.run([*apply,"--reverse",patch], cwd=src, env=env, check=True)
 assert window.read_bytes() == unplug
 print("SDL timing patch", sha256(patch.read_bytes()).hexdigest(),
       "window.cpp",sha256(trial_source).hexdigest(),"exact reversal")
