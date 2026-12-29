@@ -60,6 +60,7 @@ jobs:
             volume-macOS) id=18055517749; digest=c8808ba4fe42a8411ce270a6b15f890b96b0220b1c72b47db15653bf31a76c86 ;;
             regional-Linux) id=18101217847; digest=1f8666919a6bc0d49e07e790e121f2437e68147af347cdefe6d14b593c369698 ;;
             regional-Windows) id=18102596936; digest=2ce449f71e05a54fb2e666c8bd612cd54a7a9ec1a6cedcae1d0706879e41e1de ;;
+            regional-macOS) id=18103072022; digest=b96db1ebdec0a5d0ccb9c456cbabfdffa57c6c1afa1290f02766c0bcf91b6d05 ;;
             *) exit 1 ;;
           esac
           case "$TEST_BUILD" in
