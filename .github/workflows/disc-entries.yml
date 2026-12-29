@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 55
     env:
       TEST_UNPLUG: ${{ contains(github.event.head_commit.message, '[unplug]') }}
+      PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
       CARGO_BUILD_JOBS: '1'
@@ -36,6 +37,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the archive and both packages, including attestations for main
+        if: env.PUBLIC_RECOVERY != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,8 +102,15 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
               --source-digest 68677cd2c11b312fb7f641f12452f0352f5c650c --source-ref refs/heads/main
           done
+      - name: Pin the Windows retail installation checker for v1.0.0
+        if: env.PUBLIC_RECOVERY == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: 650b483f312fe1ba3bf64890513ba5a71dde8949
+          path: local/qa
+          persist-credentials: false
       - name: Match the published release assets and verify their provenance
-        if: contains(github.event.head_commit.message, '[released-update]')
+        if: contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -uB tests/ReleasedUpdate.py fetch
@@ -109,6 +118,12 @@ jobs:
         shell: bash
         run: |
           python -m pip install --only-binary=:all: pycryptodome==3.23.0
+          if [ "$PUBLIC_RECOVERY" = true ]; then
+            test "$RUNNER_OS" = Windows
+            test "$TEST_BUILD" = regional
+            python -uB tests/DiscRecovery.py
+            exit 0
+          fi
           dirs=("$PWD/local/$TEST_BUILD")
           if [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
             dirs+=("$PWD/local/released")
