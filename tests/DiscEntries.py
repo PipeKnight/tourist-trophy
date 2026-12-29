@@ -167,9 +167,16 @@ def check(stage, build):
 
     def verify_comparison(program):
         disc = discs[program]
-        result = json.loads(comparison(program).read_bytes())
-        assert result["image"][:3]==[str(disc.resolve()),disc.stat().st_size,disc.stat().st_mtime_ns]
+        path = comparison(program)
+        result = json.loads(path.read_bytes())
+        expected = ("d87fedd2912c247a763da8a2ba4fa634561edf55da63cfa923ae41338aa0bb72" if program==app.EUROPE else
+                    "2d9db9e5b1547148ae0ffba4ff12984238e804f6fb22ad988abd4640e861d871")
+        assert result["image"]==[str(disc.resolve()),disc.stat().st_size,disc.stat().st_mtime_ns,expected]
         assert result["known"] is False
+        assert list(setup.glob(path.stem+"*")) == [path]
+
+    def comparisons():
+        return {p:(p.read_bytes(),p.stat().st_mtime_ns) for p in setup.glob("disc-contents*")}
 
     for program, disc in discs.items():
         prepare, direct = commands[program]
@@ -238,6 +245,7 @@ def check(stage, build):
 
     def launch(exe, program, *, change_version=False):
         before = set((data/"logs").glob("*.log"))
+        records = comparisons()
         if not volume or change_version:
             discs[program].write_bytes(image(program, version="1.01" if (volume or exe==unpacked) else "1.00"))
         text = run(exe, [*commands[program][1],*common,"--frames","10"])
@@ -245,6 +253,7 @@ def check(stage, build):
         session, = set((data/"logs").glob("*.log"))-before
         log = check_launch_cache(session, slots[program], program, 2)
         if volume:
+            assert comparisons() == records
             assert "Checking the game data" not in text
             cached = not change_version
             assert text.count(warning)==int(cached)
