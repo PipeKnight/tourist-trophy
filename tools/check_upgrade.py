@@ -1,5 +1,6 @@
 """Upgrade an isolated check_install profile using two actual package entry points."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,9 +9,33 @@ import time
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 from check_install import (add_graphics_options, check_launch_cache, check_play_settings, check_route,
                            check_volume_scan, comparison_files, disc_record, player_hashes, verify_preparation,
-                           verify_session)
+                           verify_libraries, verify_session)
 from probe import check_compiler
 from routes import LAGUNA
+
+
+def verify_copy(slot, origin):
+    """Audit the original warm-up paths and the independently copied installation."""
+    origin = origin.resolve(strict=True)
+    if slot.resolve(strict=True) != slot or slot.is_relative_to(origin) or origin.is_relative_to(slot):
+        raise RuntimeError("Use separate original and copied installations")
+    if not valid(origin) or not valid(slot):
+        raise RuntimeError("Incomplete original or copied installation")
+    evidence = ("ready.json", "warm.log", "motegi.log", "reload.log")
+    for name in evidence:
+        if (slot / name).read_bytes() != (origin / name).read_bytes():
+            raise RuntimeError(f"Copied setup differs from original: {name}")
+    # The receipt covers the runner, guest and VU files. Reject links so
+    # the test cannot change the original through one of these paths.
+    for name in (*json.loads((slot / "ready.json").read_bytes()), *evidence):
+        path = slot / name
+        if (not path.is_relative_to(slot) or path.resolve(strict=True) != path or
+                path.stat().st_nlink != 1 or path.samefile(origin / name)):
+            raise RuntimeError(f"Expected an independent copy of {name}")
+    if list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2")):
+        raise RuntimeError("Unexpected card in copied setup")
+    verify_preparation(origin)
+    verify_libraries(slot)
 
 
 def verify_launch(log, slot, program, *, legacy=False, compared=True, api="auto", presentation="standard"):
@@ -50,7 +75,10 @@ def main():
     reuse.add_argument("--reuse", action="store_true",
                        help="require a packaging-only update to reuse the existing installation")
     reuse.add_argument("--candidate-slot", help="repeat rollback and forward with a separately prepared candidate")
+    parser.add_argument("--candidate-origin", type=Path, help="original prepared slot when --candidate-slot is a copy")
     args = parser.parse_args()
+    if args.candidate_origin and not args.candidate_slot:
+        parser.error("--candidate-origin requires --candidate-slot")
     if args.previous_shared_other and not args.previous_current:
         parser.error("--previous-shared-other requires --previous-current")
     data = args.profile.resolve(strict=True)
@@ -67,6 +95,10 @@ def main():
         parser.error("Expected a separate, verified candidate installation")
     if prepared and program_in(prepared[0].parent / "game") != program_in(old.parent / "game"):
         parser.error("Candidate and previous installation must use the same region")
+    if args.candidate_origin:
+        if args.candidate_origin.resolve(strict=True).is_relative_to(data):
+            parser.error("Keep the original candidate outside the disposable profile")
+        verify_copy(prepared[0].parent, args.candidate_origin)
     protected = player_hashes(data)
     program = program_in(old.parent / "game")
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
@@ -141,7 +173,10 @@ def main():
         new = old
     elif prepared:
         new, = prepared
-        verify_preparation(new.parent)
+        if args.candidate_origin:
+            verify_copy(new.parent, args.candidate_origin)
+        else:
+            verify_preparation(new.parent)
     else:
         new, = set(setup.glob("*/ready.json")) - initial
         verify_preparation(new.parent)
@@ -154,6 +189,8 @@ def main():
     run(args.candidate, "forward", new)
     if set(setup.glob("*/ready.json")) != expected or not all(valid(s.parent) for s in expected):
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
+    if args.candidate_origin:
+        verify_copy(new.parent, args.candidate_origin)
     if failures:
         raise RuntimeError("Upgrade launch checks failed:\n" + "\n".join(failures))
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")

@@ -83,6 +83,13 @@ original checklist link. Results below identify the build tested.
   `--previous-shared-other OTHER.iso` to identify the second disc.
   The checker verifies that disc's shared record and expects the first
   edition to lack a comparison only before the update and on rollback.
+  When testing a copy of an already prepared candidate, pass
+  `--candidate-slot NAME --candidate-origin ORIGINAL_SLOT_DIRECTORY`.
+  The original must remain outside the disposable player profile. The
+  checker matches both receipts, all three logs and the installed files.
+  It checks the original VU worker path during preparation and the copied
+  cache path at each launch. Without an explicit origin, preparation logs
+  must refer to the current slot.
   Both tools accept the same `--api` and `--presentation` options as
   `check_install.py`. They check the default Classic layout, renderer
   and presenter in each session. If a rollback uses a different API,
@@ -167,6 +174,18 @@ original checklist link. Results below identify the build tested.
   the input scripts, saved state paths and load reports. Four archived
   windowed sessions passed the API, presenter and controller checks and
   rejected twelve altered reports. Their timing was not reassessed.
+- [x] **Development packages `5b05db4`, December 29:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52455491404/job/162271577008)
+  passed 85 tests. [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52455491404/job/162271577246)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52455491404/job/162303924807)
+  passed with three Windows-only tests skipped. GitHub assigned a macOS
+  15.8.3 runner on the third attempt. Each platform passed the 16,184
+  sound and 4,447,512 EE checks, slow uploads, 82 and 93 pad checks,
+  22 wheel checks, both reconnect tests and 87 save checks. All three
+  matched `F81CFEAD8F640EF9` and sample-exact rewind.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52455491404/job/162307619553)
+  matched the three archive digests, six package hashes, two ZIP profiles
+  and 249 runtime files. This is a QA build without release attestations.
 - [x] **Development packages `5789995`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087752),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087841)
@@ -3101,7 +3120,12 @@ captures and the complete 48 kHz stereo PCM matched within each row.
 | Europe | 13,565,979,382 | 13,565,979,340 | 2,295 / 2,300 | 2,201,472 | 1,158,801 |
 
 `check_movie.py --captures` accepted the six archives and rejected all
-six with the other version's cycle count. These are content checks.
+six with the other version's cycle count. On December 29 I verified
+the original manifests against the native P6 files and the reference
+digests. All 84 negative cases failed on temporary copies, including
+a changed pixel with a matching replacement manifest and a changed
+final audio sample. Original hashes and file times stayed intact.
+These are content checks.
 They do not measure display latency or device drift. The PAL timing
 failure on Windows remains open.
 

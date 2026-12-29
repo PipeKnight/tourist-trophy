@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -66,6 +67,39 @@ class Installation(unittest.TestCase):
         self.assertFalse(app.valid(self.slot))
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
+
+    def test_upgrade_copy_needs_original_logs_receipt_and_independent_files(self):
+        from tools import check_upgrade
+
+        for name in ("warm.log", "motegi.log", "reload.log"):
+            (self.slot / name).write_text(name)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(check_upgrade, "verify_preparation") as check:
+            slot = Path(tmp).resolve() / "copy"
+            shutil.copytree(self.slot, slot)
+            check_upgrade.verify_copy(slot, self.slot)
+            check.assert_called_once_with(self.slot.resolve())
+            with self.assertRaisesRegex(RuntimeError, "separate"):
+                check_upgrade.verify_copy(slot, slot)
+            for name in ("warm.log", "motegi.log", "reload.log", "ready.json"):
+                path = slot / name
+                path.write_bytes(path.read_bytes() + b" ")
+                with self.assertRaisesRegex(RuntimeError, "differs"):
+                    check_upgrade.verify_copy(slot, self.slot)
+                shutil.copyfile(self.slot / name, path)
+            extra = slot / "vu" / ("deadbeef-extra" + app.LIB)
+            extra.write_bytes(b"unexpected")
+            with self.assertRaisesRegex(RuntimeError, "Vector cache"):
+                check_upgrade.verify_copy(slot, self.slot)
+            extra.unlink()
+            unit = slot / self.unit.relative_to(self.slot)
+            unit.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                check_upgrade.verify_copy(slot, self.slot)
+            unit.unlink()
+            unit.hardlink_to(self.unit)
+            with self.assertRaisesRegex(RuntimeError, "independent"):
+                check_upgrade.verify_copy(slot, self.slot)
+            self.assertTrue(app.valid(self.slot))
 
     def test_interactive_exit_and_frame_limit_are_distinct(self):
         log = self.slot / "session.log"
