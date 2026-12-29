@@ -1,4 +1,4 @@
-"""Use the published v0.1.1 and staged launchers, then exchange v12 Quick states."""
+"""Exercise a published release and staged launchers, then exchange v12 Quick states."""
 from contextlib import redirect_stdout
 from base64 import b64decode
 from hashlib import sha256
@@ -14,13 +14,15 @@ import tempfile
 import zipfile
 
 from PackageUpdates import (app, cards, check_launch_cache, entries, player_hashes, revisions,
-                            root, verify_slot, volume_revision)
+                            regional_revision, root, verify_slot, volume_revision)
 from check_artifacts import verify_provenance
 from check_runtime import profile_arguments
 from launcher_zip import open_zip
 from probe import check_compiler
 
 
+shared = os.environ.get("TEST_BUILD") == "regional"
+tag = "v1.0.0" if shared else "v0.1.1"
 release = "451f7058ae58e544ae4d26d9866be7fe286c5eed"
 run = 51566694805
 pins = {
@@ -28,13 +30,21 @@ pins = {
     "win32": (17760022728, "fee013abe6a13e86c521f90fdf74da9fe7c36ed44eacefea74a15ffb5afabf56"),
     "darwin": (17760049697, "cb8c9494c8f0663d5f992551195aad3b01a92b33cb03008bd27c70f9d2409bd6"),
 }
+if shared:
+    release = "9ab1e10361d6d11a8b430e9db2f2821a30697bd3"
+    run = 52297527740
+    pins = {
+        "linux": (18050718032, "17d1555e41aef40d5d46d72a000811c86c975b57a452428250173819526505e5"),
+        "win32": (18050892279, "ef9e12ae687b630d28273dae80dc5a3f8f0c8a7f6bb7f5bed4f2d97797178fbb"),
+        "darwin": (18052191857, "f5795d4f0723c934570df58375ccecf5f8c947e08881871d121c9f5255b1ff11"),
+    }
 
 
 def fetch_release():
     def api(path):
         return subprocess.check_output(["gh", "api", "repos/PipeKnight/tourist-trophy/" + path])
 
-    meta = json.loads(api("releases/tags/v0.1.1"))
+    meta = json.loads(api(f"releases/tags/{tag}"))
     assert meta["target_commitish"] == release and not meta["draft"] and not meta["prerelease"]
     published = {p["name"]: p["digest"] for p in meta["assets"]}
     artifact, expected = pins[sys.platform]
@@ -53,9 +63,10 @@ def fetch_release():
     with redirect_stdout(io.StringIO()) as output:
         verify_provenance(files, release)
     assert output.getvalue().strip().endswith(f"/actions/runs/{run}")
-    print(output.getvalue(), "Both digests match v0.1.1 release assets")
+    print(output.getvalue(), f"Both digests match {tag} release assets")
     profile = json.loads(api(f"contents/recomplauncher.json?ref={release}"))
-    assert profile["sha"] == "a2d245efbed45a47dd7fa659b1d17e37065f1f37"
+    assert profile["sha"] == ("ca2727011a2bd0da7d5d8f43f0f0b3f67b904cb2" if shared else
+                              "a2d245efbed45a47dd7fa659b1d17e37065f1f37")
     (directory / "source-profile.json").write_bytes(b64decode(profile["content"]))
 
 
@@ -87,14 +98,17 @@ def programs(build):
     revision = sha256(app.backend.SHA256.encode())
     revision.update(sha256(backend).digest())
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        assert len(archive.namelist()) == len(set(archive.namelist())) == (247 if build=="volume" else 242)
+        expected = {"regional":249, "volume":247, "released":247 if shared else 242}.get(build,242)
+        assert len(archive.namelist()) == len(set(archive.namelist())) == expected
         for name in sorted(archive.namelist()):
             revision.update(name.encode() + b"\0")
             revision.update(sha256(archive.read(name)).digest())
     digest = revision.hexdigest()
     if build == "released":
-        assert digest == "dc320e871e8a069f62a5772f3e2294e0d4eeb0c6f6060573cc305fbfda27ea17"
+        assert digest == (volume_revision if shared else "dc320e871e8a069f62a5772f3e2294e0d4eeb0c6f6060573cc305fbfda27ea17")
         revisions[build] = digest[:12]
+    elif build == "regional":
+        assert digest == regional_revision
     elif build == "volume":
         assert digest == volume_revision
     elif build == "pacing":
@@ -104,7 +118,7 @@ def programs(build):
     installed = folder / profile
     if build == "released":
         source = base / "source-profile.json"
-        if sys.platform == "linux":
+        if sys.platform == "linux" and not shared:
             # The original tarball had no profile. Exercise that release's
             # documented CLI arguments, leaving the extracted package untouched.
             assert not installed.exists()
@@ -133,17 +147,21 @@ def check(stage):
     trial = os.environ["TEST_BUILD"]
     packages = {key: programs(key) for key in ("released", trial)}
     (_, old_target, old, _), (_, target, new, _) = packages.values()
-    assert old_target == target and "opens" not in old["start"]
+    assert old_target == target
     assert new == json.loads((root / "recomplauncher.json").read_bytes())
-    assert new == {**old, "start": {**old["start"], "opens": "game"}}
-    print("Actions and settings match the v0.1.1 profile; only start.opens changed")
+    if shared:
+        assert old == new and old["start"]["opens"] == "game"
+        print("Both installed profiles match the v1.0.0 profile")
+    else:
+        assert "opens" not in old["start"] and new == {**old, "start": {**old["start"], "opens": "game"}}
+        print("Actions and settings match the v0.1.1 profile; only start.opens changed")
     slots, receipts, comparisons = {}, {}, {}
 
     def inventory():
         return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("*/ready.json")}
 
     def disc_results():
-        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents-*")}
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents*")}
 
     def verify():
         assert inventory() == receipts and all(app.valid(p.parent) for p in receipts)
@@ -177,7 +195,7 @@ def check(stage):
                 assert not (data / "cache/portable/llvm-mingw/bin/clang++.exe").exists()
             print("Refused:", expected)
         elif action == "reuse":
-            assert build == "volume" and not p.returncode and not logs, p.stdout[-2500:]
+            assert build in ("volume", "regional") and not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Reusing verified EE build and warmed VU cache") == 1
             assert p.stdout.count("WARNING: The game data on this disc image") == 1
             assert "Checking the game data on the disc image:" not in p.stdout
@@ -186,11 +204,15 @@ def check(stage):
         elif prepare:
             assert not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
-            if build == "volume":
+            if shared or build == "volume":
                 assert p.stdout.count("Checking the game data on the disc image: 100 %") == 1
                 assert p.stdout.count("WARNING: The game data on this disc image") == 1
-                result = setup / f"disc-contents-{program}.json"
-                assert result not in comparisons
+                if build == "released":
+                    result = setup / "disc-contents.json"
+                    assert (result in comparisons) == (program == app.EUROPE)
+                else:
+                    result = setup / f"disc-contents-{program}.json"
+                    assert result not in comparisons
                 comparisons[result] = disc_results()[result]
                 record = json.loads(comparisons[result][1])
                 disc = discs[program]
@@ -208,10 +230,16 @@ def check(stage):
             session, = logs
             text = check_launch_cache(session, slots[build, program], program, 2)
             assert "[window] presenting through SDL" in text and "[state] loaded" not in text
-            if build == "volume":
+            if shared or build == "volume":
                 assert "Checking the game data" not in p.stdout
-                assert p.stdout.count("WARNING: The game data on this disc image") == 1
-                assert re.findall(r"^\[setup\] disc contents: (.+)$", text, re.M) == ["differ from the known disc"]
+                # Both old direct launches succeed after rollback. Only the
+                # last edition prepared by 1.0.0 still has a shared comparison.
+                unknown = build == "released" and json.loads(comparisons[setup/"disc-contents.json"][1])[
+                    "image"][0] != str(discs[program].resolve())
+                assert p.stdout.count("WARNING: The game data on this disc image") == int(not unknown)
+                expected = "not compared yet" if unknown else "differ from the known disc"
+                assert re.findall(r"^\[setup\] disc contents: (.+)$", text, re.M) == [expected]
+                print(tag, build, program, "disc status:", expected)
             check_guest(text, program)
         verify()
         print(build, program, action, binaries[archive].name)
@@ -220,7 +248,7 @@ def check(stage):
         cycles = 58982420 if program == app.EUROPE else 49152020
         assert re.findall(r"^\[ee\] stopped after (.+)$", text, re.M) == [
             f"10 frames, {cycles} cycles: frame limit reached"]
-        assert re.findall(r"^\[mc\] card in slot 1: (.+)$", text, re.M) == [str(data / cards[program])]
+        assert re.findall(r"^\[mc\] card in slot (.+)$", text, re.M) == [f"1: {data / cards[program]}"]
         assert "[mc] card file written:" not in text and "[mc] card use so far:" not in text
 
     def quick(build, program, action, frame):
@@ -293,7 +321,7 @@ def check(stage):
             quick(build, program, "save", 3 if build == "released" else 4)
     for build in packages:
         for program in reversed(cards):
-            if build == "volume":
+            if build in ("volume","regional"):
                 # The published release just loaded a new state in each
                 # region. Reopen setup via the other entry point before
                 # moving forward. Both comparison records must survive.
@@ -302,15 +330,15 @@ def check(stage):
             quick(build, program, "startup", 4)
             quick(build, program, "live", 4)
     assert len(set(slots.values())) == 4 and len(list(data.rglob("quick_*.state"))) == 4
-    assert len(comparisons) == (2 if trial == "volume" else 0)
+    assert len(comparisons) == {"regional":3, "volume":2, "pacing":0}[trial]
     assert len(list((data / "logs").glob("*.log"))) == 8
-    print(f"v0.1.1 and {trial} ({revisions[trial]}): four slots, eight direct starts, "
+    print(f"{tag} and {trial} ({revisions[trial]}): four slots, eight direct starts, "
           "six startup and ten live loads; profiles intact.")
 
 
 if __name__ == "__main__":
-    if not __debug__ or os.environ.get("TEST_BUILD") not in ("pacing", "volume"):
-        raise SystemExit("Require the pinned pacing or volume packages with assertions")
+    if not __debug__ or os.environ.get("TEST_BUILD") not in ("pacing", "volume", "regional"):
+        raise SystemExit("Require a pinned package pair with assertions")
     if sys.argv[1:] == ["fetch"]:
         fetch_release()
     elif not sys.argv[1:]:

@@ -91,8 +91,8 @@ def image(program, *, changed=False, version="1.00", wrong=False, layout="regula
 
 
 def check(stage, build):
-    assert build in ("previous","candidate","accounting","progress","pacing","volume")
-    volume = build=="volume"
+    assert build in ("previous","candidate","accounting","progress","pacing","volume","regional")
+    volume = build in ("volume","regional")
     data = stage/"player"
     setup = data/"cache/setup"
     (data/"mods").mkdir(parents=True)

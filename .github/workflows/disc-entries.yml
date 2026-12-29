@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.host == 'macos-15' && contains(github.event.head_commit.message, '[macos-26]') && 'macos-26' || matrix.host }}
     timeout-minutes: 55
     env:
-      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
+      TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
       CARGO_BUILD_JOBS: '1'
       MACOSX_DEPLOYMENT_TARGET: '15.0'
@@ -58,6 +58,8 @@ jobs:
             volume-Linux) id=18054920531; digest=2c933fc7aea460d39a171ecc1eb5dd76925dd050ab7373bf4e9b2ac0d259e739 ;;
             volume-Windows) id=18055820720; digest=20421d597df0df052591b3717a035af35542e9259c616d86ebe4891110cd72a6 ;;
             volume-macOS) id=18055517749; digest=c8808ba4fe42a8411ce270a6b15f890b96b0220b1c72b47db15653bf31a76c86 ;;
+            regional-Linux) id=18101217847; digest=1f8666919a6bc0d49e07e790e121f2437e68147af347cdefe6d14b593c369698 ;;
+            regional-Windows) id=18102596936; digest=2ce449f71e05a54fb2e666c8bd612cd54a7a9ec1a6cedcae1d0706879e41e1de ;;
             *) exit 1 ;;
           esac
           case "$TEST_BUILD" in
@@ -67,6 +69,7 @@ jobs:
             progress) source=$'52240601198\t3851fd533b3775fcbad083d37fde821f7264b434' ;;
             pacing) source=$'52243641183\t55c9f296016e9aa469567ad216823b7995f6500a' ;;
             volume) source=$'52303923398\t2ae608578b20c578bc538af73a1c4df1714a2a1f' ;;
+            regional) source=$'52417897894\tb725fd2c09cded42c9fae8b334cefe2d2819bb5d' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"
@@ -127,7 +130,7 @@ jobs:
           if [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" != true ]; then
             python -uB tests/DiscEntries.py
           fi
-          if [ "$RUNNER_OS" = Windows ] && { [[ "$TEST_BUILD" =~ ^(accounting|progress|pacing|volume)$ ]] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
+          if [ "$RUNNER_OS" = Windows ] && { [[ "$TEST_BUILD" =~ ^(accounting|progress|pacing|volume|regional)$ ]] || [ "${{ contains(github.event.head_commit.message, '[recovery]') }}" = true ]; }; then
             python -uB tests/InterruptTree.py
             python -uB tests/DiscRecovery.py
           fi

@@ -13,7 +13,7 @@ import check_install as install
 
 def check(stage, program):
     build = os.environ.get("TEST_BUILD","previous")
-    assert build in ("previous","candidate","accounting","progress","pacing","volume")
+    assert build in ("previous","candidate","accounting","progress","pacing","volume","regional")
     packages = root/"local"/build
     portable, = packages.glob("*.exe")
     archive, = packages.glob("*.zip")
@@ -67,7 +67,7 @@ def check(stage, program):
         assert mounts==[str(log.parent.parent/cards[program])]
         assert "[mc] card use so far:" not in text and "[mc] card file written:" not in text
         assert "[window] presenting through SDL" in text
-        if build=="volume":
+        if build in ("volume","regional"):
             assert re.findall(r"^\[setup\] disc contents: (.+)$",text,re.M)==["differ from the known disc"]
         seen.append("session")
 

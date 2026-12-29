@@ -18,6 +18,8 @@ builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
 revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d", "pacing":"8fe481aa9b04"}
 volume_revision = "01ed8e8c03548f6dc349e92e3c5699a6657a9deb6cb6505e315e8cbedd10fe06"
 revisions["volume"] = volume_revision[:12]
+regional_revision = "6e4eff3a25d879f598bbb79441dd5f80e189bb1fdd9779445fabf12c41fc549c"
+revisions["regional"] = regional_revision[:12]
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
 
@@ -33,8 +35,12 @@ def verify_slot(slot, build, program):
     assert app.valid(slot) and app.program_in(slot/"game")==program
     marker = slot.parent/("src-"+revisions[build])/".tt-backend"
     assert marker.read_text().startswith(revisions[build])
-    if build == "volume":
-        assert marker.read_text() == volume_revision + "-" + sys.platform
+    if build in ("volume", "regional"):
+        expected = regional_revision if build == "regional" else volume_revision
+        assert marker.read_text() == expected + "-" + sys.platform
+        if build == "regional":
+            assert (marker.parent/"runtime/src/gs/gpu/slow_uploads.hpp").is_file()
+            assert (marker.parent/"tests/slow_uploads.cpp").is_file()
         assert all((marker.parent/name).is_file() for name in (
             "host/full_screen.hpp", "host/start_hint.hpp", "tests/full_screen.cpp",
             "tests/ee_last_bits.cpp", "tests/sound_level.cpp"))
