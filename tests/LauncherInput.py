@@ -123,6 +123,11 @@ if __name__ == "__main__":
         previous = json.loads((other / "game/translation.json").read_bytes())
         assert previous["units"] == inventory["units"]
         assert previous["inputs"]["translate.py"] == sha256(old if fixed else new).hexdigest()
+        for name in (program, app.DEPENDENCIES, "entries.txt"):
+            assert (game / name).read_bytes() == (other / "game" / name).read_bytes()
+        for name in (program, "ee_entry_ledger.py", "ee_symbols.py", "spec2_entry_seeds.py"):
+            assert previous["inputs"][name] == inventory["inputs"][name]
+        print(build, program, "identical ELF, dependencies, entry seeds, GT4 scripts and generated units")
     else:
         assert not other.exists()
     print(build, program, "actual slot", original.name, "changing only translate.py gives", other.name)
