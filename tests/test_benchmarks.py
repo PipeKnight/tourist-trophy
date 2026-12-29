@@ -1174,6 +1174,39 @@ class MenuAudio(unittest.TestCase):
 
 
 class Laguna(unittest.TestCase):
+    def test_dummy_video_only_selects_sdl_for_untimed_virtual_controls(self):
+        from tools import check_hardware as hardware
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            slot = root / "slot"
+            (slot / "game").mkdir(parents=True)
+            (slot / "vu").mkdir()
+            (slot / "ready.json").touch()
+            (slot / "game" / desktop.USA).touch()
+            args = ["check_hardware.py", str(slot), "disc.iso", str(root), "--api", "vulkan", "--adapter", "QA"]
+
+            def start(command, *, env, check):
+                self.assertEqual(env["PS2_GPU_BACKEND"], "vulkan")
+                self.assertEqual(env.get("PS2_SDL_RENDERER"), expected)
+                self.assertEqual(env.get("PS2_VU_LIVE_JOBS"), "1" if captures else None)
+                out = Path(command[5]) / "laguna-qa"
+                out.mkdir()
+                (out / "boot.log").write_text(f"[gpu] QA on Vulkan\n[window] presenting through {presenter}\n")
+
+            for driver, captures, expected, presenter in (
+                    ("dummy", True, "1", "SDL"), ("dummy", True, "1", "WebGPU"),
+                    ("dummy", False, None, "WebGPU"), ("x11", True, None, "WebGPU")):
+                error = "SDL presenter" if expected and presenter != "SDL" else "reached cache check"
+                with (patch.dict(hardware.os.environ, SDL_VIDEODRIVER=driver),
+                      patch.object(sys, "argv", args + (["--captures-only"] if captures else [])),
+                      patch.object(hardware.shutil, "which", return_value="clang++"),
+                      patch.object(hardware, "valid", return_value=True),
+                      patch.object(hardware, "verify_preparation"),
+                      patch.object(hardware.subprocess, "run", start),
+                      patch.object(hardware, "check_compiler", side_effect=RuntimeError("reached cache check")),
+                      self.assertRaisesRegex(RuntimeError, error)):
+                    hardware.main()
+
     def test_checkpoint_version_and_ee_generation_are_independent(self):
         for workload, raster, old_decode, decode in (("pressure", 118037, 9615, 9625), ("wheel", 118026, 9603, 9617)):
             current = race_reference(workload, 12)

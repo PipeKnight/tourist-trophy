@@ -145,6 +145,12 @@ def main():
     if args.low_power:
         env["PS2_GPU_LOW_POWER"] = "1"
     env.update(PS2_SCALE="1", PS2_WINDOW_SIZE="1280x720", PS2_PRESENT_MODE="fifo", PS2_DECODE="1")
+    if args.captures_only:
+        # Virtual controls require an SDL window. With the dummy video
+        # driver it cannot supply a WebGPU surface; keep the GPU for GS.
+        env["PS2_VU_LIVE_JOBS"] = "1"
+        if not pal and env.get("SDL_VIDEODRIVER") == "dummy":
+            env["PS2_SDL_RENDERER"] = "1"
     # The US recordings come from the virtual SDL scripts. PAL uses
     # the same timed button presses as the no-card setup route.
     command = [sys.executable, "-B", Path(__file__).with_name("routes.py"), runner, args.disc, stage,
@@ -158,6 +164,9 @@ def main():
     out, = stage.glob(f"{track}-*")
     log = (out / "boot.log").read_text(errors="replace")
     print(check_adapter(log, args.api, args.adapter))
+    if env.get("PS2_SDL_RENDERER") == "1" and re.findall(
+            r"^\[window\] presenting through (.+)$", log, re.M) != ["SDL"]:
+        raise RuntimeError("The virtual controller capture needs the SDL presenter on dummy video")
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
     check_reference(out, first, last, workload, legacy=args.legacy)
     verify_restore(stage, out, runner, args.disc, env, args.api, args.adapter,

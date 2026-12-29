@@ -2121,7 +2121,9 @@ before timing both presenters. Keep the output private.
 For a shared GPU, `--captures-only` replaces the timed runs with a second
 reload using predecoded textures. Both reloads must match the continuous
 ride's native pictures and PCM. The checker reads the original capture
-manifests and verifies the sampling flags and dispatch counts. Record
+manifests and verifies the sampling flags and dispatch counts. With
+`SDL_VIDEODRIVER=dummy`, the US virtual controller boot uses the SDL
+presenter and still requires the selected hardware GPU for rendering. Record
 frame pacing and device audio separately on a machine reserved for timing.
 For USA, add `--wheel` to use the virtual wheel and independent pedal
 axes on the continuous ride and the matching steering recording on
