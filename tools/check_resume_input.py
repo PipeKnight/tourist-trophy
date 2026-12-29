@@ -11,7 +11,7 @@ import tempfile
 
 from check_install import verify_preparation
 from check_quick_saves import pcm
-from check_timing import check_adapter, checkpoint_version
+from check_timing import check_adapter, check_frame_halt, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, verify
 
@@ -26,6 +26,7 @@ def resume_route(program, *, legacy=False):
 
 
 def stop_cycles(log, end):
+    check_frame_halt(log)
     stops = re.findall(r"^\[ee\] stopped after (.*)$", log, re.M)
     if len(stops) == 1:
         match = re.fullmatch(rf"{end} frames, ([1-9][0-9]*) cycles: frame limit reached", stops[0])

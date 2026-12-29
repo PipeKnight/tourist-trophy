@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from check_runtime import profile_arguments
-from check_timing import check_adapter
+from check_timing import check_adapter, check_frame_halt
 from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, single_card
@@ -106,6 +106,7 @@ def check_setup_logs(start, second, reload, cache=None):
 
 def check_route(text, program, frames, cycles, pictures, route):
     """Keep the command, input recording, picture count and final stop in one cardless boot."""
+    check_frame_halt(text)
     starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)
@@ -235,6 +236,7 @@ def check_play_settings(text, api, presentation, controls):
 def verify_session(log, program=USA, *, legacy=False, compared=True):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
+    check_frame_halt(text)
     # The command line only reports the basename. A damaged card can
     # also cause the guest to open a different file during startup.
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"

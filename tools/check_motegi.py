@@ -9,7 +9,7 @@ import re
 import struct
 import wave
 
-from check_timing import interruptions, presentation_fault
+from check_timing import check_frame_halt, interruptions, presentation_fault
 from probe import verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
@@ -75,6 +75,7 @@ def check_scene(folder, first, last, expected):
 
 def check_boot(log, program, route, frames, cycles, *, captures):
     """A complete race or playback must start at power-on and stop exactly once."""
+    check_frame_halt(log)
     starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)

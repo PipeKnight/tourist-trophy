@@ -17,7 +17,7 @@ from tools.check_install import (check_concurrent_logs, check_play_settings, che
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
-from tools.check_timing import (check_geometry, check_restored_ride, checkpoint_version, laguna_recording,
+from tools.check_timing import (check_geometry, check_race_display, check_restored_ride, checkpoint_version, laguna_recording,
                                 race_dispatches, race_reference)
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
@@ -25,6 +25,54 @@ from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_m
 
 
 class PackageEntries(unittest.TestCase):
+    def test_timed_display_requires_one_matching_mode_and_frame_cap(self):
+        for api, name in (("vulkan", "Vulkan"), ("dx12", "Direct3D 12"), ("metal", "Metal")):
+            adapter = f"[gpu] Device One on {name}\n"
+            gpu = adapter if api == "metal" else adapter + f"[gpu] graphics API: {name} (forced)\n"
+            for mode in ("fifo", "immediate"):
+                env = ("[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_NO_LIMIT=0 PS2_SCALE=1 "
+                       f"PS2_PRESENT_MODE={mode}")
+                if api != "metal":
+                    env += f" PS2_GPU_BACKEND={api}"
+                for presenter, latency in (("sdl", 2), ("standard", None), ("standard", 2)):
+                    if presenter == "sdl":
+                        flags = " PS2_SDL_RENDERER=1"
+                        window = "[window] presenting through SDL\n"
+                        surface = f"[window] SDL driver test, vsync flag {int(mode == 'fifo')}\n"
+                    else:
+                        flags = f" PS2_FRAME_LATENCY={latency}" if latency else ""
+                        window = "[window] presenting through WebGPU\n"
+                        surface = (f"[gpu] presenting with {mode.title()} (the surface offers Fifo, Immediate), "
+                                   f"frame latency {latency or 'default'}\n")
+                    text = env + flags + "\n" + gpu + window + surface
+                    args = api, "Device", presenter, mode, latency
+                    self.assertEqual(check_race_display(text, *args), "Device One")
+                    for bad in (text + window, text + adapter, text + surface, text.replace(window, ""),
+                                text + "[gpu] graphics API: Other\n", text.replace("NO_LIMIT=0", "NO_LIMIT=1"),
+                                text.replace("EE_LIVE=0", "EE_LIVE=1"), text.replace("SCALE=1", "SCALE=2"),
+                                text.replace(surface, surface.rstrip() + "0\n"), text.replace("MODE=", "MODE=x"),
+                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_GS=cpu")):
+                        with self.subTest(args=args, log=bad), self.assertRaises(RuntimeError):
+                            check_race_display(bad, *args)
+
+    def test_frame_limit_does_not_hide_an_earlier_ee_failure(self):
+        fatal = "[ee] halted: missing code at 0x00000000 (ra 0x005048B4)\n"
+        end = "[ee] stopped after 600 frames, 2949134780 cycles: frame limit reached\n"
+        self.assertEqual(check_resume_input.stop_cycles("[ee] halted: frame limit reached\n" + end, 600),
+                         2949134780)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "session.log"
+            for halt in (fatal, "[ee] halted: the replay is over\n", "[ee] halted: window closed\n"):
+                text = halt + end
+                log.write_text(text)
+                for check, args, kwargs in (
+                        (verify_session, (log,), {}),
+                        (check_resume_input.stop_cycles, (text, 600), {}),
+                        (check_route, (text, desktop.USA, 600, 2949134780, 594, ()), {}),
+                        (check_motegi.check_boot, (text, desktop.USA, (), 600, 2949134780), {"captures": False})):
+                    with self.subTest(check=check.__name__, halt=halt), self.assertRaisesRegex(RuntimeError, "EE halt"):
+                        check(*args, **kwargs)
+
     def test_explicit_graphics_api_and_presenter_survive_direct_launch(self):
         env = "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=racing-triggers"
         sdl = "[window] presenting through SDL\n"
@@ -1153,6 +1201,15 @@ class Laguna(unittest.TestCase):
             stop = f"[ee] stopped after {last} frames, {cycles} cycles: frame limit reached\n"
             log = command + load + chain + pace + stop
             check_restored_ride(log, first, last, cycles, recording)
+            replay = log.replace(stop, "[ee] halted: the replay is over\n" + stop)
+            if pal:
+                with self.assertRaisesRegex(RuntimeError, "EE halt"):
+                    check_restored_ride(replay, first, last, cycles, recording)
+            else:
+                check_restored_ride(replay, first, last, cycles, recording)
+            with self.assertRaisesRegex(RuntimeError, "EE halt"):
+                check_restored_ride(log.replace(stop, "[ee] halted: deadlock\n" + stop),
+                                    first, last, cycles, recording)
             renamed = log.replace("checkpoint.state", "other.state")
             check_restored_ride(renamed, first, last, cycles, recording, state=Path("dir/other.state"))
             for bad in (command + log, log + stop, log + pace, log + load, log + "[mc] card in slot 2: qa.ps2\n",

@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - name: Require unchanged package inputs since the three-platform build
         run: |
-          base=7846c3dc067607d39f9cf36078cd7d3b42231b93
+          base=cf2b52a45723f8ed7b1719990cd2173bc1836d59
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- . \
             ':(exclude)docs/ACCEPTANCE.md' ':(exclude)tests/test_*.py' \

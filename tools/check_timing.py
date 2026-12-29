@@ -119,10 +119,23 @@ def race_dispatches(log):
     raise RuntimeError("Expected one complete race GPU dispatch report")
 
 
+def check_frame_halt(log, *, replay=False):
+    """A later frame limit can replace the original halt in the final report."""
+    allowed = {"[ee] halted: frame limit reached"}
+    if replay:
+        # A successful Laguna recording ends before the frame-limit check
+        # on the very same vblank. The caller also checks all 36 hashes.
+        allowed.add("[ee] halted: the replay is over")
+    for line in re.findall(r"^\[ee\] halted:.*$", log, re.M):
+        if line not in allowed:
+            raise RuntimeError(f"Unexpected EE halt before the frame limit: {line}")
+
+
 def check_restored_ride(log, first, last, cycles, recording, *, state=Path("checkpoint.state")):
     """Require one cardless restore and the intended controller input for the entire ride."""
     from routes import PAL_DRIVE
     pal = recording is None
+    check_frame_halt(log, replay=not pal)
     program, mode = (EUROPE, "--pal") if pal else (USA, "--ntsc")
     commands = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
     args = commands[0].split() if len(commands) == 1 else []
@@ -177,6 +190,43 @@ def check_adapter(log, api, expected=None):
         raise RuntimeError(f"Expected a hardware adapter, observed {name!r}")
     if expected is not None and (not expected.strip() or expected.casefold() not in name.casefold()):
         raise RuntimeError(f"Expected hardware matching {expected!r}, observed {name!r}")
+    return name
+
+
+def check_race_display(log, api, adapter, presenter, mode, latency):
+    """Match the selected GPU, presenter and VSync to a single timed ride."""
+    name = check_adapter(log, api, adapter)
+    if len(re.findall(r"^\[gpu\] .* on (?:Vulkan|Direct3D 12|Metal)$", log, re.M)) != 1:
+        raise RuntimeError("Ambiguous race adapter")
+    # Metal is selected through Auto and may omit the forced API report.
+    reported = re.findall(r"^\[gpu\] graphics API: (.+?)(?: \(.*\))?$", log, re.M)
+    expected = {"dx12": "Direct3D 12", "vulkan": "Vulkan", "metal": "Metal"}[api]
+    if reported != [expected] and not (api == "metal" and not reported):
+        raise RuntimeError(f"Unexpected race graphics API: {reported}")
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    requested = ["PS2_EE_LIVE=0", "PS2_NO_LIMIT=0", f"PS2_PRESENT_MODE={mode}", "PS2_SCALE=1"]
+    if api != "metal":
+        requested.append(f"PS2_GPU_BACKEND={api}")
+    if presenter == "sdl":
+        requested.append("PS2_SDL_RENDERER=1")
+    elif latency:
+        requested.append(f"PS2_FRAME_LATENCY={latency}")
+    keys = ("PS2_EE_LIVE=", "PS2_NO_LIMIT=", "PS2_PRESENT_MODE=", "PS2_SCALE=", "PS2_GPU_BACKEND=",
+            "PS2_GS=", "PS2_SDL_RENDERER=", "PS2_FRAME_LATENCY=")
+    if sorted(f for f in flags if f.startswith(keys)) != sorted(requested):
+        raise RuntimeError("Unexpected race renderer, frame cap, scale or presentation request")
+    actual = re.findall(r"^\[window\] presenting through (.*)$", log, re.M)
+    drivers = re.findall(r"^\[window\] SDL driver (.*)$", log, re.M)
+    surfaces = re.findall(r"^\[gpu\] presenting with (.*)$", log, re.M)
+    if presenter == "sdl":
+        if (actual != ["SDL"] or surfaces or len(drivers) != 1 or
+                not drivers[0].endswith(f", vsync flag {int(mode == 'fifo')}")):
+            raise RuntimeError("Unexpected SDL presenter or VSync flag")
+    elif (actual != ["WebGPU"] or drivers or len(surfaces) != 1 or
+          not re.fullmatch(rf"{mode.title()} \(the surface offers .+\), frame latency {latency or 'default'}",
+                           surfaces[0])):
+        raise RuntimeError("Unexpected WebGPU presenter, VSync or frame latency")
     return name
 
 
@@ -321,13 +371,8 @@ def main():
             continue
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
         log = (out / "boot.log").read_text(errors="replace")
-        adapter = check_adapter(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"))
-        vsync = mode == "fifo"
-        marker = f"vsync flag {int(vsync)}" if presenter == "sdl" else f"presenting with {mode.title()} "
-        if marker not in log:
-            raise RuntimeError(f"Unexpected GPU or presentation mode in {out}")
-        if presenter == "standard" and f"frame latency {args.latency or 'default'}\n" not in log:
-            raise RuntimeError(f"Unexpected swap chain latency in {out}")
+        adapter = check_race_display(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
+                                     presenter, mode, args.latency)
         if ("[gpu] prepared 2x programs" in log) == quick:
             raise RuntimeError(f"Unexpected shader preparation in {out}")
         primitives = check_geometry(log, out, reference)

@@ -129,6 +129,24 @@ original checklist link. Results below identify the build tested.
   The [64-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52434470149/job/162201940782)
   also checked that live F8 loads the file created by F5 and that each
   startup control uses the intended saved state, recording and throttle.
+- [x] **Development packages `cf2b52a`, December 29:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235743808),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744216)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744303)
+  passed 75 Python tests each, including the interactive and frame-limited
+  exit tests. All three passed 16,184 sound and 4,447,512 EE checks, slow
+  uploads, both controller reconnects, mixer fingerprint `F81CFEAD8F640EF9`
+  and sample-exact rewind. The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162250476559)
+  matched all three archive digests, six package hashes, two ZIP profiles
+  and 249 runtime files. This is a QA build without release attestations.
+  The [Windows installation test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52448652078/job/162249035435)
+  interrupted two 275-process setup jobs and left zero active children.
+  US and European synthetic installations both passed concurrent recovery,
+  refusal after damage, repair and two starts each. With setup and guest
+  execution stubbed, the portable Python tested 4,320 settings combinations
+  each for v1.0.0 and `cf2b52a`. Both accepted six ordinary exits. The
+  release accepted all six simulated fatal stops and saved the pending
+  Vulkan preference. `cf2b52a` rejected all six and left the retry pending.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
@@ -171,6 +189,15 @@ original checklist link. Results below identify the build tested.
   Repair restored the same EE unit in the same slot. The shared comparison
   kept its original bytes and timestamp. All four 600-frame sessions used
   software rendering and SDL. Retail media and hardware timing remain open.
+- [x] **Published Linux installers, synthetic recovery, December 29:**
+  [Ubuntu 24.04](https://github.com/PipeKnight/tourist-trophy/actions/runs/52445125845/job/162237438736)
+  matched the v1.0.0 AppImage and tarball to the published digests and
+  attestations. In separate US and European profiles, the installer
+  recovered from interruption and then restored a deleted runner, missing
+  VU library and damaged EE unit. Direct launch refused both incomplete
+  states. The initial and repaired installations used the same slot and
+  preserved the shared comparison, card, bindings and mod. All four
+  600-frame sessions used the two-sprite test, software rendering and SDL.
 - [x] **Synthetic installation and repair on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
@@ -300,7 +327,7 @@ original checklist link. Results below identify the build tested.
   and 9,057,024 stereo frames matched. See the
   [regional comparison](#regional-boot-comparison) for the different clocks.
 - [x] **US License School, third test:** from the same frame-5900 state
-  and input, the release stopped unexpectedly at 6,048. Both Linux
+  and input, v0.1.1 stopped unexpectedly at 6,048. Both Linux
   replacement runs reached the requested 6,300 with identical output.
 - [x] **Windows, Linux and Apple Silicon packaged readers `485a9da`:**
   [x64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52295208785)
@@ -3035,6 +3062,14 @@ misses. Each started with 69 VU programs and added three in two batches.
 Both matched all 14 captures and 320,000 stereo frames. The
 capture manifest SHA-256 was `b57297a5eb467ab14aecfe9c3a5699f4e4cd0fa3a047369132b1490574f53bb8`
 and the complete WAV SHA-256 was `d87355abbd064cc7726552e031e09d7854f7be9bc8606345a9335dacd8677165`.
+
+The zero exit code exposed a separate launcher issue. In v1.0.0 an
+interactive session can report success and save a graphics preference
+after a fatal EE halt. `cf2b52a` checks the stop reason before recording
+that preference. Its unit tests cover window close, Quick menu exit,
+guest Exit, missing code, deadlock and a failed Quick load. They reject
+a fatal halt even if a normal stop follows. The launcher change affects
+error reporting and leaves the guest code unchanged.
 
 On the US license ride I recounted the guest key-on events from two
 Linux logs with the same frame-2600 state, input and frame-4000 stop.
