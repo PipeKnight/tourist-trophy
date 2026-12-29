@@ -1,0 +1,21 @@
+name: Verify public 1.0.0 downloads and the next Linux upload change
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/Published100.py, .github/workflows/published-100.yml]
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  downloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -uB tests/Published100.py
+        env:
+          GH_TOKEN: ${{ github.token }}
