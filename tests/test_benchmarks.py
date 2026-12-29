@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import struct
@@ -16,7 +17,8 @@ from tools.check_install import (check_concurrent_logs, check_play_settings, che
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
-from tools.check_timing import check_restored_ride, checkpoint_version, laguna_recording, race_dispatches
+from tools.check_timing import (check_geometry, check_restored_ride, checkpoint_version, laguna_recording,
+                                race_dispatches, race_reference)
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
@@ -985,6 +987,42 @@ class MenuAudio(unittest.TestCase):
 
 
 class Laguna(unittest.TestCase):
+    def test_checkpoint_version_and_ee_generation_are_independent(self):
+        for workload, raster, old_decode, decode in (("pressure", 118037, 9615, 9625), ("wheel", 118026, 9603, 9617)):
+            current = race_reference(workload, 12)
+            old = race_reference(workload, 12, legacy=True)
+            v11 = race_reference(workload, 11, legacy=True)
+            self.assertEqual((current.cycles, current.raster, current.decode), (22560842075, raster, decode))
+            self.assertEqual((old.cycles, old.raster, old.decode), (22560841697, raster, old_decode))
+            self.assertEqual(v11._replace(pcm=old.pcm), old)
+            self.assertEqual(len({old.pcm, current.pcm, v11.pcm}), 3)
+            self.assertNotEqual(current.geometry, old.geometry)
+            report = "[gs] 10 primitives drawn, register writes: 00:1"
+            matched = current._replace(geometry=hashlib.sha256(report.encode()).hexdigest())
+            self.assertEqual(check_geometry(report, "ride", matched), 10)
+            for bad, ref in ((report, old), (report + "\n" + report, matched)):
+                with self.assertRaises(RuntimeError):
+                    check_geometry(bad, "ride", ref)
+        for version, legacy in ((11, False), (13, False), (13, True)):
+            with self.assertRaises(ValueError):
+                race_reference("pressure", version, legacy=legacy)
+
+    def test_only_old_checkpoints_select_the_old_intel_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "checkpoint.state"
+            with path.open("wb") as stream:
+                stream.write(b"PS2STATE\x0c\0\0\0")
+                stream.truncate(12 + 63*524288)
+            for controls in ("pressure", "wheel"):
+                base = f"laguna-{controls}"
+                self.assertEqual(laguna_recording(path, controls).name, base + "-current.inputs")
+                self.assertEqual(laguna_recording(path, controls, legacy=True).name, base + ".inputs")
+                with patch.object(hashlib, "sha256") as digest:
+                    digest.return_value.hexdigest.return_value = (
+                        "0d34af7f6753321d4ba77b7bfd134184e6d41b5c60cefcd77bed35cb9afa805b")
+                    self.assertEqual(laguna_recording(path, controls, legacy=True).name, base + "-intel.inputs")
+                    self.assertEqual(laguna_recording(path, controls).name, base + "-current.inputs")
+
     def test_raster_and_decode_must_come_from_one_complete_report(self):
         report = ("[gpu] 558 submits, dispatches: upload 47982 copy_read 0 copy_write 0 load_clut 55088 "
                   "display 558 raster 118037 resolve 0 snapshot 17280 decode 9625\n")
@@ -1052,7 +1090,7 @@ class Laguna(unittest.TestCase):
     def test_recordings_have_identical_controls_and_complete_checkpoints(self):
         for controls in ("pressure", "wheel"):
             recordings = []
-            for suffix in ("", "-intel"):
+            for suffix in ("", "-intel", "-current"):
                 name = f"laguna-{controls}{suffix}.inputs"
                 lines = Path(__file__).with_name(name).read_text(encoding="ascii").splitlines()
                 self.assertIn(f"program {desktop.PROGRAM}", lines)
@@ -1062,10 +1100,13 @@ class Laguna(unittest.TestCase):
                 self.assertEqual([int(line.split()[1]) for line in hashes], list(range(4065, 4591, 15)))
                 self.assertTrue(all(re.fullmatch(r"h \d+ [a-f0-9]{8}", line) for line in hashes))
                 recordings.append(([line for line in lines if not line.startswith("h ")], hashes))
-            (original, standard), (alternate, intel) = recordings
+            (original, standard), (alternate, intel), (current, updated) = recordings
             self.assertEqual(original, alternate)
             self.assertEqual(standard[:2], intel[:2])
             self.assertNotEqual(standard[2], intel[2])
+            self.assertEqual(current, ["rtc 1797969482" if line.startswith("rtc ") else line for line in original])
+            self.assertTrue(all(a != b for a, b in zip(standard, updated, strict=True)))
+            self.assertFalse(any(line.startswith(("disc ", "recorded ", "game-dir ")) for line in current))
 
     def test_bad_checkpoint_is_not_a_recording_variant(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -11,8 +11,8 @@ import tempfile
 import wave
 
 from check_install import check_route, verify_preparation
-from check_timing import (CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, check_restored_ride,
-                          checkpoint_version, laguna_recording, legacy_race_cycles, race_dispatches)
+from check_timing import (check_adapter, check_geometry, check_restored_ride, checkpoint_version,
+                          laguna_recording, race_dispatches, race_reference)
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid
 from probe import check_compiler
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, presses, verify_input
@@ -42,9 +42,10 @@ def check_checkpoint_boot(log, first, last, cycles, workload):
         raise RuntimeError("Unexpected race checkpoint, controller profile or rendering settings")
 
 
-def check_reference(out, first, last, workload):
+def check_reference(out, first, last, workload, *, legacy=False):
     log = (out / "boot.log").read_text(errors="replace")
-    check_checkpoint_boot(log, first, last, legacy_race_cycles(workload), workload)
+    reference = race_reference(workload, 12, legacy=legacy)
+    check_checkpoint_boot(log, first, last, reference.cycles, workload)
     step = 50 if workload == "tsukuba" else 30
     expected = [f"frame_{n:05d}.ppm" for n in range(step, last + 1, step)]
     if any(out.rglob("*.ps2")) or sorted(p.name for p in out.glob("frame_*.ppm")) != expected:
@@ -56,25 +57,26 @@ def check_reference(out, first, last, workload):
     if checkpoint_version(out / "checkpoint.state") != 12:
         raise RuntimeError("The installed build did not save a v12 checkpoint")
     count = (last - first) * (960 if workload == "tsukuba" else 800)
-    check_audio(out, count, workload, continuous=True)
+    check_audio(out, count, reference.pcm, continuous=True)
     print(f"Continuous ride: {count} matched stereo frames. Inspect the ride in {out}", flush=True)
 
 
-def check_audio(out, count, workload, *, continuous=False):
+def check_audio(out, count, expected_pcm, *, continuous=False):
     with wave.open(str(out / "chip.wav")) as audio:
         if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2) or
                 (audio.getnframes() <= count if continuous else audio.getnframes() != count)):
             raise RuntimeError(f"Unexpected audio format or duration: {out}")
         audio.setpos(audio.getnframes() - count)
-        if hashlib.sha256(audio.readframes(count)).hexdigest() != CONTINUOUS_PCM[workload]:
+        if hashlib.sha256(audio.readframes(count)).hexdigest() != expected_pcm:
             raise RuntimeError(f"Guest audio differs from the race reference: {out}")
 
 
-def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload):
+def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload, *, legacy=False):
     """Compare direct sampling after reload with uninterrupted predecoded gameplay."""
     pal = workload == "tsukuba"
     state = reference / "checkpoint.state"
-    recording = None if pal else laguna_recording(state, workload)
+    expected = race_reference(workload, checkpoint_version(state), legacy=legacy)
+    recording = None if pal else laguna_recording(state, workload, legacy=legacy)
     route = ["--route", "idle", *presses(PAL_DRIVE)] if pal else ["--replay", recording]
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                              runner, disc, stage, "--desktop", *route, "--resume", state,
@@ -85,10 +87,10 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
     log = (out / "boot.log").read_text(errors="replace")
     check_adapter(log, api, adapter)
-    check_restored_ride(log, first, last, legacy_race_cycles(workload), recording)
-    check_geometry(log, out, workload)
+    check_restored_ride(log, first, last, expected.cycles, recording)
+    check_geometry(log, out, expected)
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
-    if race_dispatches(log) != (WORKLOADS[workload][2], 0):
+    if race_dispatches(log) != (expected.raster, 0):
         raise RuntimeError(f"Expected direct texture sampling from the checkpoint: {out}")
     frames = range((first // step + 1) * step, last + 1, step)
     if sorted(p.name for p in out.glob("frame_*.ppm")) != [f"frame_{i:05d}.ppm" for i in frames]:
@@ -97,7 +99,7 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
         name = f"frame_{frame:05d}.ppm"
         if fingerprint(reference / name) != fingerprint(out / name):
             raise RuntimeError(f"Restored direct-sampling image differs: {out / name}")
-    check_audio(out, (last - first) * (960 if pal else 800), workload)
+    check_audio(out, (last - first) * (960 if pal else 800), expected.pcm)
     print(f"Restored direct sampling matched {len(frames)} images and all guest audio", flush=True)
 
 
@@ -109,6 +111,7 @@ def main():
     parser.add_argument("--adapter", required=True, help="expected substring of the selected GPU name")
     parser.add_argument("--low-power", action="store_true", help="request the low-power GPU for every run")
     parser.add_argument("--wheel", action="store_true", help="use the USA Laguna virtual wheel and pedal recording")
+    parser.add_argument("--legacy", action="store_true", help="benchmark a pre-1.0.0 installation with v12 states")
     parser.add_argument("--api", required=True, choices=("metal", "vulkan", "dx12"))
     parser.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = parser.parse_args()
@@ -119,13 +122,14 @@ def main():
     work = args.work.resolve(strict=True)
     if not compiler or not valid(slot) or work.is_relative_to(slot):
         parser.error("Expected the setup compiler, verified installation and a separate output directory")
-    verify_preparation(slot, legacy=True)
+    verify_preparation(slot, legacy=args.legacy)
     program = program_in(slot / "game")
     pal = program == EUROPE
     track, first, last, step = ("tsukuba", 4290, 5090, 50) if pal else ("laguna", 4050, 4590, 30)
     if pal and args.wheel:
         parser.error("The wheel recording requires USA Laguna")
     workload = "tsukuba" if pal else ("wheel" if args.wheel else "pressure")
+    race_reference(workload, 12, legacy=args.legacy)
     stage = Path(tempfile.mkdtemp(prefix="hardware-", dir=work))
     print(stage, flush=True)
     runner = slot / "build" / RUNNER
@@ -150,12 +154,13 @@ def main():
     log = (out / "boot.log").read_text(errors="replace")
     print(check_adapter(log, args.api, args.adapter))
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
-    check_reference(out, first, last, workload)
+    check_reference(out, first, last, workload, legacy=args.legacy)
     verify_restore(stage, out, runner, args.disc, env, args.api, args.adapter,
-                   first, last, step, workload)
+                   first, last, step, workload, legacy=args.legacy)
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("check_timing.py"),
                              runner, args.disc, stage, out / "checkpoint.state", slot / "vu",
-                             "--input", workload, "--adapter", args.adapter, "--apis", args.api,
+                              "--input", workload, "--adapter", args.adapter, "--apis", args.api,
+                              *(["--legacy"] if args.legacy else []),
                              *(["--low-power"] if args.low_power else []),
                              "--single-scale", "--rounds", "1", "--modes", *args.modes,
                              "--require-continuity"], env=env)

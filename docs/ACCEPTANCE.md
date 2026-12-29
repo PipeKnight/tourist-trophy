@@ -60,6 +60,9 @@ original checklist link. Results below identify the build tested.
   presentation for a native WebGPU surface. With an explicit GPU API,
   a switch to software or a different API fails the check. The first
   session must use racing triggers and the second must use Classic.
+  The [67-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52437195222/job/162211101592)
+  rejected software adapters, the wrong presenter, unexpected controls
+  and mismatched API reports.
   `check_regions.py --shared-comparison` also tests v1.0.0 by alternating
   the two editions. With `--prepared-first`, name the edition prepared
   first, since the second owns the shared record. Only the first edition
@@ -133,6 +136,19 @@ original checklist link. Results below identify the build tested.
   differed from `b725fd2`; reversing `virtual-unplug.patch` recovered
   the earlier file byte for byte. The installed and rebuilt revisions
   both read `73d5c11de60f7204b046ee3f5c08247201d89ebd4d602e90b459a5b947928ee9`.
+- [x] **US Laguna controller recordings, Linux, December 29:** two
+  independent starts per layout on `485a9da` with NVIDIA RTX 4000 SFF
+  Ada Vulkan reached 4,590 refreshes and 22,560,842,075 cycles. Each
+  captured 153 pictures, with a v12 checkpoint at 4,050. Each fresh
+  recording and its direct-sampling replay matched the uninterrupted
+  ride's last 18 pictures and 432,000 stereo frames. Racing Triggers
+  gave four transitions, 118,037 raster and 9,625 predecode dispatches;
+  the virtual wheel gave eleven transitions, 118,026 raster and 9,617
+  predecode dispatches. Direct sampling gave zero decodes. Both replays
+  per layout matched all 36 checkpoints. The pre-1.0.0 pad samples still
+  match, but all 36 checks changed. These runs used dummy SDL devices.
+  They establish guest output only. The new recordings contain input,
+  timing and checkpoint checksums; they omit local paths and recording dates.
 - [ ] **Synthetic installation and update checks on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
@@ -1876,8 +1892,13 @@ The USA run sets `--rtc 1797969482` on fresh boot. At guest second 67
 the time is part of the RAM slice checked at 4110. With a different
 clock all 153 sampled pictures and the PCM matched, but the recording
 correctly failed at 4110. With the original clock all 36 checks matched.
-The legacy v11 state and v12 state have different expected first stereo
-samples. Each version is checked against its own full PCM digest.
+Use `--legacy` with `check_hardware.py` for pre-1.0.0 installations
+and with `check_timing.py` when the state came from such a build.
+The checkpoint format alone cannot distinguish the two generations of
+v12 states. `check_timing.py` reads the format from the file. Legacy
+v11 states omit one reverb step and require their own full PCM digest.
+The current US chains come from the Linux Vulkan captures. A current
+Intel boot still needs an independent check.
 
 **December 26, Laguna checkpoint selection.** With identical clocks,
 inputs and frame counts, the Intel UHD 770 and RTX 4070 DX12 boots
@@ -1888,7 +1909,7 @@ before the first accelerator input. In throwaway copies, substituting
 either slice alone still failed at 4095; replacing both reproduced
 all 36 original checkpoints. No modified state is used for acceptance.
 
-The test selects the Intel recording by the two slices **at boot**.
+The legacy test selects the Intel recording by the two slices **at boot**.
 The GPU used to replay a state can differ. The Intel recordings contain
 the same controller inputs and timestamps as the original pressure and
 steering recordings. Only the chained checks from 4095 onward differ.
@@ -2524,7 +2545,9 @@ and matched all 18 predecoded captures. No change to default sampling.
 
 With `tests/pause-consumer.patch` only in the two fault builds, suspend
 SDL callbacks at 4170 and resume at 4260. Compare with
-`tools/check_audio_resume.py CONTROL CANDIDATE`. RTX 4070, Vulkan Immediate,
+`tools/check_audio_resume.py CONTROL CANDIDATE --legacy --v11` for these
+original v11 samples. For older v12 captures use `--legacy` alone; for
+1.0.0 v12 captures omit both flags. RTX 4070, Vulkan Immediate,
 1×, 1280×720, single-scale shader preparation, same input and PCM as above.
 Under clock pacing the longest hold fell from 1,017.92 to 92.00 ms;
 under audio pacing from 1,009.53 to 258.06 ms. The final 240 frames had

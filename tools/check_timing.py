@@ -11,29 +11,18 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 
 from probe import check_compiler
 from translate import EUROPE, USA, fingerprint, program_in
 
 
-# GS primitive/register summary, v11 SPU2 PCM, raster and predecode dispatches
-# from each single-threaded virtual controller capture at native scale.
-WORKLOADS = {
-    "pressure": ("7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8",
-                 "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f", 118037, 9615),
-    "wheel": ("b7a6dc6e63be8b62698143958b0b4389e53d5bb75095558b4a181d070a407da5",
-              "f79b5f63418579419b973d448e489072afc2217e6c77b0ea8a698f79b395f68d", 118026, 9603),
-    "tsukuba": ("abf6e76122957128dacf8275ca9a7d52b777bb059c2cf57ea319e54bc22e444b",
-                "7e747cbd4abfc4f0c6470089d5fe613d62a421d5dee3a361041c3b3427f57261", 185390, 15153),
-}
-
-# v11 omitted the last reverb step. The v12 checkpoint must instead match
-# the entire tail of a continuous ride, including its first stereo frame.
-CONTINUOUS_PCM = {
-    "pressure": "dea2e86f305b9bd04d93ae69787dd59f3adbb9e30d02c44e2e6dc4ea3065e5b4",
-    "wheel": "c1ef151662d7781174c9fe2aa89efb2ffb47b67753eb77b01be3e864afa3c9b4",
-    "tsukuba": "eef307b347549b828847f23ce38f5769db2c874d5010a5c92713412103d668e2",
-}
+class RaceReference(NamedTuple):
+    cycles: int
+    geometry: str
+    pcm: str
+    raster: int
+    decode: int
 
 
 def laguna_cycles(*, legacy=False):
@@ -41,9 +30,45 @@ def laguna_cycles(*, legacy=False):
     return 22560841697 if legacy else 22560842075
 
 
-def legacy_race_cycles(workload):
-    """Keep the original recordings paired with their pre-1.0.0 checkpoint clocks."""
-    return 30022110767 if workload == "tsukuba" else laguna_cycles(legacy=True)
+# A v12 state can come from either generation. Keep the saved EE clock,
+# register summary, continuous audio and native-scale dispatch counts together.
+WORKLOADS = {
+    "pressure": RaceReference(laguna_cycles(),
+        "d238cc7d3af846b763032c9c4fb24f8f4711e9f466c69b790cb2902650c13944",
+        "59ce19aa91113263ea357d154e77aa293897896c0299cfb165146c534b385fc0", 118037, 9625),
+    "wheel": RaceReference(laguna_cycles(),
+        "ea64f259cd6913b1b081f27d77b2304da74d33201f5ebb68c79e40f1de1c8cfd",
+        "6901356bd929f543c5a178410e90a13436260bfa01e244c9f705ef1042b49ba3", 118026, 9617),
+}
+LEGACY_WORKLOADS = {
+    "pressure": RaceReference(laguna_cycles(legacy=True),
+        "7e82439cfa9f8df0fb83c1ecccb4861295495ae1f746047de721abd8709203e8",
+        "dea2e86f305b9bd04d93ae69787dd59f3adbb9e30d02c44e2e6dc4ea3065e5b4", 118037, 9615),
+    "wheel": RaceReference(laguna_cycles(legacy=True),
+        "b7a6dc6e63be8b62698143958b0b4389e53d5bb75095558b4a181d070a407da5",
+        "c1ef151662d7781174c9fe2aa89efb2ffb47b67753eb77b01be3e864afa3c9b4", 118026, 9603),
+    "tsukuba": RaceReference(30022110767,
+        "abf6e76122957128dacf8275ca9a7d52b777bb059c2cf57ea319e54bc22e444b",
+        "eef307b347549b828847f23ce38f5769db2c874d5010a5c92713412103d668e2", 185390, 15153),
+}
+
+# v11 omitted the last reverb step. The v12 checkpoint must instead match
+# the entire tail of a continuous ride, including its first stereo frame.
+V11_PCM = {
+    "pressure": "6e3406ebd532442e104a0f80c84940d8ad57156ac6a39cabaff9a42128c2db0f",
+    "wheel": "f79b5f63418579419b973d448e489072afc2217e6c77b0ea8a698f79b395f68d",
+    "tsukuba": "7e747cbd4abfc4f0c6470089d5fe613d62a421d5dee3a361041c3b3427f57261",
+}
+
+
+def race_reference(workload, version, *, legacy=False):
+    if version == 11 and legacy:
+        return LEGACY_WORKLOADS[workload]._replace(pcm=V11_PCM[workload])
+    if version != 12:
+        raise ValueError("Expected a v12 race checkpoint; v11 requires --legacy")
+    if not legacy and workload not in WORKLOADS:
+        raise ValueError(f"No verified current race reference for {workload}")
+    return (LEGACY_WORKLOADS if legacy else WORKLOADS)[workload]
 
 
 def checkpoint_version(state):
@@ -55,7 +80,7 @@ def checkpoint_version(state):
     return version
 
 
-def laguna_recording(state, controls):
+def laguna_recording(state, controls, *, legacy=False):
     """Choose the recording by the original boot, even when replaying on another GPU."""
     # Two 512 KiB EE slices in the Intel DX12 boot differ from the RTX
     # reference. Replay samples them at 4083 and 4094, before the first
@@ -68,13 +93,16 @@ def laguna_recording(state, controls):
             if len(data) != 524288:
                 raise ValueError(f"Truncated Laguna checkpoint: {state}")
             digest.update(data)
-    variant = "-intel" if digest.hexdigest() == "0d34af7f6753321d4ba77b7bfd134184e6d41b5c60cefcd77bed35cb9afa805b" else ""
+    variant = "-current"
+    if legacy:
+        intel = digest.hexdigest() == "0d34af7f6753321d4ba77b7bfd134184e6d41b5c60cefcd77bed35cb9afa805b"
+        variant = "-intel" if intel else ""
     return Path(__file__).resolve().parents[1] / f"tests/laguna-{controls}{variant}.inputs"
 
 
-def check_geometry(log, out, recording="pressure"):
+def check_geometry(log, out, reference):
     reports = list(re.finditer(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M))
-    if len(reports) != 1 or hashlib.sha256(reports[0][0].encode()).hexdigest() != WORKLOADS[recording][0]:
+    if len(reports) != 1 or hashlib.sha256(reports[0][0].encode()).hexdigest() != reference.geometry:
         raise RuntimeError(f"Different primitive or GS register counts in {out}")
     return int(reports[0][1])
 
@@ -175,7 +203,8 @@ def main():
     p.add_argument("state", type=Path, help="USA Laguna at 4050 or PAL Tsukuba at 4290, 1×")
     p.add_argument("cache", type=Path, help="copy of a warmed race cache to use as baseline")
     p.add_argument("--rounds", type=int, default=3)
-    p.add_argument("--input", choices=WORKLOADS, default="pressure", help="USA triggers/wheel or PAL throttle/brake")
+    p.add_argument("--input", choices=LEGACY_WORKLOADS, default="pressure", help="USA triggers/wheel or PAL throttle/brake")
+    p.add_argument("--legacy", action="store_true", help="checkpoint saved before the 1.0.0 EE and SPU2 changes")
     p.add_argument("--require-continuity", action="store_true",
                    help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
     devices = p.add_mutually_exclusive_group()
@@ -206,18 +235,18 @@ def main():
     program = EUROPE if pal else USA
     if program_in(args.game) != program:
         p.error(f"This benchmark requires {program}")
+    version = checkpoint_version(args.state)
+    reference = race_reference(args.input, version, legacy=args.legacy)
     if pal:
         from routes import PAL_DRIVE, presses
         recording = None
         route = ["--route", "idle", *presses(PAL_DRIVE)]
         first, last, height = 4290, 5090, 512
     else:
-        recording = laguna_recording(args.state, args.input)
+        recording = laguna_recording(args.state, args.input, legacy=args.legacy)
         route = ["--replay", recording]
         first, last, height = 4050, 4590, 448
-    cycles = legacy_race_cycles(args.input)
     frames = last - first
-    version = checkpoint_version(args.state)
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler or args.rounds < 1:
         p.error("Select a positive round count and add clang++ to PATH")
@@ -240,9 +269,6 @@ def main():
     for i in range(args.rounds):
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
     # Replay latched values: the SDL script is sampled asynchronously in threaded play.
-    _, reference_audio, raster, decode = WORKLOADS[args.input]
-    if version >= 12:
-        reference_audio = CONTINUOUS_PCM[args.input]
     columns = None
     built = {}
     interrupted_runs = []
@@ -304,11 +330,11 @@ def main():
             raise RuntimeError(f"Unexpected swap chain latency in {out}")
         if ("[gpu] prepared 2x programs" in log) == quick:
             raise RuntimeError(f"Unexpected shader preparation in {out}")
-        primitives = check_geometry(log, out, args.input)
+        primitives = check_geometry(log, out, reference)
         actual_raster, actual_decode = race_dispatches(log)
-        if (actual_raster, actual_decode) != (raster, decode if sampling == "predecode" else 0):
+        if (actual_raster, actual_decode) != (reference.raster, reference.decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
-        check_restored_ride(log, first, last, cycles, recording, state=args.state)
+        check_restored_ride(log, first, last, reference.cycles, recording, state=args.state)
         if ("[video] requested 1280x720, SDL 1280x720, windowed" not in log or
                 f"[video] render 1x 640x{height}" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
@@ -327,7 +353,7 @@ def main():
         timer_used = "[window] High resolution frame timer" in log
         if args.timer_off and timer_used:
             raise RuntimeError(f"High resolution timer active during fallback test: {out}")
-        if stats["chip_sha256"] != reference_audio:
+        if stats["chip_sha256"] != reference.pcm:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
                 stats["pictures"] != frames or stats["intervals"] != frames - 1 or
@@ -343,6 +369,7 @@ def main():
             interrupted_runs.append(f"{run} ({out.name}): {', '.join(faults)}")
         report = stage / "results.csv"
         record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=not quick,
+                      checkpoint_version=version, legacy=args.legacy, cycles=reference.cycles,
                       route_s=round(elapsed, 3), sampling=sampling, primitives=primitives,
                       raster=actual_raster, decode=actual_decode,
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off,
