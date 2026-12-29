@@ -33,13 +33,16 @@ jobs:
           persist-credentials: false
       - name: Require unchanged package inputs since the three-platform build
         run: |
-          base=2ae608578b20c578bc538af73a1c4df1714a2a1f
+          base=7846c3dc067607d39f9cf36078cd7d3b42231b93
           git merge-base --is-ancestor "$base" HEAD
           git diff --exit-code "$base" HEAD -- . \
             ':(exclude)docs/ACCEPTANCE.md' ':(exclude)tests/test_*.py' \
             ':(exclude)tools/check_install.py' ':(exclude)tools/check_quick_saves.py' \
             ':(exclude)tools/check_regions.py' ':(exclude)tools/check_resume_input.py' \
             ':(exclude)tools/check_state_exchange.py' ':(exclude)tools/check_upgrade.py' \
+            ':(exclude)tools/check_hardware.py' ':(exclude)tools/check_timing.py' \
+            ':(exclude)tools/check_audio_resume.py' ':(exclude)tools/check_race_audio.py' \
+            ':(exclude)tests/laguna-pressure-current.inputs' ':(exclude)tests/laguna-wheel-current.inputs' \
             ':(exclude).github/workflows/host-tools.yml'
       - run: python3 -B -m unittest discover -s tests -v
 

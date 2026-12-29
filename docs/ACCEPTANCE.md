@@ -55,6 +55,29 @@ original checklist link. Results below identify the build tested.
   must write `disc-contents.json` and subsequent launches and repair must
   preserve its bytes and timestamp. Omit the flag for regional records:
   the comparison is then mandatory even at the first interruption.
+- [x] **Development packages `7846c3d`, December 29:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160563)
+  passed 59 Python tests each. Both Classic and Racing Triggers passed
+  two virtual reconnects and eight input transitions while the second
+  controller released independently. Each host passed the same sound,
+  arithmetic, upload, save and rewind checks as `b725fd2` below.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162171861906)
+  matched all six package hashes, both ZIP profiles and all 249 runtime
+  files. These are QA packages without release attestations.
+- [x] **Update from v1.0.0 to `b725fd2` and back, synthetic discs:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500440),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500800)
+  and [macOS 15.8.3 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52423030647/job/162163494228)
+  each verified the release downloads and provenance, eight refusals
+  including PADMAN-only changes, four separate installations, eight
+  direct launches, six startup loads and ten live loads. Both versions
+  opened each other's v12 saves. The cards, settings, mods and installed
+  files survived. On rollback the shared v1.0.0 comparison still described
+  Europe, so its US launch correctly reported `not compared yet`.
+  Returning to the candidate reused both regional results without scanning
+  again. These checks use a synthetic program and dummy SDL devices.
 - [x] **Development packages `b725fd2`, December 29:**
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162146089839),
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162146090292)
@@ -124,9 +147,10 @@ original checklist link. Results below identify the build tested.
   cases. Activity after publication and unrelated files did not extend
   the wait. The idle and total limits still fired at 5,400 and 10,800
   seconds in the respective tests. A full slow retail installation remains open.
-- [x] **Loading v0.1.1 retail F5 states on Linux:** the published and
-  replacement runners passed all twelve startup, live F8 and rollback
-  checks, with 104 matching captures and complete guest PCM. See the
+- [x] **Retail F5 exchange on Linux:** the v0.1.1 and replacement
+  runners passed twelve startup, live F8 and rollback checks with old
+  saves and six more with new saves on the old runner. All 156 captures
+  and 9,057,024 stereo frames matched. See the
   [regional comparison](#regional-boot-comparison) for the different clocks.
 - [x] **US License School, third test:** from the same frame-5900 state
   and input, the release stopped unexpectedly at 6,048. Both Linux
@@ -369,8 +393,8 @@ original checklist link. Results below identify the build tested.
   and `60aed52` resolved both Windows commands with spaces and brackets
   in the paths. Both rejected 10/10 mutations to the launch declaration,
   executable list, mode, input and setup arguments. The actual Windows
-  launch with retail media and the live Developer Hub score still need
-  separate checks.
+  client launch with retail media remains open. Developer Hub showed
+  4/4 for v1.0.0 on December 29.
 - [x] **Cardless window logs:** the offline Windows check accepted all
   four PAL logs with `--memcard` in a usage hint and rejected 20
   mutations. Both the actual Motegi save and the read-only replay were
@@ -573,7 +597,7 @@ frame numbers and audio counts alone cannot identify which call stalled.
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
 | Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. Both regional quick states reloaded with exact PCM after the reverb fix. | Replay exchange with PCSX2 fails both ways. |
 | Distribution | [Actions 51566694805](https://github.com/PipeKnight/tourist-trophy/actions/runs/51566694805) on `451f705`: six published files with verified checksums and provenance. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
-| RecompLauncher | 2026-12-26: v0.1.1 live on all three platforms. My Games and SDK show 3 of 4. | Missing Straight to Game. The former 5/6 threshold cannot be verified from this display. |
+| RecompLauncher | 2026-12-29: v1.0.0 live on all three platforms. Developer Hub shows 4 of 4, including Straight to Game. | No listed features missing. The former 5/6 threshold cannot be verified from this display. Client integration remains open. |
 
 ## Europe, SCES-53372 v1.00
 
@@ -2652,6 +2676,13 @@ comparison that had expected an unpacked `patches` folder in the app.
 
 ### Regional boot comparison
 
+On December 29 I checked both independent Linux installations per region.
+Each pair had different runner and receipt hashes. Both US setups gave
+22,118,474,075 / 33,914,983,671 / 4,915,201 cycles on the first track,
+Motegi and CPU reload. Europe gave 30,081,093,938 / 40,697,981,110 /
+5,898,243. Each old → current → old verification accepted its own clocks
+and rejected the opposite generation at every step.
+
 On December 28 I compared the installed Linux `v0.1.1` runners with
 private Linux builds of the `485a9da` runtime. Both copies matched the
 247 source files, all 289 US and 290 European generated files, the boot
@@ -2715,6 +2746,17 @@ Both runners matched the expected PCM and all captured images in each
 row. A successful load of the older save retained the old cycle count
 at frame 600. Rollback retained each runner's uninterrupted count.
 These SDL dummy and CPU capture runs do not establish device continuity.
+
+On December 29 `check_state_exchange.py` rechecked the twelve captures
+above and checked the reverse direction using new F5 saves at US frame
+320 and European frame 237. On v0.1.1 both startup and live F8 reached
+frame 600 with the newer counts: 2,949,134,780 and 3,538,960,546 cycles.
+I changed one byte of the IOP tag in each rollback copy (offsets
+37,829,305 and 37,827,497). Both loads reported the section mismatch.
+The old runner continued to 2,949,134,438 and 3,538,960,588 cycles.
+All six reverse checks matched the same image and audio references,
+including the live prefix. The original saves, input files and cards
+retained their hashes.
 
 All three `485a9da` jobs passed 46 Python tests, 16,184 sound-level
 checks, 4,447,512 arithmetic checks, 82 classic pad checks, 93 racing
