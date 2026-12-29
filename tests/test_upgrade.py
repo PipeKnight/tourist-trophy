@@ -48,6 +48,9 @@ class UpgradeEvidence(unittest.TestCase):
                         elif corrupt:
                             corrupt.unlink()
                 else:
+                    if not (setup / f"disc-contents-{desktop.USA}.json").exists():
+                        for i in range(0, 101, 10):
+                            kwargs["stdout"].write(f"Checking the game data on the disc image: {i} %\n".encode())
                     comparison(setup, desktop.USA)
                 return subprocess.CompletedProcess(cmd, 0)
 
@@ -72,7 +75,7 @@ class UpgradeEvidence(unittest.TestCase):
             shared = setup / "disc-contents.json"
             shared.write_bytes(comparison(setup, desktop.USA).read_bytes())
             for corrupt in ("rescan", other, shared):
-                message = ("before scanned an unchanged image" if corrupt == "rescan" else
+                message = ("before: Expected no volume scan" if corrupt == "rescan" else
                            "before changed the saved disc comparisons")
                 with (self.subTest(corrupt=corrupt), patch.object(sys, "argv", argv + ["--previous-current"]),
                       patch.object(check_upgrade, "valid", return_value=True),

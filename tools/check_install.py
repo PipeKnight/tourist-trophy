@@ -278,7 +278,16 @@ def simultaneous_bootstrap(programs, root, data, prepare):
     print("Both first launches started all four tools; one download per archive", flush=True)
 
 
-def check_concurrent_logs(logs, program):
+def check_volume_scan(text, *, expected):
+    """The two retail volumes are large enough to report every ten percent."""
+    prefix = "Checking the game data on the disc image:"
+    progress = [line for line in text.splitlines() if prefix in line]
+    wanted = [f"{prefix} {i} %" for i in range(0, 101, 10)] if expected else []
+    if progress != wanted:
+        raise RuntimeError(f"Expected {'one complete' if expected else 'no'} volume scan, got {progress}")
+
+
+def check_concurrent_logs(logs, program, *, scan=False):
     wait = "Waiting for another Tourist Trophy setup or session to finish."
     reuse = "Reusing verified EE build and warmed VU cache"
     expected = "76" if program == EUROPE else "75"
@@ -287,13 +296,15 @@ def check_concurrent_logs(logs, program):
         verified = re.findall(r"^Verified reuse of (\d+) compiled vector programs$", text, re.M)
         if verified == [expected] and wait not in text and reuse not in text:
             roles.append("owner")
+            check_volume_scan(text, expected=scan)
         elif not verified and text.count(wait) == text.count(reuse) == 1 and text.index(wait) < text.index(reuse):
             roles.append("waiter")
+            check_volume_scan(text, expected=False)
     if len(logs) != 2 or sorted(roles) != ["owner", "waiter"]:
         raise RuntimeError(f"Expected one preparation and one waiting launcher reusing it: {roles}")
 
 
-def simultaneous_preparation(commands, root, name, program):
+def simultaneous_preparation(commands, root, name, program, *, scan):
     """Race the installed and portable launchers after tool installation."""
     jobs = []
     with ExitStack() as stack:
@@ -307,7 +318,7 @@ def simultaneous_preparation(commands, root, name, program):
         codes = [child.wait() for child, _ in jobs]
     if any(codes):
         raise RuntimeError(f"Concurrent preparation failed: exits {codes} in {root}")
-    check_concurrent_logs([path.read_text(errors="replace") for _, path in jobs], program)
+    check_concurrent_logs([path.read_text(errors="replace") for _, path in jobs], program, scan=scan)
     print("Both launchers finished; one prepared the game, one waited and reused its cache", flush=True)
 
 
@@ -363,10 +374,10 @@ def main():
         for path, digest in expected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
-        if comparison is not None and read_comparison() != comparison:
-            raise RuntimeError(f"{name} rewrote the disc comparison")
-        if shared and list(setup.glob("disc-contents-*.json")):
-            raise RuntimeError(f"{name} created a regional record in the shared-record test")
+        if comparison is not None:
+            path = comparison_path(setup, program, shared)
+            if comparison_files(setup) != {path: comparison} or read_comparison() != comparison:
+                raise RuntimeError(f"{name} changed the saved disc comparison")
 
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
@@ -377,8 +388,7 @@ def main():
         text = log.read_text(errors="replace")
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")
-        if comparison is not None and "Checking the game data on the disc image:" in text:
-            raise RuntimeError(f"{name} scanned an unchanged reference volume again")
+        check_volume_scan(text, expected=comparison is None and "--prepare" in options)
         check_player(name)
         after_logs = set((data / "logs").glob("*.log"))
         if failure or "--prepare" in options:
@@ -406,17 +416,21 @@ def main():
         interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
+        check_volume_scan((root / "interrupted.log").read_text(errors="replace"), expected=not shared)
         # v1.0.0 compares the volume only after the two routes and reload.
         # Current packages must already have compared it before the first unit.
+        if shared and comparison_files(setup):
+            raise RuntimeError("Unexpected shared disc record during interrupted preparation")
         if not shared:
             comparison = read_comparison()
         check_player("interruption")
         invoke(portable, "interrupted-direct", "--direct", "--frames", "60", failure="run --prepare to repair")
-        if shared and comparison_path(setup, program, True).exists():
+        if shared and comparison_files(setup):
             raise RuntimeError("Unexpected shared disc record before a successful preparation")
     name = "resumed" if args.interrupt else "cold"
     if args.concurrent:
-        simultaneous_preparation([command(exe, "--prepare") for exe in (installed, portable)], root, name, program)
+        simultaneous_preparation([command(exe, "--prepare") for exe in (installed, portable)], root, name, program,
+                                 scan=comparison is None)
         check_player("concurrent preparation")
         if any((data / "logs").glob("*.log")):
             raise RuntimeError("Unexpected player session during concurrent preparation")
@@ -430,6 +444,7 @@ def main():
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
     comparison = read_comparison()
+    check_player("initial preparation")
     preserve_preparation(slot, root / "initial-setup", (portable, installed), shared=shared)
     verify_preparation(slot)
     sessions = []

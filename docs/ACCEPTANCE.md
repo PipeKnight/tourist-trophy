@@ -61,6 +61,28 @@ original checklist link. Results below identify the build tested.
   should report `not compared yet`. `check_upgrade.py --previous-current`
   checks the v1.0.0 clocks when updating from its single-disc profile and
   protects the shared record alongside the new regional comparison.
+  The [60-test check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52428785190/job/162182781674)
+  rejected a rescan on direct launch and deletion of either type of
+  record. The real-disc installer check also expects progress from 0 to
+  100 percent in ten-point steps, once across interruption and recovery.
+  In a concurrent preparation only the owner may scan.
+- [x] **Linux retail reader checks, December 29:** `9b699e4` and
+  `82afb4b` each passed `--version` and both disc inspections via AppImage
+  and AppRun. All eight inspections matched the original serial, region,
+  volume size, ELF size and ELF digest. A separate application of all 82
+  patches reproduced the 249 runtime files in both archives. All six
+  bundled Python tools matched `82afb4b` in its package. The main package
+  differed from it in `desktop.py`, `probe.py` and `routes.py`.
+- [x] **Linux retail load and engine audio, v1.0.0 captures:** a read-only
+  check of four Vulkan runs per region on RTX 4000 SFF Ada matched the
+  saved neutral input after startup and F8. Both paths matched all eight
+  pictures and the last 96,000 US or 115,200 European stereo frames. The
+  held-throttle controls differed in every picture and in the sound.
+  The US runs stopped at 4,290 refreshes and 21,086,282,075 cycles;
+  Europe stopped at 4,530 and 26,719,097,138. All eight failed the older
+  clock check as expected. Four more Laguna captures matched the initial
+  audio, acceleration pitch, upshift, idle after braking, pause, two
+  menu effects and resumed engine. These checks cover guest output only.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
@@ -593,6 +615,16 @@ Each delayed run reported two underruns and zero drops. The mixed and
 device WAV lengths account for the reported silence within rounding.
 All eight long frames occurred two refreshes after injection. Those
 frame numbers and audio counts alone cannot identify which call stalled.
+
+The [next 42 runs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427450647/job/162178361235)
+added a delay in the removal handler outside the close call. With only
+`PS2_SDL_TIMING=1`, the release logged the two slow presents. A test build
+also identified the eight other delays, distinguishing a slow close from
+a slow removal handler. Full hitch tracing stayed off in this comparison.
+Across the three logging modes and two builds, all 12 controls had zero
+audio losses and no gaps over 100 ms. All 30 delayed runs had two
+underruns and no drops. These dummy devices cannot establish the cause of
+a stall with a physical controller.
 
 ## Required checks by area
 

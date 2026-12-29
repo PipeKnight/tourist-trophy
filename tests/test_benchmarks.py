@@ -21,6 +21,22 @@ from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_m
 
 
 class PackageEntries(unittest.TestCase):
+    def test_only_the_owner_can_scan_a_new_retail_volume(self):
+        steps = [f"Checking the game data on the disc image: {i} %\n" for i in range(0, 101, 10)]
+        scan = "".join(steps)
+        owner = "Verified reuse of 75 compiled vector programs\n"
+        waiter = ("Waiting for another Tourist Trophy setup or session to finish.\n"
+                  "Reusing verified EE build and warmed VU cache\n")
+        for log in (scan + owner, owner + scan):
+            check_concurrent_logs([waiter, log], desktop.USA, scan=True)
+            with self.assertRaisesRegex(RuntimeError, "no volume scan"):
+                check_concurrent_logs([log, waiter], desktop.USA, scan=False)
+        for bad in ("", scan * 2, "".join(steps[1:]), "".join(reversed(steps)), steps[-1]):
+            with self.subTest(progress=bad), self.assertRaisesRegex(RuntimeError, "one complete volume scan"):
+                check_concurrent_logs([owner + bad, waiter], desktop.USA, scan=True)
+        with self.assertRaisesRegex(RuntimeError, "no volume scan"):
+            check_concurrent_logs([owner + scan, waiter + steps[0]], desktop.USA, scan=True)
+
     def test_disc_snapshots_include_shared_and_regional_records(self):
         with tempfile.TemporaryDirectory() as tmp:
             setup = Path(tmp).resolve()

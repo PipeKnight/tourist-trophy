@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check_install import (check_launch_cache, comparison_files, comparison_path, disc_record,
+from check_install import (check_launch_cache, check_volume_scan, comparison_files, comparison_path, disc_record,
                            player_hashes, verify_preparation, verify_session)
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 
@@ -83,11 +83,8 @@ def main():
         with log.open("wb") as stream:
             result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
-        if not prepare and "Checking the game data on the disc image:" in text:
-            raise RuntimeError(f"{step} scanned the volume during direct launch")
+        check_volume_scan(text, expected=prepare)
         if prepare:
-            if text.count("Checking the game data on the disc image: 100 %") != 1:
-                raise RuntimeError(f"{step} did not complete exactly one comparison")
             records[comparison_path(setup, edition, shared)] = disc_record(setup, edition, discs[edition], shared=shared)
         if comparison_files(setup) != records:
             raise RuntimeError(f"{step} changed the disc comparisons")

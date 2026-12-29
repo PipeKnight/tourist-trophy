@@ -6,7 +6,7 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import (check_launch_cache, check_route, comparison_files, disc_record,
+from check_install import (check_launch_cache, check_route, check_volume_scan, comparison_files, disc_record,
                            player_hashes, verify_preparation, verify_session)
 from probe import check_compiler
 from routes import LAGUNA
@@ -92,8 +92,10 @@ def main():
         current = comparison_files(setup)
         output = (stage / f"{name}.log").read_bytes()
         path = setup / f"disc-contents-{program}.json"
-        if (expected is not None or path in records) and b"Checking the game data on the disc image:" in output:
-            raise RuntimeError(f"{name} scanned an unchanged image")
+        try:
+            check_volume_scan(output.decode(errors="replace"), expected=expected is None and path not in records)
+        except RuntimeError as err:
+            raise RuntimeError(f"{name}: {err}") from err
         if expected is None:
             records.setdefault(path, disc_record(setup, program, args.disc))
         if current != records:
