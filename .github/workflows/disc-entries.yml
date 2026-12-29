@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
+        host: ${{ fromJSON(contains(github.event.head_commit.message, '[recovery]') && '["windows-2022"]' || contains(github.event.head_commit.message, '[apple-only]') && '["macos-15"]' || contains(github.event.head_commit.message, '[posix-only]') && '["ubuntu-24.04","macos-15"]' || contains(github.event.head_commit.message, '[x64-only]') && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04","windows-2022","macos-15"]') }}
     # Keep macOS 15 as the deployment floor. An Apple-only retry can also
     # exercise the very same archives on a newer arm64 host.
     runs-on: ${{ matrix.host == 'macos-15' && contains(github.event.head_commit.message, '[macos-26]') && 'macos-26' || matrix.host }}
@@ -102,7 +102,7 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
               --source-digest 68677cd2c11b312fb7f641f12452f0352f5c650c --source-ref refs/heads/main
           done
-      - name: Pin the Windows retail installation checker for v1.0.0
+      - name: Pin the retail installation checker for v1.0.0
         if: env.PUBLIC_RECOVERY == 'true'
         uses: actions/checkout@v7
         with:
@@ -118,14 +118,11 @@ jobs:
         shell: bash
         run: |
           python -m pip install --only-binary=:all: pycryptodome==3.23.0
-          if [ "$PUBLIC_RECOVERY" = true ]; then
-            test "$RUNNER_OS" = Windows
-            test "$TEST_BUILD" = regional
-            python -uB tests/DiscRecovery.py
-            exit 0
-          fi
           dirs=("$PWD/local/$TEST_BUILD")
-          if [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
+          if [ "$PUBLIC_RECOVERY" = true ]; then
+            test "$TEST_BUILD" = regional
+            dirs=("$PWD/local/released")
+          elif [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
             dirs+=("$PWD/local/released")
           fi
           if [ "$RUNNER_OS" = macOS ]; then
@@ -156,7 +153,10 @@ jobs:
               (cd "$dir" && tar -xzf *.tar.gz && chmod +x *.AppImage)
             done
           fi
-          if [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
+          if [ "$PUBLIC_RECOVERY" = true ]; then
+            python -uB tests/DiscRecovery.py
+            exit 0
+          elif [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
             python -uB tests/ReleasedUpdate.py
             exit 0
           fi

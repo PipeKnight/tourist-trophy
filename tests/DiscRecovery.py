@@ -15,9 +15,11 @@ if public:
     qa = Path(__file__).resolve().parents[1]/"local/qa/tools"
     sys.path.insert(0,str(qa))
     import check_install as install
+    import interrupt_setup
     assert Path(install.__file__).resolve().parent == qa
+    assert Path(interrupt_setup.__file__).resolve().parent == qa
 
-from DiscEntries import (app, cards, check_launch_cache, image, ntsc_cycles,
+from DiscEntries import (app, cards, check_launch_cache, entries, image, ntsc_cycles,
                          PAL_FIELD, root, verify_slot)
 import check_install as install
 
@@ -46,8 +48,12 @@ def check(stage, program):
     build = "released" if public else os.environ.get("TEST_BUILD","previous")
     assert build in ("previous","candidate","accounting","progress","pacing","volume","regional","released")
     packages = root/"local"/build
-    portable, = packages.glob("*.exe")
-    archive, = packages.glob("*.zip")
+    windows = sys.platform == "win32"
+    if windows:
+        portable, = packages.glob("*.exe")
+        archive, = packages.glob("*.zip")
+    else:
+        portable, archive = entries(build)
     pal = program == app.EUROPE
     work = stage/program
     work.mkdir()
@@ -112,7 +118,9 @@ def check(stage, program):
         seen.append("session")
 
     args = ["check_install.py", portable, archive, disc, card, work, "--api", "software",
-            "--jobs", "1", "--interrupt", "--concurrent"]
+             "--jobs", "1", "--interrupt"]
+    if windows:
+        args.append("--concurrent")
     if pal:
         args.append("--pal")
     if public:
@@ -143,14 +151,15 @@ def check(stage, program):
          patch.object(install,"check_launch_cache",launched), \
          patch.object(install,"verify_session",session):
         install.main()
-    assert seen == ["roles","slot","launch","slot","launch","session","session"]
+    assert seen == (["roles"] if windows else []) + ["slot","launch","slot","launch","session","session"]
     assert len(checked)==2 and checked[0]==checked[1]
     if public:
         profile = checked[0][0].parents[3]
         for stage_name in ("initial-setup","repaired-setup"):
             proof = json.loads((profile/stage_name/"evidence.json").read_bytes())
             assert proof["program"]==program and proof["slot"]==checked[0][0].name
-            assert proof["launchers"]==[app.fingerprint(portable)]*2
+            assert proof["launchers"]==[app.fingerprint(portable),app.fingerprint(portable if windows else archive)]
+            assert set(proof["files"])=={"warm.log","motegi.log","reload.log","ready.json","disc-contents.json"}
             for name,digest in proof["files"].items():
                 assert app.fingerprint(profile/stage_name/name)==digest
         assert (profile/"initial-setup/disc-contents.json").read_bytes()==(
@@ -162,8 +171,8 @@ def check(stage, program):
 
 
 if __name__=="__main__":
-    if not __debug__ or sys.platform!="win32":
-        raise SystemExit("Require Windows with assertions")
+    if not __debug__ or (sys.platform!="win32" and not public):
+        raise SystemExit("Require assertions and a supported installation pair")
     if public:
         from ReleasedUpdate import programs, shared, volume_revision
         assert shared and programs("released")[-1]==volume_revision
