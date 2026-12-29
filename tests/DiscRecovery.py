@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -42,6 +43,26 @@ def write_disc(disc, program):
         stream.write(data)
         stream.truncate(len(data)+size)
     assert app.volume(disc) == (len(data), size)
+
+
+def compare_exit(work, profile, disc):
+    from ReleasedUpdate import programs, regional_revision, volume_revision
+    from launcher_zip import open_zip
+    python = profile/"player/cache/portable/python/python.exe"
+    for build,revision,digest in (
+        ("released",volume_revision,"16cb0ea62953902e5d6ffd7fcab0759460c3d803bf1027602a681c60bb8e191a"),
+        ("regional",regional_revision,"4f34243346af271e1cae2a04f5e39ee851319ec233c06324a5cf9d04ee70ba95"),
+    ):
+        (exe,installed),_,_,actual = programs(build)
+        assert actual==revision
+        support = work/build
+        with open_zip(exe) as archive:
+            for name in archive.namelist():
+                if name.startswith("tools/") and name.endswith(".py"):
+                    archive.extract(name,support)
+        assert app.fingerprint(support/"tools/desktop.py")==digest
+        subprocess.run([python,"-IB",Path(__file__).with_name("PackageSettings.py"),support,
+                        installed.parent/"recomplauncher.json",disc,build],check=True,timeout=240)
 
 
 def check(stage, program):
@@ -153,6 +174,9 @@ def check(stage, program):
         install.main()
     assert seen == (["roles"] if windows else []) + ["slot","launch","slot","launch","session","session"]
     assert len(checked)==2 and checked[0]==checked[1]
+    if not pal and os.environ.get("TEST_EXIT")=="true":
+        assert windows and build=="regional"
+        compare_exit(work,checked[0][0].parents[3],disc)
     if public:
         profile = checked[0][0].parents[3]
         for stage_name in ("initial-setup","repaired-setup"):

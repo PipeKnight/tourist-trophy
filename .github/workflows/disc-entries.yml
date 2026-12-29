@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 55
     env:
       TEST_UNPLUG: ${{ contains(github.event.head_commit.message, '[unplug]') }}
+      TEST_EXIT: ${{ contains(github.event.head_commit.message, '[exit]') }}
       PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
@@ -47,6 +48,10 @@ jobs:
             test "$TEST_BUILD" = regional
             variant=unplug
           fi
+          if [ "$TEST_EXIT" = true ]; then
+            test "$variant" = unplug
+            variant=exit
+          fi
           case "$variant-$RUNNER_OS" in
             previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
             previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
@@ -72,6 +77,7 @@ jobs:
             unplug-Linux) id=18103256486; digest=add03b85bc47d2416ef1fa88f10d959526eed463daeaf81874949b183aa4d011 ;;
             unplug-Windows) id=18103872034; digest=7d95692200013389a31fccc266350d841d7e306bdbb4ef7e2f1249bbdd0be063 ;;
             unplug-macOS) id=18104297603; digest=f80c5c6f80fc38c6cbce1b078f8ee2c8f7d8861fcb845b946a7fb921fe3329c7 ;;
+            exit-Windows) id=18113487860; digest=39d6afc983b1bb33478a074ecfc5226a8226c11d3f9be4f681ba328aa79b40da ;;
             *) exit 1 ;;
           esac
           case "$variant" in
@@ -83,6 +89,7 @@ jobs:
             volume) source=$'52303923398\t2ae608578b20c578bc538af73a1c4df1714a2a1f' ;;
             regional) source=$'52417897894\tb725fd2c09cded42c9fae8b334cefe2d2819bb5d' ;;
             unplug) source=$'52420564133\t7846c3dc067607d39f9cf36078cd7d3b42231b93' ;;
+            exit) source=$'52444611561\tcf2b52a45723f8ed7b1719990cd2173bc1836d59' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"
@@ -110,7 +117,7 @@ jobs:
           path: local/qa
           persist-credentials: false
       - name: Match the published release assets and verify their provenance
-        if: contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true'
+        if: contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true' || env.TEST_EXIT == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -uB tests/ReleasedUpdate.py fetch

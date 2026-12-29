@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 
-def check(root, profile, disc):
+def check(root, profile, disc, build):
     data = root/"player [settings]"
     slot = root/"slot"
     (slot/"game").mkdir(parents=True)
@@ -30,11 +30,17 @@ def check(root, profile, disc):
     def setup(parsed):
         assert parsed.direct and not parsed.prepare and parsed.disc == disc
         assert parsed.setup_dir == data/"cache/setup" and parsed.data_dir == data
+        parsed.known_disc = None
         return slot,root/"compiler"
+
+    reason = "window closed"
 
     def spawn(command, *, env, cwd, **kwargs):
         assert cwd == slot/"game"
         launches.append((command,env))
+        kwargs["stdout"].write(("[gpu] graphics API: Vulkan (test)\r\n[pace] 600 new pictures\r\n"
+                                f"[ee] halted: {reason}\r\n[ee] stopped after 600 frames, 123 cycles: {reason}\r\n"
+                                ).encode("ascii"))
         return subprocess.CompletedProcess(command,0)
 
     app.setup_locked = setup
@@ -72,6 +78,26 @@ def check(root, profile, disc):
             assert env["PS2_WHEEL_FFB"] == "off" and env["PS2_EE_LIVE"] == "0" and "GT4_TEST" not in env
             assert env["PS2_KEYS"] == str(data/"keys.ini") and env["PS2_VU_LIVE"] == str(slot/"vu")
             count += 1
+        if build:
+            pending,preference = slot/"api-retry.txt",slot/"api.txt"
+            for reason in ("missing code at 0x00000000 (ra 0x005048B4)", "missing code at 0x00000000 (ra 0x00000000)",
+                           "deadlock: every thread waits and no event is pending", "quit from the quick menu",
+                           "Exit", "window closed"):
+                pending.write_text("vulkan")
+                sys.argv = ["desktop.py",*args]
+                try:
+                    app.main()
+                except RuntimeError as err:
+                    assert "stopped unexpectedly" in str(err) and ".log" in str(err)
+                    failed = True
+                else:
+                    failed = False
+                expected = build=="regional" and reason.startswith(("missing code", "deadlock"))
+                assert failed==expected and len(launches)==1
+                assert launches.pop()[1]["PS2_GPU_BACKEND"]=="vulkan"
+                assert pending.exists()==failed and preference.exists()!=failed
+                assert (pending if failed else preference).read_text()=="vulkan"
+                preference.unlink(missing_ok=True)
         elf.unlink()
     assert count == 4320 and not list(root.rglob("*.ps2"))
 
@@ -79,11 +105,16 @@ def check(root, profile, disc):
 if __name__ == "__main__":
     if not __debug__ or not sys.flags.isolated:
         raise SystemExit("Require isolated Python with assertions")
-    support, declaration, image = [Path(arg).resolve(strict=True) for arg in sys.argv[1:]]
+    support, declaration, image = [Path(arg).resolve(strict=True) for arg in sys.argv[1:4]]
+    build = sys.argv[4] if len(sys.argv)==5 else None
+    assert len(sys.argv) in (4,5) and build in (None,"released","regional")
     sys.path.insert(0,str(support/"tools"))
     import desktop as app
     assert Path(app.__file__).parent == support/"tools"
     with tempfile.TemporaryDirectory() as name, open(os.devnull,"w") as quiet:
         with contextlib.redirect_stdout(quiet):
-            check(Path(name).resolve(),json.loads(declaration.read_bytes()),image)
+            check(Path(name).resolve(),json.loads(declaration.read_bytes()),image,build)
+    if build:
+        print(build,"6 ordinary closes accepted; 6 fatal stops",
+              "rejected, retry preserved" if build=="regional" else "incorrectly accepted, retry promoted")
     print("Portable Python: 4320 settings combinations passed with setup and guest stubbed.")
