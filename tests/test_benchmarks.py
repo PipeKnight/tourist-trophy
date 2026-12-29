@@ -241,6 +241,8 @@ class PackageEntries(unittest.TestCase):
                         verify_session(log, program)
                 other = "TouristTrophy.ps2" if program == desktop.EUROPE else "TouristTrophy-PAL.ps2"
                 for bad in ("", mounted*2, mounted.replace(card, other),
+                            mounted + mounted.replace("slot 1:", "slot 2:").replace(card, other),
+                            mounted.replace("slot 1:", "slot 2:") + mounted,
                             mounted.replace(str(data), str(data.parent / "other")),
                             mounted.replace(".ps2", ".fresh.ps2"), mounted.rstrip()+" (new, unformatted)\n"):
                     log.write_text(text.replace(mounted, bad), encoding="utf-8")
@@ -427,7 +429,8 @@ class ReplayCard(unittest.TestCase):
                         start.rstrip()+" --memcard other.ps2\n"):
                 with self.subTest(command=bad), self.assertRaises(RuntimeError):
                     verify_route_card(text.replace(start, bad), saving=bool(writes))
-            for bad in ("", mount*2, mount.replace("qa.ps2", "other.ps2"), mount.rstrip()+" (new, unformatted)\n"):
+            for bad in ("", mount*2, mount.replace("qa.ps2", "other.ps2"), mount.rstrip()+" (new, unformatted)\n",
+                        mount + "[mc] card in slot 2: other.ps2\n", "[mc] card in slot 2: qa.ps2\n" + mount):
                 with self.subTest(mount=bad), self.assertRaises(RuntimeError):
                     verify_route_card(text.replace(mount, bad), saving=bool(writes))
             for bad in ("", report*2, report.rstrip()+"0\n", report.replace(str(reads), str(reads+1)),

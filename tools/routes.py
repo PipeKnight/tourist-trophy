@@ -223,18 +223,25 @@ def verify_replay(out):
         raise RuntimeError("No substantial scene changes after Play; inspect Replay Theater for errors")
 
 
+def single_card(log):
+    """Return the sole mounted path, rejecting additional slots and malformed reports."""
+    mounts = re.findall(r"^\[mc\] card in slot (.*)$", log, re.M)
+    if len(mounts) != 1 or not mounts[0].startswith("1: ") or not mounts[0][3:]:
+        raise RuntimeError("Expected exactly one mounted card in slot 1")
+    return mounts[0][3:]
+
+
 def verify_route_card(log, *, saving=False, expected=None, folder=None):
     """Require a single session using the disposable copy, even on archived runs."""
     starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     if args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != "qa.ps2":
         raise RuntimeError("Expected one launch with --memcard qa.ps2")
-    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", log, re.M)
     reports = re.findall(r"^\[mc\] card use so far: (.*)$", log, re.M)
     allowed = {"qa.ps2"}
     if folder is not None and not saving:
         allowed.add(str(folder.resolve() / "qa.ps2"))
-    if len(mounts) != 1 or mounts[0] not in allowed or len(reports) != 1:
+    if single_card(log) not in allowed or len(reports) != 1:
         raise RuntimeError("Expected one mounted qa.ps2 and one card use report")
     usage = re.fullmatch(r"(\d+) page reads, (\d+) page writes, (\d+) block erases", reports[0])
     if not usage:

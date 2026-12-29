@@ -14,7 +14,7 @@ import zipfile
 from check_runtime import profile_arguments
 from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_load, compiled_batches
-from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
+from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, single_card
 
 
 def card_cycles(program, *, legacy=False):
@@ -191,8 +191,7 @@ def verify_session(log, program=USA, *, legacy=False):
     # also cause the guest to open a different file during startup.
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
     expected = log.resolve().parent.parent / card
-    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", text, re.M)
-    if len(mounts) != 1 or Path(mounts[0]) != expected:
+    if Path(single_card(text)) != expected:
         raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
     usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
     if (len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0])
