@@ -83,6 +83,9 @@ original checklist link. Results below identify the build tested.
   `--previous-shared-other OTHER.iso` to identify the second disc.
   The checker verifies that disc's shared record and expects the first
   edition to lack a comparison only before the update and on rollback.
+  When alternating copied installations, pass `--usa-origin` and
+  `--europe-origin` with the original slot directories for the copied
+  editions. The checker compares them before and after the launches.
   When testing a copy of an already prepared candidate, pass
   `--candidate-slot NAME --candidate-origin ORIGINAL_SLOT_DIRECTORY`.
   The original must remain outside the disposable player profile. The
@@ -152,6 +155,23 @@ original checklist link. Results below identify the build tested.
   `build.py`, `desktop.py` and `translate.py` changed in `5b05db4`.
   The 249-file runtime archive is identical. Clang 18 produced two new
   installation keys when I substituted the updated translator.
+- [x] **Linux direct launch without a compatible installation, December 29:**
+  I verified the AppImage and tarball pairs from v1.0.0, `7846c3d`,
+  `5789995` and `5b05db4` and computed both retail keys for each pair.
+  On an independent copy containing only the two release installations,
+  both entry points of each later build refused both discs. None of the
+  12 attempts scanned the volume or started a play session. All 631
+  protected files retained their contents and modification times.
+- [x] **Timed launch settings, December 29:** I replayed selected command,
+  environment and progress lines from 22 Windows logs: 16 restored rides,
+  both movies, two Motegi finishes and their two read-only playbacks.
+  Both checkers accepted the original lines. `f4a0a7f` accepted all 206
+  altered examples, including the wrong output files, an uncapped launch
+  and injected stalls. [The `1aad664` checker](https://github.com/PipeKnight/tourist-trophy/actions/runs/52470110755/job/162319452829)
+  rejected all 206. This check covered log settings only.
+  [The speed checks](https://github.com/PipeKnight/tourist-trophy/actions/runs/52472482401/job/162327231309)
+  tested both edges of the elapsed-time tolerance and eight archived
+  timing measurements.
 - [ ] **Linux retail setup, `82afb4b`:** each interrupted setup completed
   the disc comparison once. Direct launch refused both partial installations.
   After the first European attempt stopped at the memory check, I retried

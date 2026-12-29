@@ -25,6 +25,60 @@ def comparison(setup, program):
 
 
 class UpgradeEvidence(unittest.TestCase):
+    def test_alternation_checks_each_copy_against_its_own_original(self):
+        with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
+            root = Path(tmp).resolve()
+            data = root / "player"
+            setup = data / "cache/setup"
+            logs = data / "logs"
+            logs.mkdir(parents=True)
+            (data / "mods").mkdir()
+            for name in ("app", "player/TouristTrophy.ps2", "player/TouristTrophy-PAL.ps2",
+                         "player/keys.ini", "player/mods/keep.txt"):
+                (root / name).touch()
+            us, pal = desktop.USA, desktop.EUROPE
+            for program in (us, pal):
+                for slot in (root / program, setup / program):
+                    (slot / "game").mkdir(parents=True)
+                    (slot / "game" / program).touch()
+                    (slot / "ready.json").touch()
+                disc = root / (program + ".iso")
+                disc.touch()
+                key = [str(disc), 0, disc.stat().st_mtime_ns, desktop.VOLUMES[program]]
+                (setup / f"disc-contents-{program}.json").write_text(json.dumps({"known": True, "image": key}))
+            argv = ["check_regions.py", str(root / "app"), str(data), str(root / (us + ".iso")),
+                    str(root / (pal + ".iso")), "--prepared-first", pal]
+
+            def execute(cmd, **kwargs):
+                kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
+                (logs / f"{len(list(logs.iterdir()))}.log").write_text(DEFAULT_PLAY)
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (patch.object(check_regions, "valid", return_value=True),
+                  patch.object(check_regions, "verify_copy") as copy,
+                  patch.object(check_regions, "verify_preparation") as local,
+                  patch.object(check_regions, "check_launch_cache", return_value=DEFAULT_PLAY) as launches,
+                  patch.object(check_regions, "verify_session") as sessions, patch.object(subprocess, "run", execute),
+                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+                for invalid in (root / pal, setup / us):
+                    with patch.object(sys, "argv", argv + ["--usa-origin", str(invalid)]), self.assertRaises(SystemExit):
+                        check_regions.main()
+                launches.assert_not_called()
+                with patch.object(sys, "argv", argv + ["--usa-origin", str(root / us),
+                                                       "--europe-origin", str(root / pal)]):
+                    check_regions.main()
+                local.assert_not_called()
+                self.assertCountEqual([c.args for c in copy.call_args_list],
+                                      [(setup / p, root / p) for p in (us, pal)] * 2)
+                self.assertEqual([c.args[1] for c in launches.call_args_list],
+                                 [setup / p for p in (pal, us, pal, us)])
+                sessions.side_effect = [RuntimeError("audio loss"), None, None, RuntimeError("bad stop")]
+                with patch.object(sys, "argv", argv), self.assertRaises(RuntimeError) as failed:
+                    check_regions.main()
+                self.assertIn(f"direct-0 {pal}: audio loss", str(failed.exception))
+                self.assertIn(f"direct-3 {us}: bad stop", str(failed.exception))
+                self.assertEqual(sessions.call_count, 8)
+
     def test_graphics_fallback_during_rollback_or_region_switch_is_reported(self):
         with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
             root = Path(tmp).resolve()
