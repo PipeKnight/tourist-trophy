@@ -180,6 +180,19 @@ original checklist link. Results below identify the build tested.
   candidate's graphics preference handler. Recalculating the four slot
   names from the installed inputs matched each name. Substituting only
   the other version of `translate.py` changed each key.
+- [x] **Windows launch with unusable standard input, December 29:**
+  [The portable Python comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52458652470/job/162281931346)
+  used both regions, the published v1.0.0 files and the `5b05db4` QA
+  package. In an isolated process I set standard input to a handle that
+  Windows refused to duplicate. A redirected child reproduced WinError 50
+  before each test. Both guest-launch paths (preparation and play with
+  a short Python child), real sprite translation and direct lookup of a
+  prepared slot failed in the release and passed in the candidate: eight
+  failures versus eight successes. Normal input worked before and after
+  each case. The fix from `889a9b4` is absent from the published release.
+  The candidate also rejected all 12 faulty preparation reports. A separate
+  synthetic runner checked 16 interactive exit statuses and graphics
+  preferences across both versions. All four installations survived.
 - [x] **Development packages `cf2b52a`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235743808),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744216)
