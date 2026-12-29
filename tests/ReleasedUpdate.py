@@ -129,6 +129,83 @@ def programs(build):
     return (packed, unpacked), target, json.loads(installed.read_bytes()), digest
 
 
+def check_exit(stage, data, packages, slots, discs):
+    """Test the actual launcher return codes with a separate zero-exit runner fixture."""
+    assert shared and os.environ["TEST_UNPLUG"] == "true"
+    compiler = (data / "cache/portable/llvm-mingw/bin/clang++.exe" if os.name == "nt"
+                else Path(shutil.which("clang++")))
+    with tempfile.TemporaryDirectory(prefix="exit [test] ", dir=stage) as name:
+        setup = Path(name)
+        source = setup / "report.cpp"
+        source.write_text(r"""
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+int main(int argc, char **argv) {
+    bool window = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--frames")) return 21;
+        if (!std::strcmp(argv[i], "--window")) window = true;
+    }
+    const char *reason = std::getenv("QA_STOP");
+    const char *api = std::getenv("PS2_GPU_BACKEND");
+    if (!window || !reason || !api) return 22;
+    auto fp = std::fopen("calls.txt", "a");
+    if (!fp) return 23;
+    std::fprintf(fp, "%s\n", api);
+    std::fclose(fp);
+    std::printf("[gpu] graphics API: %s (fixture)\n[pace] 600 new pictures\n",
+                !std::strcmp(api, "vulkan") ? "Vulkan" : "Direct3D 12");
+    std::printf("[ee] halted: %s\n[ee] stopped after 600 frames, 123 cycles: %s\n", reason, reason);
+    return 0;
+}
+""", encoding="ascii")
+        runner = setup / app.RUNNER
+        flags = ["-static"] if os.name == "nt" else []
+        subprocess.run([compiler, *flags, source, "-o", runner], check=True, timeout=90)
+        for (build, program), original in slots.items():
+            # Copy only the synthetic test inputs. Neither the real runner nor
+            # the installer's own receipts and comparison files are changed.
+            slot = setup / original.name
+            receipt = json.loads((original / "ready.json").read_bytes())
+            for entry in receipt:
+                target = slot / entry
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(runner if entry == f"build/{app.RUNNER}" else original / entry, target)
+            (slot / "build" / app.RUNNER).chmod(0o700)
+            app.publish(slot)
+            assert app.valid(slot)
+            calls = slot / "game/calls.txt"
+            pending, chosen = slot / "api-retry.txt", slot / "api.txt"
+            pending.write_text("vulkan")
+            for i, (reason, api) in enumerate((
+                    ("missing code at 0x00000000 (ra 0x005048B4)", "auto"),
+                    ("window closed", "dx12" if os.name == "nt" else "vulkan"),
+                    ("quit from the quick menu", "auto"),
+                    ("Exit", "auto"))):
+                entry = packages[build][0][i % 2]
+                before = set((data / "logs").glob("*.log"))
+                result = subprocess.run([entry, "--direct", "--disc", discs[program], "--data-dir", data,
+                                         "--setup-dir", setup, "--api", api, "--jobs", "1"],
+                                        env=dict(os.environ, QA_STOP=reason), cwd=stage, timeout=90,
+                                        text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                failed = i == 0 and build == "regional"
+                assert result.returncode == int(failed), result.stdout[-1500:]
+                session, = set((data / "logs").glob("*.log")) - before
+                assert re.findall(r"^\[ee\] stopped after (.+)$", session.read_text(), re.M) == [
+                    f"600 frames, 123 cycles: {reason}"]
+                message = f"Tourist Trophy: The game stopped unexpectedly. See {session}"
+                assert result.stdout.count(message) == int(failed), result.stdout[-1500:]
+                assert calls.read_text().splitlines() == ["vulkan" if api == "auto" else api]
+                calls.unlink()
+                remembered = os.name == "nt" and (build == "released" or i >= 2)
+                assert chosen.exists() == remembered and pending.exists() != remembered
+                assert (chosen if remembered else pending).read_text() == "vulkan"
+                assert app.valid(slot)
+                print("Exit fixture:", build, program, entry.name, reason, "status", result.returncode,
+                      "remembered" if remembered else "pending")
+
+
 def check(stage):
     from DiscEntries import image
 
@@ -334,6 +411,11 @@ def check(stage):
     assert len(list((data / "logs").glob("*.log"))) == 8
     print(f"{tag} and {trial} ({revisions[trial]}): four slots, eight direct starts, "
           "six startup and ten live loads; profiles intact.")
+    if os.environ.get("TEST_EXIT") == "true":
+        check_exit(stage, data, packages, slots, discs)
+        verify()
+        assert len(list((data / "logs").glob("*.log"))) == 24
+        print("16 direct launcher exit checks with synthetic reports; four original installations intact")
 
 
 if __name__ == "__main__":

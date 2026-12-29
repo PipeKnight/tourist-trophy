@@ -78,6 +78,8 @@ jobs:
             unplug-Windows) id=18103872034; digest=7d95692200013389a31fccc266350d841d7e306bdbb4ef7e2f1249bbdd0be063 ;;
             unplug-macOS) id=18104297603; digest=f80c5c6f80fc38c6cbce1b078f8ee2c8f7d8861fcb845b946a7fb921fe3329c7 ;;
             exit-Windows) id=18113487860; digest=39d6afc983b1bb33478a074ecfc5226a8226c11d3f9be4f681ba328aa79b40da ;;
+            exit-Linux) id=18113675977; digest=34d7ad25e53fd2ea3e1a244d024b39e9383bd2708b66336b8b673aa3afe8ab2e ;;
+            exit-macOS) id=18113768306; digest=8a714ea818d792503089247750835bd60091de8bcd6f5bc25d01af26318bf8b6 ;;
             *) exit 1 ;;
           esac
           case "$variant" in
