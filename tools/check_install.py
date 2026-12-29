@@ -223,8 +223,28 @@ def check_play_settings(text, api, presentation, controls):
         print("Adapter:", check_adapter(text, api), flush=True)
     elif api == "software" and (render != ["PS2_GS=cpu"] or selected):
         raise RuntimeError("Expected the software renderer during play")
-    elif api == "auto" and (len(selected) > 1 or (not selected and presenters == ["WebGPU"])):
-        raise RuntimeError(f"Inconsistent automatic GPU selection: {selected}, {presenters}")
+    elif api == "auto":
+        # With one native backend, wgpu reports the adapter but omits the
+        # Windows API selection line. A failed Windows attempt can precede
+        # the working adapter, so match the final choice in that case.
+        adapters = re.findall(r"^\[gpu\] (.+) on (Metal|Vulkan|Direct3D 12)$", text, re.M)
+        fallback = "[gs] WebGPU unavailable" in text
+        if fallback:
+            if presenters != ["SDL"] or len(selected) > 1:
+                raise RuntimeError("Inconsistent report after automatic software fallback")
+            selected = ["software fallback"]
+        elif not selected and not render and len(adapters) == 1 and adapters[0][1] in ("Vulkan", "Metal"):
+            selected = [adapters[0][1]]
+        if selected and not fallback:
+            choices = {"Direct3D 12": "dx12", "Vulkan": "vulkan", "Metal": "metal"}
+            if len(selected) != 1 or selected[0] not in choices:
+                raise RuntimeError(f"Inconsistent automatic GPU selection: {selected}")
+            chosen = choices[selected[0]]
+            if render and render != [f"PS2_GPU_BACKEND={chosen}"]:
+                raise RuntimeError(f"Automatic GPU selection disagrees with {render}")
+            print("Adapter:", check_adapter(text, chosen), flush=True)
+        elif not fallback and (presenters == ["WebGPU"] or adapters or render):
+            raise RuntimeError(f"Inconsistent automatic GPU selection: {adapters}, {presenters}")
     if presentation == "sdl" or api == "software":
         if presenters != ["SDL"]:
             raise RuntimeError("Expected SDL presentation")

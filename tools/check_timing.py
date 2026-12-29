@@ -174,14 +174,14 @@ def check_adapter(log, api, expected=None):
         raise RuntimeError(f"Expected {names[api]}, observed {adapters}")
     name = adapters[-1][0]
     software = ("llvmpipe", "lavapipe", "swiftshader", "microsoft basic render driver")
-    if not name.strip() or any(tag in name.casefold() for tag in software):
+    if not name.strip() or name == "no device" or any(tag in name.casefold() for tag in software):
         raise RuntimeError(f"Expected a hardware adapter, observed {name!r}")
     if expected is not None and (not expected.strip() or expected.casefold() not in name.casefold()):
         raise RuntimeError(f"Expected hardware matching {expected!r}, observed {name!r}")
     return name
 
 
-def check_race_display(log, api, adapter, presenter, mode, latency):
+def check_race_display(log, api, adapter, presenter, mode, latency, *, height, sampling, quick, timer, hitch_ms):
     """Match the selected GPU, presenter and VSync to a single timed ride."""
     name = check_adapter(log, api, adapter)
     if len(re.findall(r"^\[gpu\] .* on (?:Vulkan|Direct3D 12|Metal)$", log, re.M)) != 1:
@@ -193,7 +193,13 @@ def check_race_display(log, api, adapter, presenter, mode, latency):
         raise RuntimeError(f"Unexpected race graphics API: {reported}")
     settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
     flags = settings[0].split() if len(settings) == 1 else []
-    requested = ["PS2_EE_LIVE=0", "PS2_NO_LIMIT=0", f"PS2_PRESENT_MODE={mode}", "PS2_SCALE=1"]
+    requested = ["PS2_EE_LIVE=0", "PS2_NO_LIMIT=0", f"PS2_PRESENT_MODE={mode}", "PS2_SCALE=1",
+                 "PS2_WINDOW_SIZE=1280x720", f"PS2_FRAME_TIMER={int(timer)}",
+                 f"PS2_DECODE={int(sampling == 'predecode')}"]
+    if quick:
+        requested.append("PS2_PREWARM_STANDARD=0")
+    if hitch_ms:
+        requested.append(f"PS2_HITCH_LOG={hitch_ms}")
     if api != "metal":
         requested.append(f"PS2_GPU_BACKEND={api}")
     if presenter == "sdl":
@@ -201,10 +207,20 @@ def check_race_display(log, api, adapter, presenter, mode, latency):
     elif latency:
         requested.append(f"PS2_FRAME_LATENCY={latency}")
     keys = ("PS2_EE_LIVE=", "PS2_NO_LIMIT=", "PS2_PRESENT_MODE=", "PS2_SCALE=", "PS2_GPU_BACKEND=",
-            "PS2_GS=", "PS2_SDL_RENDERER=", "PS2_FRAME_LATENCY=")
+            "PS2_GS=", "PS2_SDL_RENDERER=", "PS2_FRAME_LATENCY=", "PS2_WINDOW_SIZE=", "PS2_FRAME_TIMER=",
+            "PS2_DECODE=", "PS2_PREWARM_STANDARD=", "PS2_HITCH_LOG=", "PS2_GPU_SUBMIT_THREAD=", "PS2_AUTO_SCALE=")
     if sorted(f for f in flags if f.startswith(keys)) != sorted(requested):
         raise RuntimeError("Unexpected race renderer, frame cap, scale or presentation request")
+    if (re.findall(r"^\[video\] requested (.*)$", log, re.M) != ["1280x720, SDL 1280x720, windowed"] or
+            re.findall(r"^\[video\] render (.*)$", log, re.M) != [f"1x 640x{height}"]):
+        raise RuntimeError("Unexpected race window or render size")
+    prepared = re.findall(r"^\[gpu\] prepared (.*) programs$", log, re.M)
+    if (quick and prepared) or (not quick and prepared.count("2x") != 1):
+        raise RuntimeError("Unexpected shader preparation")
     actual = re.findall(r"^\[window\] presenting through (.*)$", log, re.M)
+    first = re.findall(r"^\[startup\] first (\w+) guest present returned [\d.]+ ms after main$", log, re.M)
+    if first != actual:
+        raise RuntimeError("First presentation does not match the selected presenter")
     drivers = re.findall(r"^\[window\] SDL driver (.*)$", log, re.M)
     surfaces = re.findall(r"^\[gpu\] presenting with (.*)$", log, re.M)
     if presenter == "sdl":
@@ -360,17 +376,13 @@ def main():
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
         log = (out / "boot.log").read_text(errors="replace")
         adapter = check_race_display(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
-                                     presenter, mode, args.latency)
-        if ("[gpu] prepared 2x programs" in log) == quick:
-            raise RuntimeError(f"Unexpected shader preparation in {out}")
+                                     presenter, mode, args.latency, height=height, sampling=sampling, quick=quick,
+                                     timer=not args.timer_off, hitch_ms=args.hitch_ms)
         primitives = check_geometry(log, out, reference)
         actual_raster, actual_decode = race_dispatches(log)
         if (actual_raster, actual_decode) != (reference.raster, reference.decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
         check_restored_ride(log, first, last, reference.cycles, recording, state=args.state)
-        if ("[video] requested 1280x720, SDL 1280x720, windowed" not in log or
-                f"[video] render 1x 640x{height}" not in log):
-            raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())
         # Per-refresh diagnostics stay in timing.json. Keep results.csv

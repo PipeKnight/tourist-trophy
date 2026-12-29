@@ -152,6 +152,20 @@ original checklist link. Results below identify the build tested.
   setup and session logs, checkpoint tests and Motegi reviews. Timed
   races require one matching adapter, presenter and VSync report, a
   static EE, native scale and the original frame cap.
+- [x] **Interactive exit through the installed launchers, December 29:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52449679329/job/162252439023),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52449679329/job/162252438910)
+  and [macOS 15.8.3 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52449679329/job/162252438505)
+  each passed eight direct starts, six startup loads and ten live loads
+  across v1.0.0 and `cf2b52a` using the sprite test. Each host kept the
+  four original installations, three disc records and both player profiles
+  intact. Separate copies used a zero-exit test program to supply 16
+  interactive reports per host. For both regions, the release returned
+  success after a missing-code halt. The candidate returned 1 and named
+  the session log. Both accepted window close, Quick menu exit and guest
+  Exit. On Windows the candidate kept the pending Vulkan retry after the
+  halt and after a manual DX12 launch. Only the next clean Auto exit
+  saved the preference. The test did not require a graphics driver crash.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)

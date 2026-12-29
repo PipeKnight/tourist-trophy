@@ -44,16 +44,31 @@ class PackageEntries(unittest.TestCase):
                         window = "[window] presenting through WebGPU\n"
                         surface = (f"[gpu] presenting with {mode.title()} (the surface offers Fifo, Immediate), "
                                    f"frame latency {latency or 'default'}\n")
-                    text = env + flags + "\n" + gpu + window + surface
+                    quick = mode == "fifo"
+                    opts = dict(quick=quick, timer=quick, hitch_ms=None if quick else 100,
+                                sampling="predecode" if quick else "direct", height=448 if quick else 512)
+                    flags += " PS2_WINDOW_SIZE=1280x720"
+                    flags += (" PS2_FRAME_TIMER=1 PS2_DECODE=1 PS2_PREWARM_STANDARD=0" if quick else
+                              " PS2_FRAME_TIMER=0 PS2_DECODE=0 PS2_HITCH_LOG=100")
+                    video = ("[video] requested 1280x720, SDL 1280x720, windowed\n"
+                             f"[video] render 1x 640x{opts['height']}\n"
+                             f"[startup] first {'SDL' if presenter == 'sdl' else 'WebGPU'} guest present returned 100.20 ms after main\n")
+                    text = env + flags + "\n" + gpu + window + surface + video
+                    if not quick:
+                        text += "[gpu] prepared 2x programs\n"
                     args = api, "Device", presenter, mode, latency
-                    self.assertEqual(check_race_display(text, *args), "Device One")
+                    self.assertEqual(check_race_display(text, *args, **opts), "Device One")
                     for bad in (text + window, text + adapter, text + surface, text.replace(window, ""),
                                 text + "[gpu] graphics API: Other\n", text.replace("NO_LIMIT=0", "NO_LIMIT=1"),
                                 text.replace("EE_LIVE=0", "EE_LIVE=1"), text.replace("SCALE=1", "SCALE=2"),
                                 text.replace(surface, surface.rstrip() + "0\n"), text.replace("MODE=", "MODE=x"),
-                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_GS=cpu")):
+                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_GS=cpu"), text + video,
+                                text.replace("SDL 1280x720", "SDL 960x720"), text + "[gpu] prepared 2x programs\n",
+                                text.replace("first ", "first Other"), text.replace("PS2_DECODE=", "PS2_DECODE=x"),
+                                text.replace("PS2_FRAME_TIMER=", "PS2_FRAME_TIMER=x"), text.replace("1x 640", "2x 640"),
+                                text.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_HITCH_LOG=100")):
                         with self.subTest(args=args, log=bad), self.assertRaises(RuntimeError):
-                            check_race_display(bad, *args)
+                            check_race_display(bad, *args, **opts)
 
     def test_frame_limit_does_not_hide_an_earlier_ee_failure(self):
         fatal = "[ee] halted: missing code at 0x00000000 (ra 0x005048B4)\n"
@@ -97,6 +112,28 @@ class PackageEntries(unittest.TestCase):
                         text.replace(f"API: {name}", "API: Metal"), text + "[gs] WebGPU unavailable\n"):
                 with self.subTest(api=api, log=bad), self.assertRaises(RuntimeError):
                     check_play_settings(bad, api, "sdl", "racing-triggers")
+
+    def test_auto_on_a_single_native_backend_uses_the_adapter_report(self):
+        env = "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=classic\n"
+        window = "[window] presenting through WebGPU\n"
+        for name in ("Metal", "Vulkan"):
+            adapter = f"[gpu] Device One () on {name}\n"
+            log = env + adapter + window
+            check_play_settings(log, "auto", "standard", "classic")
+            for bad in (log + adapter, log + "[gs] WebGPU unavailable\n",
+                        log.replace("Device One", "llvmpipe"),
+                        log + "[gpu] graphics API: Direct3D 12 (forced)\n",
+                        log.replace("classic", "classic PS2_GPU_BACKEND=dx12")):
+                with self.subTest(log=bad), self.assertRaises(RuntimeError):
+                    check_play_settings(bad, "auto", "standard", "classic")
+        # Windows Auto can try an adapter before choosing another backend.
+        fallback = ("[gpu] Device One on Direct3D 12\n[gpu] no device on Direct3D 12\n"
+                    "[gpu] Device Two on Vulkan\n[gpu] graphics API: Vulkan (Direct3D 12 could not be used, see above)\n")
+        check_play_settings(env + fallback + window, "auto", "standard", "classic")
+        cpu = "[gs] WebGPU unavailable, using the software renderer\n[window] presenting through SDL\n"
+        check_play_settings(env + fallback + cpu, "auto", "standard", "classic")
+        with self.assertRaises(RuntimeError):
+            check_play_settings(env + fallback + cpu.replace("SDL", "WebGPU"), "auto", "standard", "classic")
 
     def test_only_the_owner_can_scan_a_new_retail_volume(self):
         steps = [f"Checking the game data on the disc image: {i} %\n" for i in range(0, 101, 10)]
