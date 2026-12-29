@@ -706,6 +706,29 @@ class ReplayCard(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "mounted"):
                 verify_save(folder, card)
 
+    def test_capped_run_requires_its_own_audio_and_presentation_traces(self):
+        from tools.check_timing import check_timed_outputs
+        command = "[run] started with: ps2run --window\n"
+        flags = ("PS2_AUDIO_DUMP=mixed.wav PS2_AUDIO_HEARD=heard.wav PS2_AUDIO_PUSHLOG=pushes.txt "
+                 "PS2_DUMP_AUDIO=chip.wav PS2_EE_LIVE=0 PS2_FRAME_LOG=frames.txt PS2_NO_LIMIT=0 "
+                 "PS2_PRESENT_TRACE=presents.txt")
+        log = command + "[env] PS2_ variables set: " + flags + "\n"
+        check_timed_outputs(log)
+        check_timed_outputs(log.replace("--window", "--fullscreen"))
+        diagnostic = log.replace("mixed.wav", "mixed.wav PS2_HITCH_LOG=40")
+        check_timed_outputs(diagnostic, hitch_ms=40)
+        with self.assertRaises(RuntimeError):
+            check_timed_outputs(diagnostic, hitch_ms=80)
+        for flag in flags.split():
+            for value in ("", flag + " " + flag, flag + "1"):
+                with self.subTest(flag=flag, value=value), self.assertRaises(RuntimeError):
+                    check_timed_outputs(log.replace(flag, value))
+        for bad in (log + command, log + log, diagnostic, log.replace("--window", ""),
+                    log.replace("--window", "--window --fullscreen"), log.replace("--window", "--window --frames-dir ."),
+                    log.replace("mixed.wav", "mixed.wav PS2_QA_FIRST_PRESENT_STALL=400")):
+            with self.assertRaises(RuntimeError):
+                check_timed_outputs(bad)
+
     def test_motegi_finish_and_replay_need_one_complete_power_on_run(self):
         for program, mode, frames, cycles, route in (
                 (desktop.USA, "--ntsc", 18840, 92602467789, check_motegi.SAVE_REPLAY),
@@ -719,10 +742,17 @@ class ReplayCard(unittest.TestCase):
                     f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0; held 0 times\n")
             stop = f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached\n"
             for captures in ((True,) if frames == 5220 else (True, False)):
-                text = (command + (" --frame-every 120" if captures else " --window") +
-                        "\n[env] PS2_ variables set: PS2_EE_LIVE=0\n" + pace + stop)
+                flags = "PS2_DUMP_AUDIO=chip.wav PS2_EE_LIVE=0"
+                if not captures:
+                    flags += (" PS2_AUDIO_DUMP=mixed.wav PS2_AUDIO_HEARD=heard.wav PS2_AUDIO_PUSHLOG=pushes.txt"
+                              " PS2_FRAME_LOG=frames.txt PS2_NO_LIMIT=0 PS2_PRESENT_TRACE=presents.txt")
+                text = (command + (" --frame-every 120 --frames-dir ." if captures else " --window") +
+                        f"\n[env] PS2_ variables set: {flags}\n" + pace + stop)
                 check_motegi.check_boot(text, program, route, frames, cycles, captures=captures)
                 for bad in (text + command, text + stop, text + pace, text + "[state] quick load snapshot",
+                            text.replace("chip.wav", "other.wav"),
+                            text.replace("--frames-dir .", "--frames-dir other") if captures else
+                            text.replace("NO_LIMIT=0", "NO_LIMIT=1"),
                             text.replace("2 0,", "2 1,"),
                             text.replace(mode, "--pal --ntsc"), text.replace("--disc", "--disc x --disc"),
                             text.replace("--no-record", "--no-record --replay hidden.inputs"),

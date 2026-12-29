@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import wave
 
-from check_timing import capture_flags, interruptions, native_captures, presentation_fault
+from check_timing import capture_flags, check_timed_outputs, interruptions, native_captures, presentation_fault
 from probe import verify
 from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
@@ -190,6 +190,7 @@ def captures(folder, *, legacy=False):
 def movie(folder, *, software=False, legacy=False):
     log = (folder / "boot.log").read_text(errors="replace")
     program, hz, skipped = check_boot(log, legacy=legacy)
+    check_timed_outputs(log)
     frames = hz * 46
     pictures = frames - skipped
     verify(folder, frames, captures=False)

@@ -235,18 +235,21 @@ original checklist link. Results below identify the build tested.
   synthetic runner checked 16 interactive exit statuses and graphics
   preferences across both versions. All four installations survived.
 - [x] **Translator change and rollback, December 29:**
-  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52459027616/job/162283143750)
-  and [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52460517944/job/162288039169)
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52459027616/job/162283143750),
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52460517944/job/162288039169)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52467239164/job/162310102841)
   compared packaged `5789995` and `5b05db4` with both synthetic discs.
   The runtime revision and generated units matched. On each host changing
   only `translate.py` in the key calculation reproduced the other version's
   slot for each disc in both directions. Each host kept four installations
   and two regional comparisons across eight direct starts, six startup
   loads and ten live loads. Both versions rejected all 24 altered setup
-  reports per host. The Windows check also preserved the contents and
-  modification times of all 16 translation files. Five operations per
-  region, now including a separate compiler version query, reproduced
-  WinError 50 on `5789995` and passed on `5b05db4`.
+  reports per host. The Windows and macOS checks also preserved the
+  contents and modification times of all 16 translation files. On macOS
+  15.8.3 the ELF, dependencies, entry seeds and three GT4 scripts matched
+  in both directions. On Windows five operations per region, including a
+  separate compiler version query, reproduced WinError 50 on `5789995`
+  and passed on `5b05db4`.
 - [x] **Linux exit and preparation logs, December 29:** I replayed real
   License School and window-close reports through three packaged launchers.
   In 18 checks, only `cf2b52a` rejected the interrupted test 3 at refresh
@@ -2417,6 +2420,12 @@ background loads. The gain is in picture retention; stalls remain.
 Use the USA initial profile, `tools/routes.py RUNNER ISO GAME --desktop
 --route save-replay --card INITIAL --cache PRIVATE_VU --timed`, then
 `tools/check_motegi.py OUTPUT --warm` with a cache that has seen this race.
+For timed Motegi and opening movie checks, use the standard `--timed`
+traces without `--hitch-ms` or injected presentation stalls. The check
+requires the frame cap and matches the requested frame, presentation,
+push and audio outputs to the filenames it reads. Run hitch diagnostics
+separately. For untimed Motegi captures use `--every 120 --capture-audio`;
+the playback must use the same executable and saved card as the race.
 The check requires the whole ride from power-on, matching buttons, GS
 register counts, guest PCM, cycles, card operations and pre-save backup.
 The saved image is compared to the known playable result, normalizing

@@ -9,7 +9,7 @@ import re
 import struct
 import wave
 
-from check_timing import interruptions, native_captures, presentation_fault
+from check_timing import capture_flags, check_timed_outputs, interruptions, native_captures, presentation_fault
 from probe import check_frame_halt, verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
@@ -76,10 +76,12 @@ def check_scene(folder, first, last, expected):
 def check_boot(log, program, route, frames, cycles, *, captures):
     """A complete race or playback must start at power-on and stop exactly once."""
     check_frame_halt(log)
-    starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
-    args = starts[0].split() if len(starts) == 1 else []
-    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
-    flags = settings[0].split() if len(settings) == 1 else []
+    if captures:
+        args, flags = capture_flags(log, 120)
+        if [f for f in flags if f.startswith("PS2_DUMP_AUDIO=")] != ["PS2_DUMP_AUDIO=chip.wav"]:
+            raise RuntimeError("Expected Motegi chip audio in the capture directory")
+    else:
+        args, flags = check_timed_outputs(log)
     if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
             [s for s in args if s in ("--ntsc", "--pal")] != [video_mode(program)] or
             args.count("--no-record") != 1 or
@@ -88,8 +90,7 @@ def check_boot(log, program, route, frames, cycles, *, captures):
             [s for s in flags if s.startswith(("PS2_EE_LIVE=", "PS2_TEST_KEYS=", "PS2_PAD_SCRIPT="))] !=
             ["PS2_EE_LIVE=0"]):
         raise RuntimeError("Expected one static Motegi boot without a state or scripted controller")
-    for key, values in (("--frames", [str(frames)]), ("--press", list(route)),
-                        ("--frame-every", ["120"] if captures else [])):
+    for key, values in (("--frames", [str(frames)]), ("--press", list(route))):
         if args.count(key) != len(values) or [v for k, v in zip(args, args[1:]) if k == key] != values:
             raise RuntimeError(f"Unexpected {key} in Motegi boot")
     pictures = frames - (5 if program == EUROPE else 6)
@@ -122,9 +123,9 @@ def check_playback(folder, playback):
     verify(playback, 5220, captures=False)
     check_captures(playback, 5220, program)
     verify_route_card(log, expected=(reads, 0, 0))
-    if (program_in(playback) != program or
+    if (program_in(playback) != program or (folder / program).read_bytes() != (playback / program).read_bytes() or
             (playback / "qa.ps2").read_bytes() != (folder / "qa.ps2").read_bytes()):
-        raise RuntimeError("Expected read-only playback from the card saved by this race")
+        raise RuntimeError("Expected read-only playback with the same executable and card saved by this race")
     verify_replay(playback)
     # A different adapter can change the icon in Replay Theater. Compare the
     # actual ride after Play, using the native-scale Vulkan reference.

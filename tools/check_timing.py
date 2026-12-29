@@ -100,17 +100,37 @@ def laguna_recording(state, controls, *, legacy=False):
     return Path(__file__).resolve().parents[1] / f"tests/laguna-{controls}{variant}.inputs"
 
 
+def run_flags(log):
+    starts = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    if len(starts) != 1 or len(settings) != 1:
+        raise RuntimeError("Expected one launch command and environment")
+    return starts[0].split(), settings[0].split()
+
+
+def check_timed_outputs(log, *, hitch_ms=None):
+    """Tie the timing traces to this capped run, even when older files are present."""
+    args, flags = run_flags(log)
+    expected = ["PS2_AUDIO_DUMP=mixed.wav", "PS2_AUDIO_HEARD=heard.wav", "PS2_AUDIO_PUSHLOG=pushes.txt",
+                "PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", "PS2_FRAME_LOG=frames.txt",
+                "PS2_NO_LIMIT=0", "PS2_PRESENT_TRACE=presents.txt"]
+    keys = tuple(f.split("=")[0] + "=" for f in expected) + ("PS2_HITCH_LOG=", "PS2_QA_FIRST_PRESENT_STALL=")
+    if hitch_ms:
+        expected.append(f"PS2_HITCH_LOG={hitch_ms}")
+    if (args.count("--window") + args.count("--fullscreen") != 1 or
+            {"--frames-dir", "--frame-every"}.intersection(args) or
+            sorted(f for f in flags if f.startswith(keys)) != sorted(expected)):
+        raise RuntimeError("Expected a capped window run with the selected frame, presentation and audio traces")
+    return args, flags
+
+
 def capture_flags(log, step):
     """Return one boot's settings after verifying where and when it saved images."""
-    starts = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
-    args = starts[0].split() if len(starts) == 1 else []
+    args, flags = run_flags(log)
     for key, value in (("--frame-every", str(step)), ("--frames-dir", ".")):
         if args.count(key) != 1 or args[-1] == key or args[args.index(key)+1] != value:
             raise RuntimeError(f"Unexpected capture option {key}")
-    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
-    if len(settings) != 1:
-        raise RuntimeError("Expected one capture environment")
-    return args, settings[0].split()
+    return args, flags
 
 
 def native_captures(folder, program, first, last, step, label, *, expected_manifest=None):
@@ -414,6 +434,7 @@ def main():
             continue
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
         log = (out / "boot.log").read_text(errors="replace")
+        check_timed_outputs(log, hitch_ms=args.hitch_ms)
         adapter = check_race_display(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
                                      presenter, mode, args.latency, height=height, sampling=sampling, quick=quick,
                                      timer=not args.timer_off, hitch_ms=args.hitch_ms, low_power=device == "low")
