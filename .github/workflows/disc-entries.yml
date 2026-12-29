@@ -126,6 +126,13 @@ jobs:
               codesign --verify --strict "$dir/TouristTrophy.app"
               codesign --verify --strict "$dir/volume/TouristTrophy.app"
               diff -qr "$dir/volume/TouristTrophy.app" "$dir/TouristTrophy.app"
+              contents="$dir/TouristTrophy.app/Contents"
+              plutil -extract LSMinimumSystemVersion raw -o - "$contents/Info.plist" | grep -Fx 15.0
+              for binary in "$contents/MacOS/TouristTrophy" "$contents/Resources/tt-disc"; do
+                echo "Checking arm64 deployment target: $binary"
+                lipo -archs "$binary" | grep -Fx arm64
+                xcrun vtool -show-build "$binary" | awk '$1 == "minos" {print $2}' | grep -Ex '15\.0(\.0)?'
+              done
             done
           elif [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update
