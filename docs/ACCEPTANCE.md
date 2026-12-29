@@ -73,6 +73,10 @@ original checklist link. Results below identify the build tested.
   `--previous-shared-other OTHER.iso` to identify the second disc.
   The checker verifies that disc's shared record and expects the first
   edition to lack a comparison only before the update and on rollback.
+  Both tools accept the same `--api` and `--presentation` options as
+  `check_install.py`. They check the default Classic layout, renderer
+  and presenter in each session. If a rollback uses a different API,
+  the upgrade test records the failure and still tests the forward launch.
   This distinction also applies under `--reuse`, when both launchers
   run the same installed code. The [65-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52435314907/job/162204813874)
   covered this case and rejected a shared record belonging to the wrong edition.
@@ -149,6 +153,8 @@ original checklist link. Results below identify the build tested.
   match, but all 36 checks changed. These runs used dummy SDL devices.
   They establish guest output only. The new recordings contain input,
   timing and checkpoint checksums; they omit local paths and recording dates.
+  The [69-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52438072499/job/162213991608)
+  checked all six recordings and kept the v11 and both v12 references separate.
 - [ ] **Synthetic installation and update checks on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
@@ -156,8 +162,8 @@ original checklist link. Results below identify the build tested.
   two cold installs, two dependency changes, interruption and repair.
   Windows also released five compiler locks, left the unrelated process
   running and stopped both trees of 275 processes. Each region had one
-  owner, one waiter and two verified player sessions. The first two
-  Apple attempts received no runner.
+  owner, one waiter and two verified player sessions. Three macOS 15
+  attempts received no runner, including [attempt 3](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162207636436).
 - [x] **Synthetic v1.0.0 update and rollback on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340)

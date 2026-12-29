@@ -194,6 +194,12 @@ def verify_libraries(slot):
         raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
+def add_graphics_options(parser):
+    parser.add_argument("--api", choices=("auto", "vulkan", "dx12", "software"), default="auto")
+    parser.add_argument("--presentation", choices=("standard", "sdl"), default="standard",
+                        help="check the selected presenter on every direct launch")
+
+
 def check_play_settings(text, api, presentation, controls):
     """Distinguish a renderer fallback from a successful test of the requested API."""
     settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", text, re.M)
@@ -208,13 +214,16 @@ def check_play_settings(text, api, presentation, controls):
     if len(presenters) != 1 or presenters[0] not in ("SDL", "WebGPU"):
         raise RuntimeError(f"Expected one player presenter: {presenters}")
     selected = re.findall(r"^\[gpu\] graphics API: (.+?)(?: \(.*\))?$", text, re.M)
+    render = [f for f in flags if f.startswith(("PS2_GPU_BACKEND=", "PS2_GS="))]
     if api in ("dx12", "vulkan"):
         name = "Direct3D 12" if api == "dx12" else "Vulkan"
-        if selected != [name] or f"PS2_GPU_BACKEND={api}" not in flags:
+        if selected != [name] or render != [f"PS2_GPU_BACKEND={api}"]:
             raise RuntimeError(f"Expected {name} during play, got {selected}")
         print("Adapter:", check_adapter(text, api), flush=True)
-    elif api == "software" and ("PS2_GS=cpu" not in flags or selected):
+    elif api == "software" and (render != ["PS2_GS=cpu"] or selected):
         raise RuntimeError("Expected the software renderer during play")
+    elif api == "auto" and (len(selected) > 1 or (not selected and presenters == ["WebGPU"])):
+        raise RuntimeError(f"Inconsistent automatic GPU selection: {selected}, {presenters}")
     if presentation == "sdl" or api == "software":
         if presenters != ["SDL"]:
             raise RuntimeError("Expected SDL presentation")
@@ -361,9 +370,7 @@ def main():
     parser.add_argument("--pal", action="store_true", help="use the European reference card and timings")
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--api", choices=("auto", "vulkan", "dx12", "software"), default="auto")
-    parser.add_argument("--presentation", choices=("standard", "sdl"), default="standard",
-                        help="check the selected presenter on both direct launches")
+    add_graphics_options(parser)
     parser.add_argument("--interrupt", action="store_true",
                         help="stop the first compilation and require recovery in the same profile")
     parser.add_argument("--concurrent", action="store_true",

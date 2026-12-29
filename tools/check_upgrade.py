@@ -6,13 +6,14 @@ import tempfile
 import time
 
 from desktop import EUROPE, USA, fingerprint, program_in, valid
-from check_install import (check_launch_cache, check_route, check_volume_scan, comparison_files, disc_record,
-                           player_hashes, verify_preparation, verify_session)
+from check_install import (add_graphics_options, check_launch_cache, check_play_settings, check_route,
+                           check_volume_scan, comparison_files, disc_record, player_hashes, verify_preparation,
+                           verify_session)
 from probe import check_compiler
 from routes import LAGUNA
 
 
-def verify_launch(log, slot, program, *, legacy=False, compared=True):
+def verify_launch(log, slot, program, *, legacy=False, compared=True, api="auto", presentation="standard"):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
@@ -27,7 +28,8 @@ def verify_launch(log, slot, program, *, legacy=False, compared=True):
             raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
-    check_launch_cache(log, slot, program, count)
+    boot = check_launch_cache(log, slot, program, count)
+    check_play_settings(boot, api, presentation, "classic")
     verify_session(log, program, legacy=legacy, compared=compared)
 
 
@@ -37,7 +39,7 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("disc", type=Path)
     parser.add_argument("profile", type=Path, help="disposable TT [QA] .../player profile")
-    parser.add_argument("--api", default="auto")
+    add_graphics_options(parser)
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
     parser.add_argument("--previous-current", action="store_true",
@@ -93,6 +95,8 @@ def main():
             command.append("--prepare")
         else:
             command.extend(["--direct", "--frames", "600", "--size", "1280x720"])
+            if args.presentation == "sdl":
+                command.extend(["--presentation", "sdl"])
         with (stage / f"{name}.log").open("wb") as stream:
             result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
         for path, digest in protected.items():
@@ -125,7 +129,8 @@ def main():
                 previous = name in ("before", "rollback")
                 legacy = previous and not args.reuse and not args.previous_current
                 compared = not (previous and args.previous_shared_other)
-                verify_launch(log, expected.parent, program, legacy=legacy, compared=compared)
+                verify_launch(log, expected.parent, program, legacy=legacy, compared=compared,
+                              api=args.api, presentation=args.presentation)
             except RuntimeError as error:
                 failures.append(f"{name}: {error}")
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)

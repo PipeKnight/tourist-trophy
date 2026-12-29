@@ -8,7 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import desktop, check_upgrade
+from tools import desktop, check_regions, check_upgrade
+
+
+DEFAULT_PLAY = ("[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=classic\n"
+                "[window] presenting through SDL\n")
 
 
 def comparison(setup, program):
@@ -21,6 +25,65 @@ def comparison(setup, program):
 
 
 class UpgradeEvidence(unittest.TestCase):
+    def test_graphics_fallback_during_rollback_or_region_switch_is_reported(self):
+        with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
+            root = Path(tmp).resolve()
+            data = root / "player"
+            setup = data / "cache/setup"
+            logs = data / "logs"
+            logs.mkdir(parents=True)
+            (data / "mods").mkdir()
+            for name in ("before", "after", "disc.iso", "pal.iso", "player/TouristTrophy.ps2",
+                         "player/TouristTrophy-PAL.ps2", "player/keys.ini", "player/mods/keep.txt"):
+                (root / name).touch()
+            for name, program in (("us", desktop.USA), ("pal", desktop.EUROPE)):
+                slot = setup / name
+                (slot / "game").mkdir(parents=True)
+                for item in ("game/" + program, "ready.json", "motegi.log", "reload.log"):
+                    (slot / item).touch()
+            comparison(setup, desktop.USA)
+            pal = root / "pal.iso"
+            key = [str(pal), pal.stat().st_size, pal.stat().st_mtime_ns, desktop.VOLUMES[desktop.EUROPE]]
+            (setup / f"disc-contents-{desktop.EUROPE}.json").write_text(json.dumps({"known": True, "image": key}))
+            settings = ("[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=classic "
+                        "PS2_GPU_BACKEND=vulkan PS2_SDL_RENDERER=1\n[gpu] NVIDIA on Vulkan\n"
+                        "[gpu] graphics API: Vulkan (asked for by PS2_GPU_BACKEND)\n[window] presenting through SDL\n")
+
+            def execute(cmd, **kwargs):
+                kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
+                self.assertEqual(cmd[cmd.index("--api")+1], "vulkan")
+                if "--direct" in cmd:
+                    self.assertEqual(cmd[cmd.index("--presentation")+1], "sdl")
+                    calls.append(cmd[0].name)
+                    line = settings.replace("API: Vulkan", "API: Metal") if len(calls) == fault else settings
+                    (logs / f"{len(list(logs.iterdir()))}.log").write_text(line)
+                else:
+                    self.assertNotIn("--presentation", cmd)
+                return subprocess.CompletedProcess(cmd, 0)
+
+            for module, options in (
+                    (check_regions, [root / "after", data, root / "disc.iso", pal, "--prepared-first", desktop.USA]),
+                    (check_upgrade, [root / "before", root / "after", root / "disc.iso", data,
+                                     "--previous-slot", "us", "--reuse"])):
+                argv = [module.__name__, *map(str, options), "--api", "vulkan", "--presentation", "sdl"]
+                for fault in (None, 3):
+                    calls = []
+                    with (self.subTest(check=module.__name__, fault=fault), patch.object(sys, "argv", argv),
+                          patch.object(module, "valid", return_value=True), patch.object(module, "verify_preparation"),
+                          patch.object(module, "check_launch_cache", side_effect=lambda log, *_: log.read_text()),
+                          patch.object(module, "verify_session"), patch.object(subprocess, "run", execute),
+                          contextlib.redirect_stdout(io.StringIO())):
+                        if fault:
+                            message = "rollback: Expected Vulkan" if module == check_upgrade else "Expected Vulkan"
+                            with self.assertRaisesRegex(RuntimeError, message):
+                                module.main()
+                        else:
+                            module.main()
+                        if module == check_upgrade:
+                            self.assertEqual(calls, ["before", "after"] * 2)
+                        else:
+                            self.assertEqual(len(calls), fault or 4)
+
     def test_only_the_shared_launcher_can_lack_a_comparison_in_a_reused_slot(self):
         with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
             root = Path(tmp).resolve()
@@ -54,7 +117,8 @@ class UpgradeEvidence(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0)
 
             with (patch.object(sys, "argv", argv), patch.object(check_upgrade, "valid", return_value=True),
-                  patch.object(check_upgrade, "check_launch_cache"), patch.object(check_upgrade, "verify_session") as checks,
+                  patch.object(check_upgrade, "check_launch_cache", return_value=DEFAULT_PLAY),
+                  patch.object(check_upgrade, "verify_session") as checks,
                   patch.object(check_upgrade.subprocess, "run", execute), contextlib.redirect_stdout(io.StringIO())):
                 check_upgrade.main()
                 self.assertEqual([call.kwargs["compared"] for call in checks.call_args_list], [False, True]*2)
@@ -107,7 +171,7 @@ class UpgradeEvidence(unittest.TestCase):
                 with (self.subTest(options=options), patch.object(sys, "argv", argv + options),
                       patch.object(check_upgrade, "valid", return_value=True),
                       patch.object(check_upgrade, "verify_preparation"),
-                      patch.object(check_upgrade, "check_launch_cache") as cache,
+                      patch.object(check_upgrade, "check_launch_cache", return_value=DEFAULT_PLAY) as cache,
                       patch.object(check_upgrade, "verify_session") as session,
                       patch.object(check_upgrade.subprocess, "run", execute),
                       contextlib.redirect_stdout(io.StringIO())):
@@ -180,7 +244,7 @@ class UpgradeEvidence(unittest.TestCase):
                     (logs / f"{len(calls)}.log").write_text(
                         f"[run] started with: ps2run {desktop.USA} --game-dir player "
                         "--memcard TouristTrophy.ps2 --quick-dir player\n"
-                        f"[vu-live +0.0s] loaded 75 compiled vector programs from 1 files in {cache}\n",
+                        f"[vu-live +0.0s] loaded 75 compiled vector programs from 1 files in {cache}\n" + DEFAULT_PLAY,
                         encoding="utf-8")
                 else:
                     extra.unlink(missing_ok=True)

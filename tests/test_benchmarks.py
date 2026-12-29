@@ -31,13 +31,18 @@ class PackageEntries(unittest.TestCase):
         standard = "[window] presenting through WebGPU\n"
         cpu = env + " PS2_GS=cpu\n" + sdl
         check_play_settings(cpu, "software", "standard", "racing-triggers")
+        check_play_settings(env + "\n" + sdl, "auto", "standard", "racing-triggers")
+        with self.assertRaises(RuntimeError):
+            check_play_settings(env + "\n" + standard, "auto", "standard", "racing-triggers")
         for api, name in (("vulkan", "Vulkan"), ("dx12", "Direct3D 12")):
             gpu = f"[gpu] NVIDIA RTX 4070 on {name}\n[gpu] graphics API: {name} (asked for by PS2_GPU_BACKEND)\n"
             request = env + f" PS2_GPU_BACKEND={api}"
             check_play_settings(request + "\n" + gpu + standard, api, "standard", "racing-triggers")
+            check_play_settings(request + "\n" + gpu + standard, "auto", "standard", "racing-triggers")
             text = request + " PS2_SDL_RENDERER=1\n" + gpu + sdl
             check_play_settings(text, api, "sdl", "racing-triggers")
             for bad in (cpu, text + sdl, text.replace(sdl, standard), text.replace(gpu, ""),
+                        text.replace(request, request + " PS2_GS=cpu"), text.replace(request, request + " PS2_GPU_BACKEND=auto"),
                         text.replace("NVIDIA RTX 4070", "llvmpipe"), text.replace(gpu, gpu*2),
                         text.replace("racing-triggers", "classic"), text.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
                         text.replace(" PS2_SDL_RENDERER=1", ""), text.replace("PS2_PAD", "PS2_PAD_SCRIPT=x PS2_PAD"),
@@ -500,7 +505,9 @@ class PackageEntries(unittest.TestCase):
                     (slot / "motegi.log").touch()
                     (slot / "reload.log").touch()
                 command = (f"[run] started with: ps2run {program} --game-dir player "
-                           f"--memcard {card} --quick-dir {quick}\n")
+                           f"--memcard {card} --quick-dir {quick}\n"
+                           "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=classic\n"
+                           "[window] presenting through SDL\n")
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:

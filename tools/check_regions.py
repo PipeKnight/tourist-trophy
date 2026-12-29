@@ -5,8 +5,9 @@ import shutil
 import subprocess
 import tempfile
 
-from check_install import (check_launch_cache, check_volume_scan, comparison_files, comparison_path, disc_record,
-                           player_hashes, verify_preparation, verify_session)
+from check_install import (add_graphics_options, check_launch_cache, check_play_settings, check_volume_scan,
+                           comparison_files, comparison_path, disc_record, player_hashes, verify_preparation,
+                           verify_session)
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 
 
@@ -30,7 +31,7 @@ def main():
                          help="test only alternating launches on an already prepared two-disc profile")
     parser.add_argument("--shared-comparison", action="store_true",
                         help="v1.0.0: the second prepared edition owns disc-contents.json")
-    parser.add_argument("--api", default="auto")
+    add_graphics_options(parser)
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
     data = args.profile.resolve(strict=True)
@@ -79,6 +80,8 @@ def main():
         command = [args.program.resolve(strict=True), "--disc", discs[edition], "--data-dir", data,
                    "--setup-dir", setup, "--jobs", str(args.jobs), "--api", args.api]
         command.extend(["--prepare"] if prepare else ["--direct", "--quick-start", "--frames", "600"])
+        if not prepare and args.presentation == "sdl":
+            command.extend(["--presentation", "sdl"])
         log = stage / f"{step}.log"
         with log.open("wb") as stream:
             result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
@@ -108,7 +111,8 @@ def main():
                 session, = added
                 if "Reusing verified EE build" not in text:
                     raise RuntimeError(f"Missing cache reuse: {session}")
-                check_launch_cache(session, slots[edition], edition, 76 if edition == EUROPE else 75)
+                boot = check_launch_cache(session, slots[edition], edition, 76 if edition == EUROPE else 75)
+                check_play_settings(boot, args.api, args.presentation, "classic")
                 verify_session(session, edition, compared=not shared or edition == other)
         if (set(setup.glob("*/ready.json")) != {slot / "ready.json" for slot in slots.values()} or
                 any(not valid(slot) or program_in(slot / "game") != key for key, slot in slots.items())):
