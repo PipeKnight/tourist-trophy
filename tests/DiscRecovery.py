@@ -1,4 +1,5 @@
 """Use the retail installation sequence on synthetic media, with explicit sprite expectations."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -115,7 +116,7 @@ def check(stage, program):
     if pal:
         args.append("--pal")
     if public:
-        args.append("--shared-comparison")
+        args.extend(["--shared-comparison","--presentation","sdl"])
 
     def synthetic_record(setup, requested, path, *, shared):
         # The zero-filled volume is deliberately different from both discs.
@@ -134,10 +135,9 @@ def check(stage, program):
         return exe, commands
 
     original_setup = install.easy_setup
-    from contextlib import nullcontext
     with (patch.object(install,"disc_record",synthetic_record) if public else nullcontext()), \
          patch.object(sys, "argv", list(map(str,args))), \
-         patch.object(install,"easy_setup",actions), \
+         (nullcontext() if public else patch.object(install,"easy_setup",actions)), \
          patch.object(install,"check_concurrent_logs",roles), \
          patch.object(install,"verify_preparation",slot), \
          patch.object(install,"check_launch_cache",launched), \
