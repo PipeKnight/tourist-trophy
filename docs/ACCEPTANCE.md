@@ -30,6 +30,16 @@ original checklist link. Results below identify the build tested.
   outputs were needed to establish the origin of the release.
   The Linux Vulkan upload fallback in [9b699e4](https://github.com/PipeKnight/tourist-trophy/actions/runs/52387261156/job/162054607426)
   is a later change. That build has 249 runtime files; the release has 247.
+- [x] **Linux Vulkan upload images, December 29:** I compared the saved
+  1,800-refresh US runs on RTX 4000 SFF Ada. At each scale, the 30 native
+  captures from the unmodified run matched all 30 from each of three trials:
+  the new upload path, delayed buffer uploads and delayed texture uploads.
+  The combined image digests start with `6287f814203e75e7` at 1× and
+  `191c3022c5e729e0` at 2×. All eight runs drew 652,940 primitives.
+  Delayed buffer uploads switched to ordinary memory after losses of
+  264 and 261 ms. Texture delays alone reached 130 and 137 ms of the
+  250 ms threshold and did not trigger a switch. The GPU source matched
+  `82afb4b`. These captures establish image consistency, not frame pacing.
 - [ ] **Retail coverage and setup history:** [the first hosted run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52262124316)
   on `7c0adf0` failed in both packaged installer tests. The synthetic
   readers accepted a blank file, but the new volume comparison could
@@ -109,6 +119,17 @@ original checklist link. Results below identify the build tested.
   The `7846c3d` AppImage and AppRun also identified both retail discs.
   Their 249 source files, six tools, profile and reader matched the
   independently verified package. Installation is a separate check.
+- [x] **Linux retail v1.0.0 setup records and cache reuse, December 29:**
+  I checked both saved installations against the published AppImage,
+  all 247 extracted runtime sources, the installed runners, receipts and
+  full volume comparisons. The US warm-ups compiled 69 + 6 VU programs;
+  Europe compiled 68 + 8. Separate cardless starts loaded all 75 and 76.
+  In a disposable two-disc profile the published AppImage and AppRun
+  passed four disc inspections. Across v1.0.0 and `2ae6085`, all eight
+  preparation calls reused the two installed slots. Four scans established
+  one shared record and two regional records. Rollback and return to the
+  candidate preserved all three records, receipts, cards, Quick states,
+  keys and the test mod. Direct play in this profile remains a separate check.
 - [ ] **Linux retail setup, `82afb4b`:** the interrupted US setup
   completed the disc comparison once. Direct launch refused the partial
   installation. Resuming with one compiler worker produced 289 matching
@@ -129,6 +150,31 @@ original checklist link. Results below identify the build tested.
   The [64-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52434470149/job/162201940782)
   also checked that live F8 loads the file created by F5 and that each
   startup control uses the intended saved state, recording and throttle.
+  A second review of the eight retail controls rejected 20 changes to
+  the input scripts, saved state paths and load reports. Four archived
+  windowed sessions passed the API, presenter and controller checks and
+  rejected twelve altered reports. Their timing was not reassessed.
+- [x] **Development packages `5789995`, December 29:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087752),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087841)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087443)
+  each passed 80 Python tests, 16,184 sound checks, 4,447,512 EE checks,
+  slow uploads, 87 save checks, both reconnect tests and sample-exact
+  rewind. All reported mixer fingerprint `F81CFEAD8F640EF9`.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162276019938)
+  matched three archive digests, six package hashes, two ZIP profiles
+  and 249 runtime files. This QA run has no release attestations.
+- [x] **Setup stop reports, Linux, December 29:**
+  [The packaged installer comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52454730345/job/162269046501)
+  used v1.0.0 and `5789995` with both sprite discs. After all four
+  installations passed, I replayed their warm-up, Motegi and reload logs
+  through the bundled installer code in new directories. The disc reader
+  ran normally; the test substituted the compiled files and runner logs.
+  Both versions published the four clean controls. The release published
+  all twelve cases with either a masked missing-code halt or a duplicate
+  final stop. The candidate rejected all twelve before writing a ready
+  marker, and direct launch refused each incomplete setup. The original
+  installations, disc records and player files were unchanged.
 - [x] **Development packages `cf2b52a`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235743808),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744216)
@@ -197,6 +243,10 @@ original checklist link. Results below identify the build tested.
   timing and checkpoint checksums; they omit local paths and recording dates.
   The [69-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52438072499/job/162213991608)
   checked all six recordings and kept the v11 and both v12 references separate.
+  A separate review matched each pair of checkpoint files and reproduced
+  both input files in Git. The checker rejected seven incorrect references
+  per ride (28 total). Both Racing Triggers starts also matched all four
+  resume controls at 21,086,282,075 cycles, with 96,000 stereo frames each.
 - [x] **Published Windows installers, synthetic recovery, December 29:**
   [Run 52442629754](https://github.com/PipeKnight/tourist-trophy/actions/runs/52442629754/job/162229199747)
   tested the v1.0.0 portable EXE and Easy Setup ZIP in separate USA and
