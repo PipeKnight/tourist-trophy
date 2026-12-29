@@ -1,4 +1,4 @@
-An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) and European (SCES-53372) discs. See [what is new in version 1.0.0](docs/RELEASE-1.0.0.md).
+An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) and European (SCES-53372) discs. See [what is new in version 1.0.1](docs/RELEASE-1.0.1.md).
 
 Each region has its own memory card and quick states. Keep an in-game card save before updating: an older version cannot read new quick states. On Windows the program checks the installed build tools before use. If it finds damage, run setup again to restore them from verified archives.
 

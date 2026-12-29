@@ -468,7 +468,7 @@ def check(work, jobs, entries=None, x11=None):
         run("cmake", "--build", build, "-j", str(jobs), "--target",
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest",
-            "ps2uploadtest")
+            "ps2uploadtest", "ps2frameclocktest", "ps2startsdltest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_VU_LIVE_JOBS=str(min(jobs, 2)),
                    PS2_GS="cpu", PS2_NO_LOG_COPY="1",
@@ -507,7 +507,7 @@ def check(work, jobs, entries=None, x11=None):
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
             source / "host/stretch.cpp", "-o", resume)
         subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
-        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest"):
+        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest", "ps2frameclocktest", "ps2startsdltest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)

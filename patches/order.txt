@@ -80,4 +80,6 @@ spu2-start-level.patch
 ee-last-bits.patch
 fullscreen-guard.patch
 host-uploads.patch
+sound-driver.patch
+silent-clock.patch
 virtual-unplug.patch
