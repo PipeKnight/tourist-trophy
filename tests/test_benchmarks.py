@@ -20,6 +20,38 @@ from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_m
 
 
 class PackageEntries(unittest.TestCase):
+    def test_resume_playback_uses_saved_clock_and_exact_capture_set(self):
+        for program, start, step, old, current in (
+                (desktop.USA, 4050, 800, 21086281697, 21086282075),
+                (desktop.EUROPE, 4290, 960, 26719096367, 26719097138)):
+            for legacy, cycles in ((True, old), (False, current)):
+                route = check_resume_input.resume_route(program, legacy=legacy)
+                self.assertEqual(route, (start, step, cycles))
+                for rewind in (True, False):
+                    with self.subTest(program=program, legacy=legacy, rewind=rewind), tempfile.TemporaryDirectory() as tmp:
+                        folder = Path(tmp)
+                        loaded, count = (start, 300) if rewind else (start+120, 120)
+                        pace = f"[pace] {count} new pictures in {count} refreshes\n"
+                        log = (f"[state] loaded frame {loaded}\n{pace}"
+                               f"[ee] stopped after {start+240} frames, {cycles} cycles: frame limit reached\n")
+                        for n in range(loaded+15, start+241, 15):
+                            (folder / f"frame_{n:05d}.ppm").write_bytes(str(n).encode())
+                        with wave.open(str(folder / "chip.wav"), "wb") as wav:
+                            wav.setparams((2, 2, 48000, 0, "NONE", ""))
+                            wav.writeframes(bytes((count-120)*step*4) + b"x"*(120*step*4))
+                        def read(text):
+                            return check_resume_input.playback(folder, text, *route, rewind=rewind)
+                        actual, images, tail = read(log)
+                        self.assertEqual((actual, len(images), tail), (cycles, 8, b"x"*(120*step*4)))
+                        for bad in (log.replace(str(cycles), str(current if legacy else old)),
+                                    log + pace, log + "[mc] card in slot 1: other.ps2\n",
+                                    log + f"[state] loaded frame {loaded}\n"):
+                            with self.assertRaises(RuntimeError):
+                                read(bad)
+                        (folder / f"frame_{start+240:05d}.ppm").rename(folder / "frame_00001.ppm")
+                        with self.assertRaisesRegex(RuntimeError, "picture count"):
+                            read(log)
+
     def test_resume_observations_cannot_certify_themselves(self):
         for program, end, cycles in ((desktop.USA, 4290, 21086281697), (desktop.EUROPE, 4530, 26719096367)):
             text = f"[ee] stopped after {end} frames, {cycles} cycles: frame limit reached\n"

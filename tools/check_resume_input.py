@@ -12,8 +12,17 @@ import tempfile
 from check_install import verify_preparation
 from check_quick_saves import pcm
 from check_timing import check_adapter, checkpoint_version
-from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
+from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, verify
+
+
+def resume_route(program, *, legacy=False):
+    # A v12 checkpoint keeps the EE clock of the build that saved it.
+    if program == USA:
+        return 4050, 800, 21086281697 if legacy else 21086282075
+    if program == EUROPE:
+        return 4290, 960, 26719096367 if legacy else 26719097138
+    raise ValueError(f"Unknown program: {program}")
 
 
 def stop_cycles(log, end):
@@ -39,6 +48,25 @@ def observe(stage, program, end, results):
     raise SystemExit(3)
 
 
+def playback(out, log, start, samples, cycles, *, rewind):
+    """Validate a captured process without modifying its files."""
+    save, end = start + 120, start + 240
+    frames = 300 if rewind else 120
+    actual = stop_cycles(log, end)
+    if cycles is not None and actual != cycles:
+        raise RuntimeError(f"Expected {cycles} cycles, got {actual} in {out}")
+    if (re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", log, re.M) !=
+            [f"{frames} new pictures in {frames} refreshes"] or
+            re.findall(r"^\[state\] loaded frame (.*)$", log, re.M) != [str(start if rewind else save)] or
+            "[mc] card" in log or (out / "misses.txt").exists() or any(out.rglob("*.ps2"))):
+        raise RuntimeError(f"Unexpected playback length, state or card in {out}")
+    audio = pcm(out)
+    expected = [f"frame_{n:05d}.ppm" for n in range((start if rewind else save) + 15, end + 1, 15)]
+    if len(audio) != frames * samples * 4 or sorted(p.name for p in out.glob("frame_*.ppm")) != expected:
+        raise RuntimeError(f"Unexpected audio or picture count in {out}")
+    return actual, [fingerprint(out / name) for name in expected[-8:]], audio[-120 * samples * 4:]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("slot", type=Path)
@@ -48,7 +76,9 @@ def main():
     parser.add_argument("--api", choices=("vulkan", "dx12", "metal", "software"), required=True)
     parser.add_argument("--adapter", help="expected hardware name substring, required for GPU runs")
     parser.add_argument("--low-power", action="store_true")
-    parser.add_argument("--observe-clocks", action="store_true",
+    clocks = parser.add_mutually_exclusive_group()
+    clocks.add_argument("--legacy", action="store_true", help="use a pre-1.0.0 checkpoint's EE clock")
+    clocks.add_argument("--observe-clocks", action="store_true",
                         help="measure four stops on a newly prepared build; exits 3 even when they agree")
     args = parser.parse_args()
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
@@ -62,7 +92,7 @@ def main():
         parser.error("Select an available graphics API and name the expected hardware adapter")
     program = program_in(slot / "game")
     pal = program == EUROPE
-    start, samples, cycles = (4290, 960, 26719097138) if pal else (4050, 800, 21086282075)
+    start, samples, cycles = resume_route(program, legacy=args.legacy)
     save, load, end = start + 120, start + 180, start + 240
     results = {}
     if args.observe_clocks:
@@ -95,23 +125,17 @@ def main():
         if args.adapter:
             check_adapter(log, args.api, args.adapter)
         check_compiler(log, stage / "vu", False, 76 if pal else 75)
-        frames = end - save + (load - start if rewind else 0)
-        audio = pcm(out)
-        actual = stop_cycles(log, end)
-        if (len(audio) != frames * samples * 4 or f"[pace] {frames} new pictures in {frames} refreshes" not in log or
-                f"[state] loaded frame {start if rewind else save}" not in log.splitlines() or
-                (not args.observe_clocks and actual != cycles) or "[mc] card in slot" in log):
-            raise RuntimeError(f"Unexpected playback length, state or card in {out}")
+        actual, images, tail = playback(out, log, start, samples, None if args.observe_clocks else cycles,
+                                        rewind=rewind)
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
             if log.count(f"[state] quick load {saved} (frame {save})") != 1:
                 raise RuntimeError(f"Expected F8 to restore this ride's F5 file: {out}")
             protected[saved] = fingerprint(saved)
-        images = [fingerprint(out / f"frame_{n:05d}.ppm") for n in range(save + 15, end + 1, 15)]
         if args.observe_clocks:
             results[name] = dict(cycles=actual, log=fingerprint(out / "boot.log"), images=images,
                                  audio=fingerprint(out / "chip.wav"), state=protected[state])
-        return images, audio[-(end - save) * samples * 4:]
+        return images, tail
 
     # Release on the first frame after saving. F8 should sample that same neutral
     # pad, even though its host-side value hasn't changed for nearly a second.

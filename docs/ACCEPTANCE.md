@@ -1,6 +1,6 @@
 # Tourist Trophy acceptance
 
-Status on 2026-12-28. Results concern SCUS-97502 v1.00 (USA, NTSC)
+Status on 2026-12-29. Results concern SCUS-97502 v1.00 (USA, NTSC)
 unless explicitly marked SCES-53372 (Europe, PAL).
 The [baseline](STATUS.md) uses `ps2-web-recomp` at `1b480879`.
 The [v0.1.0 release](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.0)
@@ -15,7 +15,16 @@ platform does not certify the other. These are development results.
 shipped on December 24 from `451f705`. The heading above preserves the
 original checklist link. Results below identify the build tested.
 
-- [ ] **Version 1.0.0:** [the first hosted run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52262124316)
+- [x] **[Version 1.0.0](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.0.0) distribution:**
+  published December 28 at 16:41 UTC from `9ab1e10`. On December 29
+  I matched the six release asset digests and the published `SHA256SUMS`
+  to the [attested main run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297527740/job/161747343803).
+  The separate [tag build](https://github.com/PipeKnight/tourist-trophy/actions/runs/52339399026)
+  received no Mac runner and skipped combined verification. None of its
+  outputs were needed to establish the origin of the release.
+  The Linux Vulkan upload fallback in [9b699e4](https://github.com/PipeKnight/tourist-trophy/actions/runs/52387261156/job/162054607426)
+  is a later change. That build has 249 runtime files; the release has 247.
+- [ ] **Retail coverage and setup history:** [the first hosted run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52262124316)
   on `7c0adf0` failed in both packaged installer tests. The synthetic
   readers accepted a blank file, but the new volume comparison could
   not locate `TT.VOL` there. Apple Silicon did not run the test.
@@ -144,9 +153,10 @@ original checklist link. Results below identify the build tested.
   The [adapter-only test](#windows-adapter-selection) reproduced the
   same module offset. Automatic recovery passed with the recorded
   failures. The DX12 fault and full race stability remain open.
-- [ ] **[RecompLauncher](#recomplauncher):** v0.1.1 is live with **3/4**
-  on the new scale. Verify Straight to Game after the next update.
-  The Hub no longer displays the six-feature score required for 5/6.
+- [x] **[RecompLauncher listing](#recomplauncher):** v1.0.0 is live with
+  **4/4**, including Straight to Game, on December 29.
+- [ ] **Launcher acceptance:** the Hub no longer displays a score out
+  of six. The old 5/6 threshold and a full client test remain unverified.
 - [x] **Development packages `b607a75`:** all six attestations, icons,
   profiles and synthetic CI tests passed. See [package checks](#packaged-quick-load-checks).
 - [x] **Local controller fix `95a38f4`:** [startup load and live F8](#input-after-state-restoration)
@@ -1282,8 +1292,10 @@ new processes. The test checks the actual neutral pad packet in the
 recording, separates held and released by picture and audio, and checks
 the input state, receipt and F5 file for changes. Keep the output private.
 
-The pre-1.0.0 checkpoints stop at 21,086,281,697 cycles (US frame
-4,290) and 26,719,096,367 (PAL frame 4,530). To measure a newly
+Use `--legacy` for pre-1.0.0 checkpoints: 21,086,281,697 cycles (US frame
+4,290) and 26,719,096,367 (PAL frame 4,530). The v1.0.0 defaults are
+21,086,282,075 and 26,719,097,138 respectively. The saved checkpoint
+determines which pair applies. To measure a newly
 generated checkpoint, add `--observe-clocks`. This first checks
 the corrected setup routes, then writes `observations.json` with the
 cycle count and file hashes for each of the four processes. A mismatch
@@ -2700,11 +2712,15 @@ The replacement started 42, including 30 in the first second, then at
 most three per second. Drawing was skipped in this sound test. A separate
 v0.1.1 trace with drawing timed out at 1,600 seconds before frame 4,000.
 
-With drawing enabled, the first replacement run also reached frame
+With drawing enabled and a longer timeout, both replacement runs and
+the v0.1.1 control reached frame 4,000 with 1,400 new pictures each.
+The control reproduced 15,447 starts and its WAV matched the earlier
+control without drawing (`c60c16fa5376ca9c681a30afec0201d9cd677d40fb6f3d864ff27b510f2bf7de`).
+Both replacement runs reached frame
 4,000 at 19,660,875,351 cycles with 1,400 new pictures, 42 starts and
 1,120,000 stereo frames. The complete WAV matched the earlier run
 without drawing (`a808f1ea2578da73211d4945e44ed0e21d744c05b880b0875e73cf1e31e2238b`).
-The 14 captures gave manifest SHA-256
+The 14 captures in each replacement run gave the same manifest SHA-256
 `8f0bb711be6f99bb8b6926e90c84fc417f219c177442de8da353be4313e6b317`.
 This compares sound generation with and without drawing. Device
 playback and frame pacing are separate tests.
@@ -6068,6 +6084,15 @@ with 540 returns. The overall command failed even without strict timing.
 
 ### RecompLauncher
 
+**December 29, v1.0.0.** The [Developer Hub card](https://recomplauncher.com/dev?view=game&game=tourist-trophy)
+showed “Download matches”, “Live now” on Windows, Linux and macOS and
+**4 of 4**: Easy Setup, Straight to Game, Game Settings and Cloud Saves.
+No feature was missing. The scan summary was Clean. The Windows ZIP
+had two minor flags out of 74; the two Linux files and the macOS ZIP
+each had zero. I checked the existing listing without reinstalling
+through the client or transferring any cloud saves. The four-feature
+score does not establish a numeric score on the former six-feature scale.
+
 **December 26, v0.1.1.** The [Developer Hub card](https://recomplauncher.com/dev?view=game&game=tourist-trophy)
 showed Live on Windows, Linux and macOS, download matches, and **3 of 4
 Launcher Features**: Easy Setup, Game Settings and Cloud Saves.
@@ -6102,7 +6127,7 @@ On Windows, temporary Windows, Linux and Mac folder layouts selected
 both regional cards, `keys.ini` and `wheel.ini`. All nine source and
 destination combinations preserved the sample file hashes. Cache,
 log, ISO, backup and temporary files stayed out. This checks paths
-and local copies only. The last observed Hub score remains 3/4.
+and local copies only. The observed score for v0.1.1 was 3/4.
 
 The submission form read v0.1.0 from GitHub, found the setup file in the
 Windows ZIP and assigned that profile to the Linux AppImage. The service
