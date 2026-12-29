@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 
 from PackageUpdates import (app, cards, check_launch_cache, entries, player_hashes, revisions,
-                            regional_revision, root, verify_slot, volume_revision)
+                            main_recovery, regional_revision, root, verify_slot, volume_revision)
 from check_artifacts import verify_provenance
 from check_runtime import profile_arguments
 from launcher_zip import open_zip
@@ -42,15 +42,24 @@ if shared:
         "win32": (18050892279, "ef9e12ae687b630d28273dae80dc5a3f8f0c8a7f6bb7f5bed4f2d97797178fbb"),
         "darwin": (18052191857, "f5795d4f0723c934570df58375ccecf5f8c947e08881871d121c9f5255b1ff11"),
     }
+if main_recovery:
+    release = "c35aabf9a4ee4ee43711c992bda342d1d7370db4"
+    run = 52522065550
+    pins = {
+        "linux": (18144059186, "e676fc998c39ceabc5ce893e73804ba1c90aadca60dfa5d321f38252203a3f06"),
+        "win32": (18144579691, "f0c5427d9f4cd704f49d76af29c3ab9fe738fd8e3108e757c1f2f67469ea000d"),
+        "darwin": (18145412346, "706c2a3ae0dd7e7c87d422a3972a5038540042c3937b3a17b77429c70dcd22cb"),
+    }
 
 
 def fetch_release():
     def api(path):
         return subprocess.check_output(["gh", "api", "repos/PipeKnight/tourist-trophy/" + path])
 
-    meta = json.loads(api(f"releases/tags/{tag}"))
-    assert meta["target_commitish"] == release and not meta["draft"] and not meta["prerelease"]
-    published = {p["name"]: p["digest"] for p in meta["assets"]}
+    if not main_recovery:
+        meta = json.loads(api(f"releases/tags/{tag}"))
+        assert meta["target_commitish"] == release and not meta["draft"] and not meta["prerelease"]
+        published = {p["name"]: p["digest"] for p in meta["assets"]}
     artifact, expected = pins[sys.platform]
     source = f"actions/artifacts/{artifact}"
     job = json.loads(api(source))["workflow_run"]
@@ -63,11 +72,19 @@ def fetch_release():
         assert len(set(archive.namelist())) == len(archive.namelist()) == 3
         archive.extractall(directory)
     files = {p.name: p for p in directory.glob("TouristTrophy*")}
-    assert len(files) == 2 and all("sha256:" + app.fingerprint(p) == published[p.name] for p in files.values())
+    assert len(files) == 2
+    if main_recovery:
+        manifest = (directory/"SHA256SUMS").read_text().splitlines()
+        assert len(manifest)==2
+        assert {k.lstrip("*"):h for h,k in (line.split() for line in manifest)} == {
+            name:app.fingerprint(path) for name,path in files.items()}
+    else:
+        assert all("sha256:" + app.fingerprint(p) == published[p.name] for p in files.values())
     with redirect_stdout(io.StringIO()) as output:
         verify_provenance(files, release)
     assert output.getvalue().strip().endswith(f"/actions/runs/{run}")
-    print(output.getvalue(), f"Both digests match {tag} release assets")
+    print(output.getvalue(), "Both digests match the main package manifest" if main_recovery else
+          f"Both digests match {tag} release assets")
     profile = json.loads(api(f"contents/recomplauncher.json?ref={release}"))
     assert profile["sha"] == ("ca2727011a2bd0da7d5d8f43f0f0b3f67b904cb2" if shared else
                               "a2d245efbed45a47dd7fa659b1d17e37065f1f37")
@@ -103,6 +120,9 @@ def programs(build):
     revision.update(sha256(backend).digest())
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         expected = {"regional":249, "prior":249, "volume":247, "released":247 if shared else 242}.get(build,242)
+        if main_recovery:
+            assert build=="released"
+            expected=253
         assert len(archive.namelist()) == len(set(archive.namelist())) == expected
         for name in sorted(archive.namelist()):
             revision.update(name.encode() + b"\0")

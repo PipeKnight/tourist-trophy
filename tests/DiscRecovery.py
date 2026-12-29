@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
 public = os.environ.get("PUBLIC_RECOVERY") == "true"
@@ -25,6 +26,46 @@ if public or current:
 from DiscEntries import (app, cards, check_launch_cache, entries, image, ntsc_cycles,
                          PAL_FIELD, root, verify_slot)
 import check_install as install
+from PackageUpdates import main_recovery
+
+
+def no_audio(program, disc, slot, launchers):
+    """Run both entry points without an SDL audio driver, then restore dummy audio."""
+    data=slot.parents[2]
+    pal=program==app.EUROPE
+    frames=100 if pal else 120
+    cycles=frames*PAL_FIELD if pal else ntsc_cycles(frames)
+    record=slot.parent/"disc-contents.json"
+    def saved():
+        return (install.player_hashes(data),record.read_bytes(),record.stat().st_mtime_ns,
+                (slot/"ready.json").read_bytes(),(slot/"ready.json").stat().st_mtime_ns)
+    initial=saved()
+    for exe,driver in ((launchers[0],"no-such-driver"),(launchers[1],"no-such-driver"),(launchers[0],"dummy")):
+        before=set((data/"logs").glob("*.log"))
+        start=time.monotonic()
+        result=subprocess.run([exe,"--direct","--disc",disc,"--data-dir",data,"--setup-dir",slot.parent,
+                               "--api","software","--presentation","sdl","--frames",str(frames),"--jobs","1"],
+                              env=dict(os.environ,SDL_AUDIODRIVER=driver),stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+        elapsed=time.monotonic()-start
+        assert not result.returncode,result.stdout[-1200:]
+        log,=set((data/"logs").glob("*.log"))-before
+        text=check_launch_cache(log,slot,program,2)
+        install.check_play_settings(text,"software","sdl","classic")
+        app.check_game_exit(log,frames)
+        assert re.findall(r"^\[ee\] stopped after (.+)$",text,re.M)==[
+            f"{frames} frames, {cycles} cycles: frame limit reached"]
+        assert re.findall(r"^\[mc\] card in slot (.+)$",text,re.M)==[f"1: {data/cards[program]}"]
+        assert "[mc] card file written:" not in text and "[mc] card use so far:" not in text
+        silent=driver!="dummy"
+        assert text.count("[audio] no sound driver, going on without sound:")==int(silent),text[-3500:]
+        assert text.count("[audio] no sound device:")==int(silent)
+        assert text.count("[audio] the device got ")==int(not silent)
+        if silent:
+            # Includes launch overhead: only catches grossly uncapped starts.
+            assert elapsed >= (frames-1)/(50 if pal else 60)-0.1,elapsed
+        assert app.valid(slot) and saved()==initial
+        print(program,exe.name,driver,frames,"frames, elapsed including launch",round(elapsed,3))
 
 
 def write_disc(disc, program):
@@ -109,11 +150,11 @@ def check(stage, program):
 
     def slot(path):
         verify_slot(path,"volume" if public else build,program)
-        if public:
+        if public and not main_recovery:
             install.verify_libraries(path)
             assert app.fingerprint(path.parent/"src-01ed8e8c0354/host/window.cpp") == (
                 "6f1a3646554e50cfb38dc579f48e527d989d00c09a2ed02ff5208d0768868cb5")
-        if current:
+        if current or main_recovery:
             install.verify_libraries(path)
             inputs = json.loads((path/"game/translation.json").read_bytes())["inputs"]
             assert inputs["translate.py"] == "936bdf566cd26aae08e05e9980e5d78f96e3a4a8839302c8d159599ea5de8e7d"
@@ -121,7 +162,8 @@ def check(stage, program):
             install.check_setup_logs(*logs, cache=path/"vu")
             for text in logs:
                 install.check_frame_halt(text)
-                assert re.findall(r"\bPS2_VU_LIVE_JOBS=(\S+)",text)==["1"]
+                # Main c35aabf still starts two VU workers independently of --jobs.
+                assert re.findall(r"\bPS2_VU_LIVE_JOBS=(\S+)",text)==["2" if main_recovery else "1"]
         assert app.fingerprint(path/"game"/program) == (
             "46394290f3e13113a12dd3b4325cd5b612a67de61cf1b4b2be3f7a167e69bfe6" if pal else
             "688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7")
@@ -190,6 +232,8 @@ def check(stage, program):
         install.main()
     assert seen == (["roles"] if windows else []) + ["slot","launch","slot","launch","session","session"]
     assert len(checked)==2 and checked[0]==checked[1]
+    if main_recovery:
+        no_audio(program,disc,checked[0][0],main_launchers)
     if not pal and os.environ.get("TEST_EXIT")=="true":
         assert windows and build=="regional"
         compare_exit(work,checked[0][0].parents[3],disc)
@@ -214,7 +258,8 @@ if __name__=="__main__":
         raise SystemExit("Require assertions and a supported installation pair")
     if public:
         from ReleasedUpdate import programs, shared, volume_revision
-        assert shared and programs("released")[-1]==volume_revision
+        main_launchers,_,_,actual=programs("released")
+        assert shared and actual==volume_revision
     if current:
         from ReleasedUpdate import programs, regional_revision
         assert os.environ["TEST_UNPLUG"]=="true" and programs("regional")[-1]==regional_revision

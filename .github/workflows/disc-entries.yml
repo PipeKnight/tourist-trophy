@@ -24,7 +24,8 @@ jobs:
       TEST_SETUP_REPORTS: ${{ contains(github.event.head_commit.message, '[setup-reports]') }}
       TEST_STDIN: ${{ contains(github.event.head_commit.message, '[stdin]') }}
       TEST_TRANSLATOR_PAIR: ${{ contains(github.event.head_commit.message, '[translator-pair]') }}
-      PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
+      PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') || contains(github.event.head_commit.message, '[main-recovery]') }}
+      MAIN_RECOVERY: ${{ contains(github.event.head_commit.message, '[main-recovery]') }}
       CURRENT_RECOVERY: ${{ contains(github.event.head_commit.message, '[current-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
@@ -152,11 +153,11 @@ jobs:
           if [ "$TEST_TRANSLATOR_PAIR" = true ]; then
             fetch_build setup-reports prior
           fi
-      - name: Pin the retail installation checker for v1.0.0
+      - name: Pin the checker for packages with one shared disc comparison
         if: env.PUBLIC_RECOVERY == 'true'
         uses: actions/checkout@v7
         with:
-          ref: 650b483f312fe1ba3bf64890513ba5a71dde8949
+          ref: ${{ env.MAIN_RECOVERY == 'true' && '29e5ab47380f142174491c6ff348cfec7936b901' || '650b483f312fe1ba3bf64890513ba5a71dde8949' }}
           path: local/qa
           persist-credentials: false
       - name: Pin the regional installation checker for 5b05db4
@@ -166,7 +167,7 @@ jobs:
           ref: 1aad66497abdb11ec6de71d81318b1e0139b5746
           path: local/qa
           persist-credentials: false
-      - name: Match the published release assets and verify their provenance
+      - name: Verify the selected main artifacts and match the release assets for published builds
         if: env.TEST_TRANSLATOR_PAIR != 'true' && (contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true' || env.TEST_EXIT == 'true')
         env:
           GH_TOKEN: ${{ github.token }}

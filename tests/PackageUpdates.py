@@ -18,6 +18,10 @@ builds = {"previous":"6fb604a36f7d","candidate":"03114b1e87d5"}
 # Only the two builds above participate in the upgrade/rollback fixture.
 revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d", "pacing":"8fe481aa9b04"}
 volume_revision = "01ed8e8c03548f6dc349e92e3c5699a6657a9deb6cb6505e315e8cbedd10fe06"
+main_recovery = os.environ.get("MAIN_RECOVERY") == "true"
+if main_recovery:
+    assert os.environ["PUBLIC_RECOVERY"] == "true" and os.environ["TEST_BUILD"] == "regional"
+    volume_revision = "d11c5363ba83cb61a5713f2e5b418a33588dda2abc4c435358004d2544794ada"
 revisions["volume"] = volume_revision[:12]
 regional_revision = "6e4eff3a25d879f598bbb79441dd5f80e189bb1fdd9779445fabf12c41fc549c"
 unplug = os.environ.get("TEST_UNPLUG") == "true"
@@ -62,7 +66,15 @@ def verify_slot(slot, build, program):
             "tests/sound_level.cpp":"c4ed495e535b9408c9b13165141e85bbafb247bb4cb2fdccd8262e8d0b9d4225",
         }.items():
             assert app.fingerprint(marker.parent/name)==digest, name
-        print(program, "verified 1.0.0 runtime revision and five additional files")
+        if main_recovery:
+            for name,digest in {
+                "host/window.cpp":"17630d8d3f90925716c7f52155463a612a8feae40e374bb0ef2bcf61d1f6e254",
+                "host/start_sdl.hpp":"e3543d16abc396066dd3ece4fea25a68ea820834ce8c8c957ba4451cd5c7bfb6",
+                "host/frame_clock.hpp":"814ded5323ca01516f2d1e1f8fd9e556bba2ac4615505ce3e937851374f107a4",
+                "runtime/src/gs/gpu/gpu.cpp":"52304e55ef8e2ab9559dfd7491ab7424c2cac140e516ea912f851661f8a70393",
+            }.items():
+                assert app.fingerprint(marker.parent/name)==digest,name
+        print(program, "verified runtime revision and installed sources",expected)
     if build == "pacing":
         from hashlib import sha256
         host = marker.parent/"host"
