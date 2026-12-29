@@ -74,3 +74,9 @@ menu-hold.patch
 resume-input.patch
 linux-clock-lead.patch
 capture-timing.patch
+no-software-card.patch
+start-hint.patch
+spu2-start-level.patch
+ee-last-bits.patch
+fullscreen-guard.patch
+host-uploads.patch

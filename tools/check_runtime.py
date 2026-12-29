@@ -68,6 +68,9 @@ def check_picture(runner, stage, program, env, mode, height, auto=False):
         settings["PS2_READBACK_LOG"] = "1"
     if auto:
         settings.pop("PS2_GS")
+        settings["PS2_GS_WAIT_MIP"] = "1"  # two pictures end sooner than the last drawing program compiles on a busy computer
+        if mode == "--ntsc":  # a hosted runner may have only a software driver; PAL keeps the players' rule and may fall back
+            settings["PS2_GPU_SOFTWARE_ADAPTER"] = "1"
     result = subprocess.run([runner, program.name, mode, "--frames", "2", "--no-record",
                              "--frame-every", "2", "--frames-dir", out, "--misses", out / "misses.txt"],
                             cwd=stage, env=settings, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -360,7 +363,8 @@ def check(work, jobs, entries=None):
             run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DPS2_REQUIRE_SDL2=ON")
         run("cmake", "--build", build, "-j", str(jobs), "--target",
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
-            "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest")
+            "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest",
+            "ps2uploadtest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
@@ -395,13 +399,13 @@ def check(work, jobs, entries=None):
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
             source / "host/stretch.cpp", "-o", resume)
         subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
-        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest"):
+        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)
         print(mix, end="")
-        # The ps2nr mixer has a different reverb filter and routing.
-        if "1873728 samples (1205072 not quiet), fingerprint 7AE6DD1207A1D2E0" not in mix:
+        # The ps2nr mixer has a different reverb filter, routing and timed ENVX reads.
+        if "1873728 samples (1205072 not quiet), fingerprint DCBFFF28DB87C1E7" not in mix:
             raise RuntimeError("Unexpected sound-chip output or guest memory")
         if "SPU2 rewind: sample-exact in memory" not in mix or "SPU2 disk reload: repeatable" not in mix:
             raise RuntimeError("Missing SPU2 save and rewind check")

@@ -17,7 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
-from probe import LIB, check_compiler, compiled_batches, verify
+from probe import LIB, check_compiler, verify
 from routes import LAGUNA, LOW_SPEC, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, presses, set_scale, set_vsync
 from translate import EUROPE, USA, fingerprint, program_in, video_mode
 
@@ -26,6 +26,13 @@ PROGRAM = USA
 RUNNER = "ps2run" + EXE
 TOOL = "tt-disc" + EXE
 DEPENDENCIES = "dependencies.sha256"
+IDLE_LIMIT = 3600
+# SHA-256 of TT.VOL. It holds the tracks, bikes, films and sounds; the disc tool checks the program and the drivers.
+VOLUMES = {USA: "2d9db9e5b1547148ae0ffba4ff12984238e804f6fb22ad988abd4640e861d871",
+           EUROPE: "d87fedd2912c247a763da8a2ba4fa634561edf55da63cfa923ae41338aa0bb72"}
+DAMAGED = ("WARNING: The game data on this disc image is not the data of the known disc. The image is probably damaged "
+           "or was changed. A damaged image causes crashes, wrong or missing sounds and broken pictures. Please make "
+           "a new image of your disc and run --prepare again.")
 
 
 def preparation_logs(directory):
@@ -131,6 +138,51 @@ def publish(slot):
         raise RuntimeError("The installed files failed verification")
 
 
+def volume(image):
+    """Position and size of TT.VOL in an image that the disc tool has accepted; an image without it gives an empty one."""
+    with image.open("rb") as disc:
+        disc.seek(16 * 2048 + 156)
+        root = disc.read(34)
+        disc.seek(int.from_bytes(root[2:6], "little") * 2048)
+        directory = disc.read(int.from_bytes(root[10:14], "little"))
+    name = directory.find(b"TT.VOL;1")
+    if name < 33:
+        return 0, 0
+    record = name - 33
+    return tuple(int.from_bytes(directory[record + at:record + at + 4], "little") * unit for at, unit in ((2, 2048), (10, 1)))
+
+
+def known_disc(base, image, program, prepare):
+    """Compare TT.VOL with the known disc once per image. None means that nobody has compared it yet."""
+    memory = base / "disc-contents.json"
+    info = image.stat()
+    key = [str(image), info.st_size, info.st_mtime_ns, VOLUMES[program]]
+    try:
+        seen = json.loads(memory.read_text(encoding="utf-8"))
+        if seen["image"] == key:
+            return seen["known"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if not prepare:
+        return None
+    start, size = volume(image)
+    digest, done, shown = hashlib.sha256(), 0, -1
+    with image.open("rb") as disc:
+        disc.seek(start)
+        while done < size:
+            block = disc.read(min(size - done, 1 << 24))
+            if not block:
+                break
+            digest.update(block)
+            done += len(block)
+            if done * 10 // size > shown:
+                shown = done * 10 // size
+                print(f"Checking the game data on the disc image: {shown * 10} %", flush=True)
+    known = digest.hexdigest() == VOLUMES[program]
+    memory.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
+    return known
+
+
 def compile_runner(src, gt4, slot, compiler, jobs):
     build = slot / "build"
     game = slot / "game"
@@ -205,35 +257,48 @@ def nvidia_dx12_fault(text, exit_code):
             b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text)
 
 
-def wait_first_track(child, log):
-    """Keep an active first-track compilation alive for at most one extra interval."""
-    try:
-        return child.wait(timeout=1800)
-    except subprocess.TimeoutExpired:
-        # A stale cache or an incomplete compiler message cannot renew the wait.
-        batches = compiled_batches(log.read_bytes().decode("ascii", errors="replace"))
-        if not batches or not 1200 <= float(batches[-1][0]) <= 1800:
-            raise
-    print("Recent vector compilation. Allowing another 30 minutes for the first track.", flush=True)
-    try:
-        return child.wait(timeout=1800)
-    except subprocess.TimeoutExpired as error:
-        raise subprocess.TimeoutExpired(error.cmd, 3600) from error
+def progress(log, cache):
+    """What a preparation run has written so far: its log, compiler output and vector programs."""
+    seen = {}
+    for path in [log, *(Path(folder) / name for folder, _, names in os.walk(cache) for name in names)]:
+        try:
+            info = path.stat()
+        except OSError:
+            continue  # The compiler removes its work files.
+        seen[path] = info.st_size, info.st_mtime_ns
+    return seen
 
 
-def run_guest(slot, command, log, requested, env, cwd, timeout=None):
+def wait_preparation(child, log, cache):
+    """A slow PC may take as long as it needs. Give up only after an hour without any progress."""
+    previous, since = None, time.monotonic()
+    while True:
+        try:
+            return child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        current = progress(log, cache)
+        if current != previous:
+            previous, since = current, time.monotonic()
+        elif time.monotonic() - since >= IDLE_LIMIT:
+            raise subprocess.TimeoutExpired(child.args, IDLE_LIMIT)
+
+
+def run_guest(slot, command, log, requested, env, cwd, preparing=False, note=""):
     """Allow one automatic Vulkan launch only before the game and card have started."""
     def launch(settings):
         with log.open("wb") as stream:
-            if log == slot / "warm.log" and timeout == 1800:
+            stream.write(note.encode())
+            stream.flush()
+            if preparing:
                 with subprocess.Popen(command, cwd=cwd, env=settings, stdout=stream, stderr=subprocess.STDOUT) as child:
                     try:
-                        return subprocess.CompletedProcess(command, wait_first_track(child, log))
+                        return subprocess.CompletedProcess(command, wait_preparation(child, log, slot / "vu"))
                     except BaseException:
                         child.kill()
                         raise
             return subprocess.run(command, cwd=cwd, env=settings, stdout=stream,
-                                  stderr=subprocess.STDOUT, timeout=timeout)
+                                  stderr=subprocess.STDOUT)
 
     result = launch(env)
     if (not result.returncode or os.name != "nt" or requested != "auto" or
@@ -303,7 +368,7 @@ def warm(slot, disc, compiler, api):
         command = [slot / "build" / RUNNER, program, "--disc", disc, video_mode(program), "--game-dir", stage,
                    "--quick-dir", stage, "--no-record", "--misses", "misses.txt"]
 
-        def boot(name, frames, inputs=(), *, timeout=1800):
+        def boot(name, frames, inputs=()):
             # Use any successful fallback from the previous route. VU registration
             # occurs before frame one, so the final reload needs no GPU startup.
             requested = api if inputs else "software"
@@ -312,9 +377,9 @@ def warm(slot, disc, compiler, api):
             log = slot / name
             try:
                 result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
-                                   log, requested, settings, stage, timeout=timeout)
+                                   log, requested, settings, stage, preparing=True)
             except subprocess.TimeoutExpired as error:
-                raise RuntimeError(f"Setup timed out after {error.timeout} seconds during {name}. "
+                raise RuntimeError(f"Setup made no progress for {error.timeout // 60} minutes during {name}. "
                                    f"Close other heavy applications and run --prepare again. See {log}") from error
             if result.returncode:
                 message = device_loss(slot, log, requested, result.returncode)
@@ -327,18 +392,12 @@ def warm(slot, disc, compiler, api):
             return log
 
         first, route = (5100, (*PAL_TSUKUBA, *PAL_DRIVE)) if program == EUROPE else (4500, LAGUNA)
-        started = time.monotonic()
         log = boot("warm.log", first, route)
-        elapsed = time.monotonic() - started
         programs, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", True)
         # Each region's first track and Motegi use different vector programs.
         previous = set((slot / "vu").glob(f"????????-*{LIB}"))
-        # Software GS under load took 1,204 s for 4,500 frames. At that
-        # rate the longer race would exceed the original 1,800 s deadline.
-        # Allow twice the measured time per frame, bounded to 30–60 minutes.
-        timeout = min(3600, max(1800, round(2 * elapsed * 6900 / first)))
-        print(f"Preparing Twin Ring Motegi (timeout: {timeout} s)", flush=True)
-        log = boot("motegi.log", 6900, cardless_motegi(program), timeout=timeout)
+        print("Preparing Twin Ring Motegi", flush=True)
+        log = boot("motegi.log", 6900, cardless_motegi(program))
         extra, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", False, programs,
                                   expanding_from=previous)
         programs += extra
@@ -430,7 +489,9 @@ def play(args, slot, compiler):
         command.extend(["--frames", str(args.frames), "--no-record"])
     log = data / "logs" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.log")
     print(f"Session log: {log}", flush=True)
-    result = run_guest(slot, command, log, args.api, env, slot / "game")
+    contents = {None: "not compared yet", True: "as on the known disc", False: "differ from the known disc"}
+    result = run_guest(slot, command, log, args.api, env, slot / "game",
+                       note=f"[setup] disc contents: {contents[args.known_disc]}\n")
     if result.returncode:
         message = device_loss(slot, log, args.api, result.returncode)
         if message:
@@ -484,6 +545,11 @@ def main():
     # launch must not remove the first one's pending jobs or relink its runner.
     with locked(args.setup_dir):
         slot, compiler = setup_locked(args)
+        args.known_disc = known_disc(args.setup_dir, args.disc, program_in(slot / "game"), not args.direct)
+        if args.known_disc is False:
+            print(DAMAGED, flush=True)
+        elif args.known_disc:
+            print("The game data on the disc image is complete and unchanged", flush=True)
         if not args.prepare:
             play(args, slot, compiler)
 

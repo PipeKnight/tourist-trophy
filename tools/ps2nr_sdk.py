@@ -8,8 +8,8 @@ import tempfile
 import zipfile
 
 GAME = "tourist-trophy"
-REV = "66b45270e204a3ab83f134ead6c286b1915c12f9"
-SHA256 = "7a9e90c1e5e7a3156a9ef8b0adc0ec39a41517cf14e92318fdcfa9c1d721cf47"
+REV = "4814ac0986bfa44f2387a50639f03c59c9d61b11"
+SHA256 = "46d0b6677c5a4628ab05e50d31cb53e8c424e8c4fe9cd9916439a2ecb5a5e1ae"
 ROOT = Path(__file__).resolve().parents[1]
 NAME = f"ps2-native-recomp-{REV}"
 

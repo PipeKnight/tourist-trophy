@@ -1,5 +1,89 @@
 # Tourist Trophy — development status
 
+## 2026-12-28 · After 1.0.0, not in a release yet
+
+**Starts that stay at about one picture a second.** Seen on Linux with an NVIDIA card that other programs use as well. The card's memory
+that the processor writes to directly can become very slow for one whole run: 87 % of the time went into the one copy of `ps2 submit`.
+In 16 starts each, side by side, 0.1.1 and 1.0.0 were caught by it once each. [host-uploads.patch](../patches/host-uploads.patch) comes
+unchanged from my Battle Gear 3 port. It times the uploads and changes over to ordinary memory when they lose too much time. It acts on
+Linux with Vulkan only. The opening of the game draws the same 30 of 30 pictures at 1x and at 2x without the patch, with it, and with
+slow uploads and slow textures imitated (`PS2_TEST_SLOW_UPLOADS=200`, `PS2_TEST_SLOW_TEXTURES=1`). `ps2uploadtest` checks the rule for
+the change without a disc.
+
+Then the real fault, on the busy test computer: 1.0.0, this build and this build with the change switched off, started at the same time, 1,800
+frames from power-on, five rounds. 1.0.0 was caught once: 7 of 15 pictures in 110 seconds, while the other two finished in 24. This build was
+caught once as well: "2 uploads in a row lost 539 ms, the last one with 0.92 MB in 433 ms". It changed over and finished together with the others.
+In two longer rounds before that 1.0.0 crawled both times, with 5 pictures against 27 to 29 in 400 seconds, and this build did not have to change over.
+
+**One crash that I cannot explain.** `check_runtime.py` ended once with a crash inside the NVIDIA driver, after its test program of two frames had
+finished. The last drawing program was still being compiled then. It did not come back in 156 more starts, with the change and without it. The check
+now waits for that program (`PS2_GS_WAIT_MIP=1`) and passes. The game window ends in another way, without the driver's clean-up.
+
+**Recorded cycle counts.** With the exact arithmetic of 1.0.0 the race recordings end 378 (Laguna Seca) and 771 cycles (Tsukuba) later
+than before. Sound and pictures after loading and after F8 match those of the run without loading. `check_race_audio.py` and
+`check_resume_input.py` have the new counts.
+
+## 2026-12-27 · Version 1.0.0
+
+**A computer without a usable graphics card.** [no-software-card.patch](../patches/no-software-card.patch) comes unchanged
+from my Wangan Midnight port. The runner passes over a graphics card that only exists in software (Microsoft Basic Render
+Driver, lavapipe), draws with the processor and says so over the picture for 12 seconds. A player of another of my ports had
+such a computer, and the runner crashed inside that driver. `PS2_GPU_SOFTWARE_ADAPTER=1` allows such a driver for tests.
+
+**Full screen on X11 without a window manager.** [fullscreen-guard.patch](../patches/fullscreen-guard.patch) comes from my Enthusia
+port. On a bare X server SDL reports the size of the display while the window keeps its own: on a 1600x1200 screen the window stayed at
+960x720 and most of the picture was cut off. With the patch the window is 1600x1200 and the picture is whole. Under openbox both fill the
+screen. `ps2fullscreentest` checks this without the game. Simulated screens only, not SteamOS in Gaming Mode.
+
+**The hint "F1: menu and quit".** [start-hint.patch](../patches/start-hint.patch) comes from my WRC: Rally Evolved port.
+It stands over the picture for five seconds, once per start, and waits while another note is up. `PS2_START_HINT=0` leaves
+it out. `ps2padtest` checks when it appears.
+
+**No empty console window.** With `--direct` and a console that no other program uses, the Windows EXE lets go of the console,
+starts Python without a window and passes output and exit code on. The method comes from my Wangan Midnight port.
+
+**The engine sound.** The game's sound driver switches voices on, reads the levels of all voices six samples later and reports
+them to the game. A voice that has started and reads level 0 has ended for the game: it gives the voice up and starts the sound
+again. The runtime computes 32 samples at a time, so a voice switched on inside such a batch still answered 0, and every
+second refresh the same sounds began anew. Voices that had been given up played on. In a license test the driver switched on
+up to 690 voices a second. [spu2-start-level.patch](../patches/spu2-start-level.patch) works the level of such a voice out for
+the moment of the question: 0 to 3 a second in the same ride, 42 instead of 15,447 in 24 seconds, and the engine is one tone with its overtones. `ps2soundstarttest`
+plays the game's part without a disc. To look for this in another game, run a race with `PS2_TRACE_KON=1` and count the
+`[kon] ... on` lines per second.
+
+**The crash in the License School.** The game keeps a demonstration ride for each license test on the disc, scrambled with a cipher
+that uses floating point: every byte needs the last bit of a product and a quotient, and each result feeds the next one. The
+runtime rounded quotients to nearest and knew only one case in which the console's multiplier falls short. In the file of the
+third American novice test (7,960 bytes) 54 results were off, and everything after the first of them was garbage. The game
+computes a checksum afterwards but ignores it, takes the length of the ride from the garbage and copies up to 4 GB over its
+memory, until another thread stumbles. [ee-last-bits.patch](../patches/ee-last-bits.patch) follows the console's multiplier and
+divider digit by digit. The checksum in the file is right with it, and the test opens. `ps2floattest` checks the last bits without
+a disc. It has to be exact everywhere: with the old rounding outside the cipher the demonstration ride of the third test takes
+another course. A quotient takes about 147 ns instead of 18 on a slow core, but a ride has only about 850 divisions per picture,
+0.3 % of the time of the game's thread. The behaviour of the hardware is a finding of
+TellowKrinkle and others for PCSX2.
+
+The fingerprint of `ps2spu2mixrandomtest` changed from `64EFDF5544AA83C0` to `F81CFEAD8F640EF9`, because the program also reads the
+levels in the middle of a batch. With these reads left out of the fingerprint, the sound chip gives `908748B4800E27E8` with and without the
+patch: 120 random set-ups, 1,873,728 samples.
+
+The arithmetic was tested with all 120 demonstration rides on the two discs (80 American, 40 European), 1,051,980 products and quotients
+that feed one another. Each file holds a checksum: all 120 are right, and none is with the runtime's old rounding.
+
+**Where these two corrections come from.** Both patches were written anew on 28 December 2026. The earlier versions, still in the
+history as `spu2-fresh-level.patch` and `ee-float-bits.patch`, followed GPL sources: the arithmetic followed the code of PCSX2, the sound
+level a correction in ps2-native-recomp from after its change to the GPL. They were never part of a release. The new arithmetic was written from
+a description of the behaviour. The new sound level rests on my own measurements and on ps2-native-recomp
+[`de44c37`](https://github.com/exoteric33/ps2-native-recomp/commit/de44c37bf00121d02d042b7f55510b292801ccb5) (MIT): the chip starts a
+voice within one sample. AI sessions that had not been shown the earlier versions wrote both.
+
+**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
+progress and warns about a difference; it does not refuse the image. The session log says what it found.
+
+**Setup without a fixed time limit.** A preparation run ends early only after an hour without a new log line, compiler output
+or vector program.
+
+
 ## 2026-12-23 · European desktop edition (development)
 
 SCES-53372 v1.00 runs at 50 Hz with 640×512 raw frames at 1×. It has a
