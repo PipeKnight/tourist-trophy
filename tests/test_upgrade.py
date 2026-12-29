@@ -21,6 +21,49 @@ def comparison(setup, program):
 
 
 class UpgradeEvidence(unittest.TestCase):
+    def test_only_the_shared_launcher_can_lack_a_comparison_in_a_reused_slot(self):
+        with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
+            root = Path(tmp).resolve()
+            data = root / "player"
+            logs = data / "logs"
+            setup = data / "cache/setup"
+            logs.mkdir(parents=True)
+            (data / "mods").mkdir()
+            for name in ("previous", "candidate", "disc.iso", "pal.iso", "player/TouristTrophy.ps2",
+                         "player/keys.ini", "player/mods/keep.txt"):
+                (root / name).touch()
+            for name, program in (("us", desktop.USA), ("pal", desktop.EUROPE)):
+                slot = setup / name
+                (slot / "game").mkdir(parents=True)
+                (slot / "game" / program).touch()
+                for item in ("ready.json", "motegi.log", "reload.log"):
+                    (slot / item).touch()
+            pal = root / "pal.iso"
+            key = [str(pal), pal.stat().st_size, pal.stat().st_mtime_ns, desktop.VOLUMES[desktop.EUROPE]]
+            shared = setup / "disc-contents.json"
+            shared.write_text(json.dumps({"known": True, "image": key}))
+            comparison(setup, desktop.USA)
+            argv = ["check_upgrade.py", *map(str, (root / "previous", root / "candidate",
+                                                  root / "disc.iso", data)),
+                    "--previous-current", "--previous-shared-other", str(pal), "--previous-slot", "us", "--reuse"]
+
+            def execute(cmd, **kwargs):
+                kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
+                if "--direct" in cmd:
+                    (logs / f"{len(list(logs.iterdir()))}.log").touch()
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (patch.object(sys, "argv", argv), patch.object(check_upgrade, "valid", return_value=True),
+                  patch.object(check_upgrade, "check_launch_cache"), patch.object(check_upgrade, "verify_session") as checks,
+                  patch.object(check_upgrade.subprocess, "run", execute), contextlib.redirect_stdout(io.StringIO())):
+                check_upgrade.main()
+                self.assertEqual([call.kwargs["compared"] for call in checks.call_args_list], [False, True]*2)
+                self.assertTrue(all(not call.kwargs["legacy"] for call in checks.call_args_list))
+                shared.write_bytes(comparison(setup, desktop.USA).read_bytes())
+                with self.assertRaisesRegex(RuntimeError, "Expected a comparison"):
+                    check_upgrade.main()
+                self.assertEqual(checks.call_count, 4)
+
     def test_rollback_uses_the_previous_card_clock(self):
         with tempfile.TemporaryDirectory(prefix="TT [QA] ") as tmp:
             root = Path(tmp).resolve()

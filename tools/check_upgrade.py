@@ -5,14 +5,14 @@ import subprocess
 import tempfile
 import time
 
-from desktop import EUROPE, fingerprint, program_in, valid
+from desktop import EUROPE, USA, fingerprint, program_in, valid
 from check_install import (check_launch_cache, check_route, check_volume_scan, comparison_files, disc_record,
                            player_hashes, verify_preparation, verify_session)
 from probe import check_compiler
 from routes import LAGUNA
 
 
-def verify_launch(log, slot, program, *, legacy=False):
+def verify_launch(log, slot, program, *, legacy=False, compared=True):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
@@ -28,7 +28,7 @@ def verify_launch(log, slot, program, *, legacy=False):
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
     check_launch_cache(log, slot, program, count)
-    verify_session(log, program, legacy=legacy)
+    verify_session(log, program, legacy=legacy, compared=compared)
 
 
 def main():
@@ -42,11 +42,15 @@ def main():
     parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
     parser.add_argument("--previous-current", action="store_true",
                         help="the previous package already uses the 1.0.0 EE and SPU2 corrections")
+    parser.add_argument("--previous-shared-other", type=Path, metavar="ISO",
+                        help="other edition last compared by v1.0.0 in a two-disc profile")
     reuse = parser.add_mutually_exclusive_group()
     reuse.add_argument("--reuse", action="store_true",
                        help="require a packaging-only update to reuse the existing installation")
     reuse.add_argument("--candidate-slot", help="repeat rollback and forward with a separately prepared candidate")
     args = parser.parse_args()
+    if args.previous_shared_other and not args.previous_current:
+        parser.error("--previous-shared-other requires --previous-current")
     data = args.profile.resolve(strict=True)
     if data.name != "player" or not data.parent.name.startswith("TT [QA] "):
         parser.error("Use a disposable test installation")
@@ -71,6 +75,12 @@ def main():
     # v0.1.1 never creates a comparison. The first 1.0.0 launcher had
     # one shared record and may reuse the same EE build as this package.
     records = comparison_files(setup)
+    if args.previous_shared_other:
+        other = USA if program == EUROPE else EUROPE
+        if (args.disc.samefile(args.previous_shared_other) or
+                not any(program_in(p.parent / "game") == other for p in initial)):
+            parser.error("Expected a second installed edition and its separate disc image")
+        disc_record(setup, other, args.previous_shared_other, shared=True)
     failures = []
     print(stage, flush=True)
 
@@ -112,8 +122,10 @@ def main():
             # A later preparation or launch can change the set of libraries.
             # Capture failures now, but still exercise rollback and forward.
             try:
-                legacy = expected == old and not args.reuse and not args.previous_current
-                verify_launch(log, expected.parent, program, legacy=legacy)
+                previous = name in ("before", "rollback")
+                legacy = previous and not args.reuse and not args.previous_current
+                compared = not (previous and args.previous_shared_other)
+                verify_launch(log, expected.parent, program, legacy=legacy, compared=compared)
             except RuntimeError as error:
                 failures.append(f"{name}: {error}")
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)

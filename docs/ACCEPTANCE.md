@@ -61,6 +61,12 @@ original checklist link. Results below identify the build tested.
   should report `not compared yet`. `check_upgrade.py --previous-current`
   checks the v1.0.0 clocks when updating from its single-disc profile and
   protects the shared record alongside the new regional comparison.
+  When testing the first edition in a two-disc v1.0.0 profile, add
+  `--previous-shared-other OTHER.iso` to identify the second disc.
+  The checker verifies that disc's shared record and expects the first
+  edition to lack a comparison only before the update and on rollback.
+  This distinction also applies under `--reuse`, when both launchers
+  run the same installed code.
   The [60-test check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52428785190/job/162182781674)
   rejected a rescan on direct launch and deletion of either type of
   record. The real-disc installer check also expects progress from 0 to
@@ -102,6 +108,9 @@ original checklist link. Results below identify the build tested.
   clock check as expected. Four more Laguna captures matched the initial
   audio, acceleration pitch, upshift, idle after braking, pause, two
   menu effects and resumed engine. These checks cover guest output only.
+  The [64-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52434470149/job/162201940782)
+  also checked that live F8 loads the file created by F5 and that each
+  startup control uses the intended saved state, recording and throttle.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
@@ -125,13 +134,17 @@ original checklist link. Results below identify the build tested.
   two cold installs, two dependency changes, interruption and repair.
   Windows also released five compiler locks, left the unrelated process
   running and stopped both trees of 275 processes. Each region had one
-  owner, one waiter and two verified player sessions. In the separate
-  v1.0.0 update and rollback checks on
-  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575)
-  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340),
-  both hosts verified the installed `window.cpp`, four slots, eight
-  direct starts, six startup loads and ten live loads. The first Apple
-  attempts received no runner.
+  owner, one waiter and two verified player sessions. The first Apple
+  attempt received no runner.
+- [x] **Synthetic v1.0.0 update and rollback on `7846c3d`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340)
+  and [macOS 15.8.3 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162196278116)
+  verified the installed `window.cpp`, eight refusals, four slots, eight
+  direct starts, six startup loads and ten live loads each. The two
+  regional comparisons and the shared European record kept their contents
+  and timestamps. Only the US rollback reported `not compared yet`.
+  The Apple retry checked the signed apps from both DMG and ZIP.
 - [x] **Reader and recovery checks on `b725fd2`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171012241),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171011987)
@@ -680,6 +693,16 @@ alone. Each of the 12 controls passed without audio loss or gaps over
 100 ms. All 48 delayed runs had two underruns and zero drops. Each
 run captured 5,100 mixer input batches. The extra timers are confined
 to the experiment.
+
+The [Windows patch test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52433881911/job/162199950177)
+repeated all 60 runs on the release and a trial with both the scripted
+unplug correction and SDL timers. Reversing the timing patch reproduced
+the unplug build byte for byte with Git line ending conversion disabled.
+Both controller layouts preserved the expected press durations. Two
+120.6 ms close calls appeared in full tracing and stayed below the
+250 ms SDL-only threshold. All 12 threaded controls remained clean;
+the 48 delayed runs each had two underruns and zero drops. No physical
+controller was involved.
 
 ## Required checks by area
 

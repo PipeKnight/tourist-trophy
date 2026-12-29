@@ -482,7 +482,7 @@ class PackageEntries(unittest.TestCase):
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
                     check_upgrade.verify_launch(log, slot, program, legacy=count == 69)
-                    verify.assert_called_once_with(log, program, legacy=count == 69)
+                    verify.assert_called_once_with(log, program, legacy=count == 69, compared=True)
                     if count == 69:
                         with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
                             check_upgrade.verify_launch(log, slot, program)
