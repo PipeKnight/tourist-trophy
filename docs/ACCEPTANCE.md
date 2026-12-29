@@ -77,6 +77,8 @@ original checklist link. Results below identify the build tested.
   `check_install.py`. They check the default Classic layout, renderer
   and presenter in each session. If a rollback uses a different API,
   the upgrade test records the failure and still tests the forward launch.
+  The [70-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52439288671/job/162218050232)
+  caught a simulated API change on the third start of each sequence.
   This distinction also applies under `--reuse`, when both launchers
   run the same installed code. The [65-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52435314907/job/162204813874)
   covered this case and rejected a shared record belonging to the wrong edition.
@@ -902,6 +904,12 @@ The new card passed ECC and reproduced all 43 Vulkan captures and PCM
 after a full restart. `--captures` checks native 120-refresh samples from
 4440 through Results at 12960 (US: through 14640). Substituting a stale
 picture or playing the wrong card failed for both regions.
+
+For archived Motegi runs, check the exact power-on command, a single
+frame-limit stop and the complete picture cadence on both sides of the
+restart. Captured runs require every 120th picture from boot, including
+43 captures for playback. The scene digest covers the ride separately.
+The times and checksums here refer to the pre-1.0.0 runner.
 
 **Paced PAL Motegi, Windows, RTX 4070 DX12 Fifo, 1×, quick startup.**
 `check_motegi.py RACE --warm --playback PLAYBACK` passed with the

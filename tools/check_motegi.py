@@ -73,6 +73,39 @@ def check_scene(folder, first, last, expected):
         raise RuntimeError(f"Pictures {first}–{last} differ from the native reference")
 
 
+def check_boot(log, program, route, frames, cycles, *, captures):
+    """A complete race or playback must start at power-on and stop exactly once."""
+    starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            [s for s in args if s in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--no-record") != 1 or
+            {"--load-state", "--save-state", "--record", "--replay"}.intersection(args) or
+            any(s in log for s in ("[state] loaded", "[state] quick ", "[state] saved frame ")) or
+            [s for s in flags if s.startswith(("PS2_EE_LIVE=", "PS2_TEST_KEYS=", "PS2_PAD_SCRIPT="))] !=
+            ["PS2_EE_LIVE=0"]):
+        raise RuntimeError("Expected one static Motegi boot without a state or scripted controller")
+    for key, values in (("--frames", [str(frames)]), ("--press", list(route)),
+                        ("--frame-every", ["120"] if captures else [])):
+        if args.count(key) != len(values) or [v for k, v in zip(args, args[1:]) if k == key] != values:
+            raise RuntimeError(f"Unexpected {key} in Motegi boot")
+    pictures = frames - (5 if program == EUROPE else 6)
+    pace = re.findall(r"^\[pace\] (.*new pictures in .* refreshes.*)$", log, re.M)
+    if (re.findall(r"^\[ee\] stopped after (.*)$", log, re.M) !=
+            [f"{frames} frames, {cycles} cycles: frame limit reached"] or
+            len(pace) != 1 or not pace[0].startswith(f"{pictures} new pictures in {frames} refreshes ") or
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in pace[0]):
+        raise RuntimeError("Unexpected Motegi stop, clock or picture count")
+
+
+def check_captures(folder, frames):
+    names = [f"frame_{n:05d}.ppm" for n in range(120, frames + 1, 120)]
+    if sorted(p.name for p in folder.glob("frame_*.ppm")) != names:
+        raise RuntimeError(f"Incomplete or unexpected Motegi pictures: {folder}")
+
+
 def check_playback(folder, playback):
     """Require a fresh boot with this ride's actual card and the same race on screen."""
     program = program_in(folder)
@@ -84,12 +117,12 @@ def check_playback(folder, playback):
         cycles, reads, samples, result = 25657393046, 435, 4169152, "2:42.930"
         image_hash = "6908ee1b0e6d9538067d114f2bf6ac604f85794942b542f91dc6525ba85a3e03"
         pcm_hash = "805fcc5c2dc3a788669464abaa917960ddd3dc0f714dc9f83173fb00628fa67a"
-    verify(playback, 5220)
     log = (playback / "boot.log").read_text(errors="replace")
+    check_boot(log, program, PLAY_REPLAY, 5220, cycles, captures=True)
+    check_captures(playback, 5220)
+    verify(playback, 5220)
     verify_route_card(log, expected=(reads, 0, 0))
-    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
-            "--load-state" in log or re.findall(r"--press (\S+)", log) != list(PLAY_REPLAY) or
-            f"[ee] stopped after 5220 frames, {cycles} cycles:" not in log or
+    if (program_in(playback) != program or
             (playback / "qa.ps2").read_bytes() != (folder / "qa.ps2").read_bytes()):
         raise RuntimeError("Expected read-only playback from the card saved by this race")
     verify_replay(playback)
@@ -118,19 +151,16 @@ def check(folder, warm=False, playback=None, captures=False):
         image_hash = "381345250785cf0f7dd9296dca68ec88cc0e2478993339e67f1bd3c6e299ec41"
         gs_hash = "53c2143b5989b5b2147ab5fb80be32d2fd05168afdce0c0e1028d5d173310508"
         pcm_hash = "0af6c9a01907752a8fe4444f462643b2b23bcf810c81f13a09a703695045cdc3"
+    check_boot(log, program, route, frames, cycles, captures=captures)
+    if captures:
+        check_captures(folder, frames)
     verify(folder, frames, captures=captures)
     verify_route_card(log, saving=True, expected=(reads, 1526, 133))
-    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
-            "--load-state" in log or re.findall(r"--press (\S+)", log) != list(route) or
-            f"[ee] stopped after {frames} frames, {cycles} cycles:" not in log or
-            f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
-            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log):
-        raise RuntimeError("Expected the complete power-on, race and save sequence")
     check_card(folder, log)
     if playback:
         check_playback(folder, playback)
-    gs = re.search(r"^\[gs\] \d+ primitives drawn, register writes: .+$", log, re.M)
-    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != gs_hash:
+    gs = re.findall(r"^\[gs\] \d+ primitives drawn, register writes: .+$", log, re.M)
+    if len(gs) != 1 or hashlib.sha256(gs[0].encode()).hexdigest() != gs_hash:
         raise RuntimeError("GS work differs from the reference finish")
     if captures:
         # Include FINISH and Results, but not the date-dependent card UI.

@@ -611,6 +611,48 @@ class ReplayCard(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "mounted"):
                 verify_save(folder, card)
 
+    def test_motegi_finish_and_replay_need_one_complete_power_on_run(self):
+        for program, mode, frames, cycles, route in (
+                (desktop.USA, "--ntsc", 18840, 92602467789, check_motegi.SAVE_REPLAY),
+                (desktop.EUROPE, "--pal", 16650, 98205783550, check_motegi.PAL_SAVE_REPLAY),
+                (desktop.USA, "--ntsc", 5220, 25657393046, check_motegi.PLAY_REPLAY),
+                (desktop.EUROPE, "--pal", 5220, 30788864651, check_motegi.PLAY_REPLAY)):
+            pictures = frames - (6 if program == desktop.USA else 5)
+            command = (f"[run] started with: ps2run {program} --disc game.iso {mode} --frames {frames} "
+                       f"--press {' --press '.join(route)} --memcard qa.ps2 --no-record")
+            pace = (f"[pace] {pictures} new pictures in {frames} refreshes (one every 1.00); "
+                    f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0; held 0 times\n")
+            stop = f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached\n"
+            for captures in ((True,) if frames == 5220 else (True, False)):
+                text = (command + (" --frame-every 120" if captures else " --window") +
+                        "\n[env] PS2_ variables set: PS2_EE_LIVE=0\n" + pace + stop)
+                check_motegi.check_boot(text, program, route, frames, cycles, captures=captures)
+                for bad in (text + command, text + stop, text + pace, text + "[state] quick load snapshot",
+                            text.replace("2 0,", "2 1,"),
+                            text.replace(mode, "--pal --ntsc"), text.replace("--disc", "--disc x --disc"),
+                            text.replace("--no-record", "--no-record --replay hidden.inputs"),
+                            text.replace("EE_LIVE=0", "EE_LIVE=0 PS2_TEST_KEYS=60:load"),
+                            text.replace("EE_LIVE=0", "EE_LIVE=0 PS2_PAD_SCRIPT=pad.txt"),
+                            text.replace("--frames", "--frames 1 --frames"), text.replace(route[0], route[-1]),
+                            text.replace(str(cycles), str(cycles+1)), text.replace("frame limit reached", "halt")):
+                    with self.assertRaises(RuntimeError):
+                        check_motegi.check_boot(bad, program, route, frames, cycles, captures=captures)
+                with self.assertRaises(RuntimeError):
+                    check_motegi.check_boot(text, program, route, frames, cycles, captures=not captures)
+
+    def test_motegi_capture_set_includes_boot_and_excludes_partial_last_interval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for frame in range(120, 5221, 120):
+                (folder / f"frame_{frame:05d}.ppm").touch()
+            check_motegi.check_captures(folder, 5220)
+            (folder / "frame_05220.ppm").touch()
+            with self.assertRaises(RuntimeError):
+                check_motegi.check_captures(folder, 5220)
+            (folder / "frame_00120.ppm").unlink()
+            with self.assertRaises(RuntimeError):
+                check_motegi.check_captures(folder, 5220)
+
     def test_masked_dates_and_ecc_must_be_valid_before_comparison(self):
         page = bytearray(528)
         page[0] = 1
