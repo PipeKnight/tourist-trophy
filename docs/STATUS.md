@@ -8,7 +8,7 @@ Now the EXE hands on an empty input, and every start in the tools names one as w
 tools. On Windows 11, without game data, the old EXE failed when its own input was unusable (error 6), and the new one starts. RecompLauncher itself was not run.
 
 **No sound driver.** When SDL finds no usable sound driver, for example with an `SDL_AUDIODRIVER` it does not know, 1.0.0 does not start.
-[sound-driver.patch](../patches/sound-driver.patch) and [silent-clock.patch](../patches/silent-clock.patch) come unchanged from my Battle Gear 3 port. The game now starts
+[sound-driver.patch](../patches/sound-driver.patch) comes unchanged from my Battle Gear 3 port, [silent-clock.patch](../patches/silent-clock.patch) from Rumble Racing. The game now starts
 without sound and says so in the log, and a wait that ended a little early no longer makes the clock run fast without a sound device.
 `ps2startsdltest` and `ps2frameclocktest` check both without a disc.
 
