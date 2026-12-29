@@ -12,6 +12,7 @@ import time
 import zipfile
 
 from check_runtime import profile_arguments
+from check_timing import check_adapter
 from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, single_card
@@ -193,6 +194,35 @@ def verify_libraries(slot):
         raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
+def check_play_settings(text, api, presentation, controls):
+    """Distinguish a renderer fallback from a successful test of the requested API."""
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", text, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    expected = ["PS2_EE_LIVE=0", f"PS2_PAD_PROFILE={controls}"]
+    if presentation == "sdl":
+        expected.append("PS2_SDL_RENDERER=1")
+    keys = ("PS2_EE_LIVE=", "PS2_PAD_PROFILE=", "PS2_SDL_RENDERER=", "PS2_PAD_SCRIPT=", "PS2_TEST_KEYS=")
+    if sorted(f for f in flags if f.startswith(keys)) != expected:
+        raise RuntimeError("Unexpected player controls, presentation option or EE compilation mode")
+    presenters = re.findall(r"^\[window\] presenting through (.+)$", text, re.M)
+    if len(presenters) != 1 or presenters[0] not in ("SDL", "WebGPU"):
+        raise RuntimeError(f"Expected one player presenter: {presenters}")
+    selected = re.findall(r"^\[gpu\] graphics API: (.+?)(?: \(.*\))?$", text, re.M)
+    if api in ("dx12", "vulkan"):
+        name = "Direct3D 12" if api == "dx12" else "Vulkan"
+        if selected != [name] or f"PS2_GPU_BACKEND={api}" not in flags:
+            raise RuntimeError(f"Expected {name} during play, got {selected}")
+        print("Adapter:", check_adapter(text, api), flush=True)
+    elif api == "software" and ("PS2_GS=cpu" not in flags or selected):
+        raise RuntimeError("Expected the software renderer during play")
+    if presentation == "sdl" or api == "software":
+        if presenters != ["SDL"]:
+            raise RuntimeError("Expected SDL presentation")
+    elif api != "auto" and presenters != ["WebGPU"]:
+        raise RuntimeError("Expected standard WebGPU presentation")
+    print(f"Player: {controls}, {', '.join(selected) or 'no GPU API reported'}, {presenters[0]} presentation", flush=True)
+
+
 def verify_session(log, program=USA, *, legacy=False, compared=True):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
@@ -331,7 +361,9 @@ def main():
     parser.add_argument("--pal", action="store_true", help="use the European reference card and timings")
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--api", default="auto")
+    parser.add_argument("--api", choices=("auto", "vulkan", "dx12", "software"), default="auto")
+    parser.add_argument("--presentation", choices=("standard", "sdl"), default="standard",
+                        help="check the selected presenter on both direct launches")
     parser.add_argument("--interrupt", action="store_true",
                         help="stop the first compilation and require recovery in the same profile")
     parser.add_argument("--concurrent", action="store_true",
@@ -368,7 +400,8 @@ def main():
         return disc_record(setup, program, disc, shared=shared)
 
     def command(exe, mode, *options):
-        return [exe, *actions[mode], "--jobs", str(args.jobs), "--api", args.api, *options]
+        presenter = ["--presentation", "sdl"] if mode == "--direct" and args.presentation == "sdl" else []
+        return [exe, *actions[mode], "--jobs", str(args.jobs), "--api", args.api, *presenter, *options]
 
     def check_player(name):
         for path, digest in expected.items():
@@ -399,6 +432,7 @@ def main():
                 raise RuntimeError(f"Expected exactly one new session during {name}")
             session, = after_logs - before_logs
             boot = check_launch_cache(session, slot, program, 76 if args.pal else 75)
+            check_play_settings(boot, args.api, args.presentation, options[options.index("--controls")+1])
             if "--quick-start" in options and (
                     "PS2_PREWARM_STANDARD=0" not in boot or "[gpu] prepared 2x programs" in boot):
                 raise RuntimeError("The installed player ignored --quick-start")
@@ -458,8 +492,12 @@ def main():
     # the freshly created QA folder; never accept an existing profile here.
     inventory = json.loads(receipt.read_text())
     libs = sorted(p for p in (slot / "vu").glob(f"*{LIB}") if "vu/" + p.name in inventory)
-    libs[0].rename(root / "removed-vu")
     unit = next((slot / "game/generated").glob("unit_*.cpp"))
+    for path in (unit, libs[0], slot / "build" / RUNNER):
+        if (path.resolve(strict=True) != path or path.stat().st_nlink != 1 or
+                inventory.get(path.relative_to(slot).as_posix()) != fingerprint(path)):
+            raise RuntimeError(f"Expected a private file matching the original receipt: {path}")
+    libs[0].rename(root / "removed-vu")
     with unit.open("r+b") as f:
         f.write(b"bad")
     (slot / "build" / RUNNER).rename(root / "removed-runner")

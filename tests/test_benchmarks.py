@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
 from tools.check_hardware import check_checkpoint_boot
-from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, comparison_files, disc_record, easy_setup,
+from tools.check_install import (check_concurrent_logs, check_play_settings, check_route, check_setup_logs,
+                                 comparison_files, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
@@ -22,6 +23,26 @@ from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_m
 
 
 class PackageEntries(unittest.TestCase):
+    def test_explicit_graphics_api_and_presenter_survive_direct_launch(self):
+        env = "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_PAD_PROFILE=racing-triggers"
+        sdl = "[window] presenting through SDL\n"
+        standard = "[window] presenting through WebGPU\n"
+        cpu = env + " PS2_GS=cpu\n" + sdl
+        check_play_settings(cpu, "software", "standard", "racing-triggers")
+        for api, name in (("vulkan", "Vulkan"), ("dx12", "Direct3D 12")):
+            gpu = f"[gpu] NVIDIA RTX 4070 on {name}\n[gpu] graphics API: {name} (asked for by PS2_GPU_BACKEND)\n"
+            request = env + f" PS2_GPU_BACKEND={api}"
+            check_play_settings(request + "\n" + gpu + standard, api, "standard", "racing-triggers")
+            text = request + " PS2_SDL_RENDERER=1\n" + gpu + sdl
+            check_play_settings(text, api, "sdl", "racing-triggers")
+            for bad in (cpu, text + sdl, text.replace(sdl, standard), text.replace(gpu, ""),
+                        text.replace("NVIDIA RTX 4070", "llvmpipe"), text.replace(gpu, gpu*2),
+                        text.replace("racing-triggers", "classic"), text.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
+                        text.replace(" PS2_SDL_RENDERER=1", ""), text.replace("PS2_PAD", "PS2_PAD_SCRIPT=x PS2_PAD"),
+                        text.replace(f"API: {name}", "API: Metal"), text + "[gs] WebGPU unavailable\n"):
+                with self.subTest(api=api, log=bad), self.assertRaises(RuntimeError):
+                    check_play_settings(bad, api, "sdl", "racing-triggers")
+
     def test_only_the_owner_can_scan_a_new_retail_volume(self):
         steps = [f"Checking the game data on the disc image: {i} %\n" for i in range(0, 101, 10)]
         scan = "".join(steps)

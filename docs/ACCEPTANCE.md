@@ -55,6 +55,11 @@ original checklist link. Results below identify the build tested.
   must write `disc-contents.json` and subsequent launches and repair must
   preserve its bytes and timestamp. Omit the flag for regional records:
   the comparison is then mandatory even at the first interruption.
+  `check_install.py --api vulkan --presentation sdl` requires hardware
+  Vulkan with the SDL presenter in both play sessions. Use the default
+  presentation for a native WebGPU surface. With an explicit GPU API,
+  a switch to software or a different API fails the check. The first
+  session must use racing triggers and the second must use Classic.
   `check_regions.py --shared-comparison` also tests v1.0.0 by alternating
   the two editions. With `--prepared-first`, name the edition prepared
   first, since the second owns the shared record. Only the first edition
@@ -1841,6 +1846,9 @@ unexpected buttons and incomplete checkpoint comparisons.
 The [continuous ride test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52432335300/job/162194735385)
 checks the exact input route, save point, controller profile, capture
 interval and 1× rendering settings. All 63 tests passed.
+The [66-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52436791427/job/162209767865)
+also rejected duplicate or incomplete GPU dispatch reports, a different
+checkpoint filename and scripted quick saves during a race.
 
 Use the source checkout matching the package. Prepare one retail v1.00
 disc normally. Set `CXX` to the compiler used by the installer and point

@@ -137,16 +137,17 @@ def presentation_fault(stats, pictures):
     return None
 
 
-def check_adapter(log, api, expected):
-    """Require the actual WebGPU selection, including on single-GPU desktops."""
+def check_adapter(log, api, expected=None):
+    """Require hardware on the requested API and, when specified, the named adapter."""
     names = {"dx12": "Direct3D 12", "vulkan": "Vulkan", "metal": "Metal"}
     adapters = re.findall(r"^\[gpu\] (.*?) on (Vulkan|Direct3D 12|Metal)$", log, re.M)
     if not adapters or adapters[-1][1] != names[api] or "[gs] WebGPU unavailable" in log:
         raise RuntimeError(f"Expected {names[api]}, observed {adapters}")
     name = adapters[-1][0]
     software = ("llvmpipe", "lavapipe", "swiftshader", "microsoft basic render driver")
-    if not expected.strip() or expected.casefold() not in name.casefold() or any(
-            tag in name.casefold() for tag in software):
+    if not name.strip() or any(tag in name.casefold() for tag in software):
+        raise RuntimeError(f"Expected a hardware adapter, observed {name!r}")
+    if expected is not None and (not expected.strip() or expected.casefold() not in name.casefold()):
         raise RuntimeError(f"Expected hardware matching {expected!r}, observed {name!r}")
     return name
 
