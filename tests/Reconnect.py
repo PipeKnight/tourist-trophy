@@ -117,6 +117,9 @@ void open_pad(int device) {"""),
     (close, b'test_delay("QA_CLOSE"); ' + close),
     (b"const EventTimer event_timer{e.type};",
      b'const EventTimer event_timer{e.type};\n        if (e.type == SDL_CONTROLLERDEVICEREMOVED) test_delay("QA_HANDLER");'),
+    (b"    poll_port(0);\n    poll_port(1);\n    show_notice();",
+     b'    test_delay("QA_PORT1"); poll_port(0);\n    test_delay("QA_PORT2"); poll_port(1);\n'
+     b'    test_delay("QA_NOTICE"); show_notice();'),
     (b"const auto flip = log ? ps2::hitch::now_ns() : 0;\n    SDL_RenderPresent(g_renderer);",
      b'const auto flip = log ? ps2::hitch::now_ns() : 0;\n    test_delay("QA_PRESENT"); SDL_RenderPresent(g_renderer);'),
     # The sprite ELF has no SPU2 writes. Feed a nonzero test signal to the
@@ -138,7 +141,11 @@ patterns = {
     "QA_CLOSE": r"handling the event of type 0x654 took ([\d.]+) ms",
     "QA_OPEN": r"handling the event of type 0x653 took ([\d.]+) ms",
     "QA_PRESENT": r"SDL upload [\d.]+ ms, draw [\d.]+ ms, present ([\d.]+) ms",
+    "QA_PORT1": r"reading controller port 1 took ([\d.]+) ms",
+    "QA_PORT2": r"reading controller port 2 took ([\d.]+) ms",
+    "QA_NOTICE": r"showing the notice took ([\d.]+) ms",
 }
+after_events = {"QA_PORT1", "QA_PORT2", "QA_NOTICE"}
 
 
 def threaded(point, trace, *, trial=False):
@@ -198,9 +205,13 @@ def threaded(point, trace, *, trial=False):
     if trace != "full":
         assert "PS2_HITCH_LOG=" not in log and "[hitch] frame " not in log
     expected = "QA_CLOSE" if point == "QA_HANDLER" else point
-    if trace == "off" or (trace == "sdl" and not trial and point != "QA_PRESENT"):
+    if (trace == "off" or (trace == "sdl" and not trial and point != "QA_PRESENT") or
+            (not trial and point in after_events)):
         expected = None
     assert all(len(times)==(2 if expected==name else 0) for name,times in delays.items())
+    combined = re.findall(r"reading the controllers and the notice took ([\d.]+) ms", log)
+    assert len(combined) == (2 if trace == "full" and point in after_events else 0), combined
+    assert all(float(t) > 440 for t in combined)
     # A slow removal event by itself cannot establish a slow close call.
     for mode, call in (("QA_OPEN","Open"),("QA_CLOSE","Close")):
         times = re.findall(rf"SDL_GameController{call} took ([\d.]+) ms", log)
@@ -250,7 +261,16 @@ struct PadCallTimer {
     assert section.count(b"ps2::hitch::on()") == 3 and section.count(b"ps2::hitch::threshold_ms() / 3") == 2
     section = section.replace(b"ps2::hitch::on()", b"(event_limit_ms() > 0)")
     section = section.replace(b"ps2::hitch::threshold_ms() / 3", b"event_limit_ms()")
-    return source[:start] + section + source[end:]
+    source = source[:start] + section + source[end:]
+    for mode, name, call in (
+        ("QA_PORT1", "reading controller port 1", "poll_port(0)"),
+        ("QA_PORT2", "reading controller port 2", "poll_port(1)"),
+        ("QA_NOTICE", "showing the notice", "show_notice()"),
+    ):
+        line = f'test_delay("{mode}"); {call};'.encode()
+        assert source.count(line) == 1
+        source = source.replace(line, b'{ const PadCallTimer timer{"' + name.encode() + b'"}; ' + line + b' }')
+    return source
 
 
 failures = []
@@ -267,4 +287,4 @@ for trial in (False, True):
                 print(trial,trace,mode,"failed:",repr(err))
                 failures.append((trial,trace,mode))
 assert not failures, failures
-print("42 threaded runs, 5100 synthetic audio batches per run; dummy devices only")
+print("60 threaded runs, 5100 synthetic audio batches per run; dummy devices only")
