@@ -25,6 +25,7 @@ jobs:
       TEST_STDIN: ${{ contains(github.event.head_commit.message, '[stdin]') }}
       TEST_TRANSLATOR_PAIR: ${{ contains(github.event.head_commit.message, '[translator-pair]') }}
       PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
+      CURRENT_RECOVERY: ${{ contains(github.event.head_commit.message, '[current-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
       CARGO_BUILD_JOBS: '1'
@@ -66,6 +67,11 @@ jobs:
           fi
           if [ "$TEST_TRANSLATOR_PAIR" = true ]; then
             test "$variant" = stdin
+          fi
+          if [ "$CURRENT_RECOVERY" = true ]; then
+            test "$variant" = unplug
+            test "${{ contains(github.event.head_commit.message, '[released-update]') }}" = false
+            variant=stdin
           fi
           fetch_build() (
           local variant=$1 directory=$2
@@ -153,6 +159,13 @@ jobs:
           ref: 650b483f312fe1ba3bf64890513ba5a71dde8949
           path: local/qa
           persist-credentials: false
+      - name: Pin the regional installation checker for 5b05db4
+        if: env.CURRENT_RECOVERY == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: 1aad66497abdb11ec6de71d81318b1e0139b5746
+          path: local/qa
+          persist-credentials: false
       - name: Match the published release assets and verify their provenance
         if: env.TEST_TRANSLATOR_PAIR != 'true' && (contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true' || env.TEST_EXIT == 'true')
         env:
@@ -199,7 +212,12 @@ jobs:
               (cd "$dir" && tar -xzf *.tar.gz && chmod +x *.AppImage)
             done
           fi
-          if [ "$PUBLIC_RECOVERY" = true ]; then
+          if [ "$CURRENT_RECOVERY" = true ]; then
+            test "$PUBLIC_RECOVERY" = false
+            if [ "$RUNNER_OS" = Windows ]; then python -uB tests/InterruptTree.py; fi
+            python -uB tests/DiscRecovery.py
+            exit 0
+          elif [ "$PUBLIC_RECOVERY" = true ]; then
             python -uB tests/DiscRecovery.py
             exit 0
           elif [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then

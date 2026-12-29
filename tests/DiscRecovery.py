@@ -10,7 +10,9 @@ import tempfile
 from unittest.mock import patch
 
 public = os.environ.get("PUBLIC_RECOVERY") == "true"
-if public:
+current = os.environ.get("CURRENT_RECOVERY") == "true"
+assert not (public and current)
+if public or current:
     # Load the current checker and its dependencies before PackageUpdates
     # adds the historical fixture checkout to sys.path.
     qa = Path(__file__).resolve().parents[1]/"local/qa/tools"
@@ -27,7 +29,7 @@ import check_install as install
 
 def write_disc(disc, program):
     data = image(program)
-    if not public:
+    if not (public or current):
         disc.write_bytes(data)
         return
     # Extend only the synthetic volume. With 16 MiB reads this exercises
@@ -96,11 +98,12 @@ def check(stage, program):
         assert re.findall(r"^Verified reuse of (.+)$", owner, re.M)==["2 compiled vector programs"]
         assert reuse not in owner and "Verified reuse of " not in waiter
         assert waiter.count(wait)==waiter.count(reuse)==1 and waiter.index(wait)<waiter.index(reuse)
-        if public:
-            assert scan
-            install.check_volume_scan(owner,expected=True)
+        if public or current:
+            assert scan == public
+            install.check_volume_scan(owner,expected=public)
             install.check_volume_scan(waiter,expected=False)
-            print(program,"owner scanned 0 to 100 by tens; waiter did not rescan")
+            print(program,"one full scan during", "owner setup" if public else "interrupted setup",
+                  "and no rescan by the waiter")
         print(program, "one owner published two VU programs, one waiter reused them")
         seen.append("roles")
 
@@ -110,6 +113,15 @@ def check(stage, program):
             install.verify_libraries(path)
             assert app.fingerprint(path.parent/"src-01ed8e8c0354/host/window.cpp") == (
                 "6f1a3646554e50cfb38dc579f48e527d989d00c09a2ed02ff5208d0768868cb5")
+        if current:
+            install.verify_libraries(path)
+            inputs = json.loads((path/"game/translation.json").read_bytes())["inputs"]
+            assert inputs["translate.py"] == "936bdf566cd26aae08e05e9980e5d78f96e3a4a8839302c8d159599ea5de8e7d"
+            logs = [(path/name).read_text(errors="replace") for name in ("warm.log","motegi.log","reload.log")]
+            install.check_setup_logs(*logs, cache=path/"vu")
+            for text in logs:
+                install.check_frame_halt(text)
+                assert re.findall(r"\bPS2_VU_LIVE_JOBS=(\S+)",text)==["1"]
         assert app.fingerprint(path/"game"/program) == (
             "46394290f3e13113a12dd3b4325cd5b612a67de61cf1b4b2be3f7a167e69bfe6" if pal else
             "688dee97198b92ade56f4ff6b74ac896dfb4f229da8f6e8cda52fe89b83922a7")
@@ -144,13 +156,17 @@ def check(stage, program):
         args.append("--concurrent")
     if pal:
         args.append("--pal")
-    if public:
-        args.extend(["--shared-comparison","--presentation","sdl"])
+    if public or current:
+        args.extend(["--presentation","sdl"])
+        if public:
+            args.append("--shared-comparison")
+
+    record_name = "disc-contents.json" if public else f"disc-contents-{program}.json"
 
     def synthetic_record(setup, requested, path, *, shared):
         # The zero-filled volume is deliberately different from both discs.
-        assert shared and requested == program and path == disc
-        record = setup/"disc-contents.json"
+        assert shared == public and requested == program and path == disc
+        record = setup/record_name
         payload = record.read_bytes()
         assert json.loads(payload) == {
             "known":False, "image":[str(disc),disc.stat().st_size,disc.stat().st_mtime_ns,app.VOLUMES[program]]}
@@ -164,9 +180,9 @@ def check(stage, program):
         return exe, commands
 
     original_setup = install.easy_setup
-    with (patch.object(install,"disc_record",synthetic_record) if public else nullcontext()), \
+    with (patch.object(install,"disc_record",synthetic_record) if public or current else nullcontext()), \
          patch.object(sys, "argv", list(map(str,args))), \
-         (nullcontext() if public else patch.object(install,"easy_setup",actions)), \
+         (nullcontext() if public or current else patch.object(install,"easy_setup",actions)), \
          patch.object(install,"check_concurrent_logs",roles), \
          patch.object(install,"verify_preparation",slot), \
          patch.object(install,"check_launch_cache",launched), \
@@ -177,29 +193,31 @@ def check(stage, program):
     if not pal and os.environ.get("TEST_EXIT")=="true":
         assert windows and build=="regional"
         compare_exit(work,checked[0][0].parents[3],disc)
-    if public:
+    if public or current:
         profile = checked[0][0].parents[3]
         for stage_name in ("initial-setup","repaired-setup"):
             proof = json.loads((profile/stage_name/"evidence.json").read_bytes())
             assert proof["program"]==program and proof["slot"]==checked[0][0].name
             assert proof["launchers"]==[app.fingerprint(portable),app.fingerprint(portable if windows else archive)]
-            assert set(proof["files"])=={"warm.log","motegi.log","reload.log","ready.json","disc-contents.json"}
+            assert set(proof["files"])=={"warm.log","motegi.log","reload.log","ready.json",record_name}
             for name,digest in proof["files"].items():
                 assert app.fingerprint(profile/stage_name/name)==digest
-        assert (profile/"initial-setup/disc-contents.json").read_bytes()==(
-            profile/"repaired-setup/disc-contents.json").read_bytes()
-        print(program,"v1.0.0 shared comparison preserved across direct starts and repair")
+        assert (profile/"initial-setup"/record_name).read_bytes()==(profile/"repaired-setup"/record_name).read_bytes()
+        print(program,record_name,"preserved across direct starts and repair")
     print(program,build,"same cache slot, identical EE and",len(checked[0][1]),"generated units after repair")
     assert protected=={p:app.fingerprint(p) for p in protected}
     print(program,"interruption, direct rejection, rebuild, damage refusal, repair and two verified sessions",seen)
 
 
 if __name__=="__main__":
-    if not __debug__ or (sys.platform!="win32" and not public):
+    if not __debug__ or (sys.platform!="win32" and not (public or current)):
         raise SystemExit("Require assertions and a supported installation pair")
     if public:
         from ReleasedUpdate import programs, shared, volume_revision
         assert shared and programs("released")[-1]==volume_revision
+    if current:
+        from ReleasedUpdate import programs, regional_revision
+        assert os.environ["TEST_UNPLUG"]=="true" and programs("regional")[-1]==regional_revision
     with tempfile.TemporaryDirectory(prefix="recovery-",dir=root/"local") as name:
         for program in cards:
             check(Path(name).resolve(), program)
