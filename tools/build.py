@@ -21,7 +21,7 @@ def dependency(path, repo, revision):
         run("git", "init", "-q", path)
         run("git", "-C", path, "fetch", "--depth=1", f"https://github.com/{repo}.git", revision)
         run("git", "-C", path, "checkout", "-q", "--detach", revision)
-    head = subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
+    head = subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], stdin=subprocess.DEVNULL, text=True).strip()
     if head != revision:
         raise SystemExit(f"Expected {repo} at {revision}; check {path}")
     return path
@@ -32,7 +32,7 @@ def build_disc_tool(gt4, work, jobs=6):
     artifacts = subprocess.check_output(
         ["cargo", "build", "--locked", "--jobs", str(jobs), "--manifest-path", gt4 / "launcher/Cargo.toml",
          "--target-dir", cargo, "-p", "gt4l-disc", "--message-format=json-render-diagnostics"],
-        encoding="utf-8")
+        stdin=subprocess.DEVNULL, encoding="utf-8")
     # New Cargo layouts can put every crate in its own build/<crate>/<id>/out.
     # rustc also needs transitive dependencies and the proc-macro libraries.
     deps = sorted({Path(file).parent for item in map(json.loads, artifacts.splitlines())

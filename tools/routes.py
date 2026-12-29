@@ -701,7 +701,7 @@ def main():
         if args.capture_audio or args.route == "music":
             env["PS2_DUMP_AUDIO"] = "chip.wav"
     with (out / "boot.log").open("wb") as log:
-        subprocess.run(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(command, stdin=subprocess.DEVNULL, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
     verify(out, frames, args.reference, captures=not args.timed)
     if args.replay:
