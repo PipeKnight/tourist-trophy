@@ -1,8 +1,8 @@
-name: Verify public 1.0.0 downloads and the next Linux upload change
+name: Verify release downloads or compare staged runtime archives
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/Published100.py, .github/workflows/published-100.yml]
+    paths: [tests/Published100.py, tests/RegionalPackages.py, .github/workflows/published-100.yml]
 permissions:
   contents: read
   actions: read
@@ -16,6 +16,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: python3 -uB tests/Published100.py
+      - run: python3 -uB tests/${{ contains(github.event.head_commit.message, '[regional]') && 'RegionalPackages' || 'Published100' }}.py
         env:
           GH_TOKEN: ${{ github.token }}
