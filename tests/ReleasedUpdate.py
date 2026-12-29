@@ -220,6 +220,10 @@ def check_setup_reports(stage, data, packages, slots, discs):
         for program, disc in discs.items():
             subprocess.run([sys.executable, "-IBu", Path(__file__).with_name("SetupReports.py"),
                             build, support, slots[build, program], disc, compiler], check=True, timeout=180)
+            if os.environ.get("TEST_STDIN") == "true":
+                python = data / "cache/portable/python/python.exe" if os.name == "nt" else sys.executable
+                subprocess.run([python, "-IBu", Path(__file__).with_name("LauncherInput.py"),
+                                build, support, slots[build, program], disc, compiler], check=True, timeout=180)
     print("Both regions: four clean controls, 12 faulty reports accepted by v1.0.0, 12 rejected before publication")
 
 

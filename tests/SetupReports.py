@@ -68,12 +68,14 @@ def check(base, original, disc, program, fixed):
                 reject = fixed and target is not None
                 with (patch.object(app.backend, "prepare", return_value=None),
                       patch.object(app, "compile_runner", compiled), patch.object(app, "run_guest", guest),
+                      patch.object(app, "remember_api", wraps=app.remember_api) as remember,
                       patch.object(app, "publish", wraps=app.publish) as publish):
                     try:
                         slot, _ = app.setup_locked(args)
                     except RuntimeError as err:
                         assert reject and "halt" in str(err), err
                         assert calls == list(stages[:stages.index(target)+1])
+                        assert [c.args[1].name for c in remember.call_args_list] == calls[:-1]
                         publish.assert_not_called()
                         assert not list(work.rglob("ready.*"))
                         args.direct = True
@@ -83,8 +85,11 @@ def check(base, original, disc, program, fixed):
                             assert "Setup missing or incomplete" in str(refusal)
                         else:
                             raise AssertionError("Direct launch accepted an interrupted installation")
+                        publish.assert_not_called()
+                        assert not list(work.rglob("ready.*"))
                     else:
                         assert not reject and calls == list(stages) and not remaining
+                        assert [c.args[1].name for c in remember.call_args_list] == calls
                         publish.assert_called_once_with(slot)
                         assert app.valid(slot) and json.loads((slot / "ready.json").read_bytes()) == inputs
                 print(program, fault, target, "refused before publication" if reject else "published")

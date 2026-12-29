@@ -2,7 +2,7 @@ name: Both packaged disc readers and profile commands with synthetic sprites
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, tests/ReleasedUpdate.py, tests/SetupReports.py, tests/InterruptTree.py, tools/interrupt_setup.py, .github/workflows/disc-entries.yml]
+    paths: [tests/DiscEntries.py, tests/DiscRecovery.py, tests/ReleasedUpdate.py, tests/SetupReports.py, tests/LauncherInput.py, tests/InterruptTree.py, tools/interrupt_setup.py, .github/workflows/disc-entries.yml]
 permissions:
   contents: read
   actions: read
@@ -22,6 +22,7 @@ jobs:
       TEST_UNPLUG: ${{ contains(github.event.head_commit.message, '[unplug]') }}
       TEST_EXIT: ${{ contains(github.event.head_commit.message, '[exit]') }}
       TEST_SETUP_REPORTS: ${{ contains(github.event.head_commit.message, '[setup-reports]') }}
+      TEST_STDIN: ${{ contains(github.event.head_commit.message, '[stdin]') }}
       PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
@@ -58,6 +59,10 @@ jobs:
             test "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true
             variant=setup-reports
           fi
+          if [ "$TEST_STDIN" = true ]; then
+            test "$variant" = setup-reports
+            variant=stdin
+          fi
           case "$variant-$RUNNER_OS" in
             previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
             previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
@@ -87,6 +92,8 @@ jobs:
             exit-Linux) id=18113675977; digest=34d7ad25e53fd2ea3e1a244d024b39e9383bd2708b66336b8b673aa3afe8ab2e ;;
             exit-macOS) id=18113768306; digest=8a714ea818d792503089247750835bd60091de8bcd6f5bc25d01af26318bf8b6 ;;
             setup-reports-Linux) id=18115587922; digest=4d672e154b1a8606a4d1a0e84c41c3976a61d977ce378d702948e0fea852b754 ;;
+            setup-reports-Windows) id=18115284788; digest=b012255d81c3756c60cb9a0813b5f434da574b11ddd657c0a78e0f50469d3eec ;;
+            stdin-Linux) id=18117691390; digest=fb8ddf7a70979733af1065c35230956124911fa0f9c1c7f4d654b9c3a7781567 ;;
             *) exit 1 ;;
           esac
           case "$variant" in
@@ -100,6 +107,7 @@ jobs:
             unplug) source=$'52420564133\t7846c3dc067607d39f9cf36078cd7d3b42231b93' ;;
             exit) source=$'52444611561\tcf2b52a45723f8ed7b1719990cd2173bc1836d59' ;;
             setup-reports) source=$'52452290726\t57899958e18f015c5d37d10fd0c39c06c3726af6' ;;
+            stdin) source=$'52455491404\t5b05db40f86d30f39d062c47e087df4614504842' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"
@@ -107,6 +115,11 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then hash=(shasum -a 256); else hash=(sha256sum); fi
           echo "$digest  packages.zip" | "${hash[@]}" -c -
           mkdir -p "local/$TEST_BUILD"
+          if [ "$variant-$RUNNER_OS" = stdin-Windows ]; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/tests/test_stale_input.py?ref=889a9b4736d7ed14b8f3b3d99b21017270560f38" \
+              -H 'Accept: application/vnd.github.raw+json' > local/test_stale_input.py
+            echo '1cb81f2d42347a507354bd2b67dd9510b7c8272d3e2636492a158ddab69f5dd7  local/test_stale_input.py' | sha256sum -c -
+          fi
           python -m zipfile -e packages.zip "local/$TEST_BUILD"
           cd "local/$TEST_BUILD"
           "${hash[@]}" -c SHA256SUMS
