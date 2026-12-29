@@ -310,6 +310,15 @@ original checklist link. Results below identify the build tested.
   The candidate also rejected all 12 faulty preparation reports. A separate
   synthetic runner checked 16 interactive exit statuses and graphics
   preferences across both versions. All four installations survived.
+- [x] **Main packages `889a9b4`, December 29:** after macOS 26 failed to
+  acquire a runner twice, [the macOS 15 run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52477002089)
+  completed on Windows x64, Linux x64 and macOS 15.8.3 arm64. All three
+  ran 45 tests (three Windows-only skips on Linux and macOS), passed the
+  slow upload test and produced mixer fingerprint `F81CFEAD8F640EF9`.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52477002089/job/162354797284)
+  matched all three archive digests, six package hashes, both ZIP profiles
+  and 249 runtime files. All six attestations identify this run. These
+  development packages are separate from v1.0.0 and `5b05db4`.
 - [x] **Translator change and rollback, December 29:**
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52459027616/job/162283143750),
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52460517944/job/162288039169)
@@ -847,6 +856,25 @@ original checklist link. Results below identify the build tested.
   summary and the device recording failed in each affected process.
   The menu rewinds and damaged-state rollbacks had no underruns. The
   shared CPU and dummy audio results do not resolve the Windows stall.
+- [x] **Published Linux v1.0.0 Quick output, December 29:** independent
+  copies of both retail installations ran the same ten tests on the
+  software renderer. All 69 final pictures and 5,159,296 stereo frames
+  from the guest matched `485a9da`. There were 74 capture records,
+  including the five overwritten pictures. The longest was 42.720 ms
+  (European rollback at 240). On the second visit to 540, capture took
+  3.519 ms in the US run and 3.540 ms in Europe. The next audio push
+  followed the marker by 21.765 and 24.878 ms respectively. All 1,319
+  protected files retained their hashes and timestamps.
+- [ ] **Published Linux v1.0.0 Quick audio:** seven of the eight windowed
+  runs failed both device checks on shared CPU and dummy SDL audio.
+  US/European underrun counts were 4/5 on save, 24/11 on menu load,
+  25/3 on threaded load and 0/93 on damaged-state rollback, with zero
+  dropped samples. The first warnings during save occurred at 345/453,
+  after F5 at 300/360. During menu and threaded loads the first warnings
+  came at 400/61 and 404/21 respectively, before F8 at 480.
+  The European rollback first ran dry at 111, before the attempt to load
+  the damaged state. These counts do not measure a difference between
+  versions under equal load.
 - [ ] **Retail capture timing:** run the new packages with `--require-capture-timing`
   and compare the US rewind at 540 with the next audio push. Keep the
   earlier `95a38f4` run as a separate control.

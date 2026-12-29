@@ -108,6 +108,29 @@ def run_flags(log):
     return starts[0].split(), settings[0].split()
 
 
+class DeviceReport(NamedTuple):
+    pushed: float
+    elapsed: float
+    consumed: float
+    played: float
+
+
+def clean_device_report(log):
+    """Read the device summary only when the session has no contrary audio events."""
+    device = re.findall(r"^\[audio\] the device got (\d+\.\d+) s of sound in (\d+\.\d+) s; "
+                        r"the queue ran dry 0 times \(about 0\.00 s of silence in between\), "
+                        r"0 samples dropped$", log, re.M)
+    stretch = re.findall(r"^\[audio\] stretching: (\d+\.\d+) s of game sound played as "
+                         r"(\d+\.\d+) s(?:, |$)", log, re.M)
+    if (len(device) != 1 or len(stretch) != 1 or log.count("the device got ") != 1 or
+            log.count("stretching: ") != 1 or "the sound ran dry at frame " in log or
+            "device stopped consuming" in log or "took no sound" in log):
+        return None
+    report = DeviceReport(*map(float, (*device[0], *stretch[0])))
+    if report.elapsed > 0:
+        return report
+
+
 def check_timed_outputs(log, *, hitch_ms=None):
     """Tie the timing traces to this capped run, even when older files are present."""
     args, flags = run_flags(log)
@@ -306,6 +329,8 @@ def speed_fault(intervals, wall_s, hz):
 def interruptions(stats):
     """Include actual audio output, even if a stopped callback never counted an underrun."""
     failures = [k for k in ("underruns", "drops", "discarded_s", "over100", "present_over100") if stats[k]]
+    if stats.get("dry_frames") and not stats["underruns"]:
+        failures.append("dry frames despite zero reported underruns")
     # Allow for two-decimal log precision and the final queued block. Compare
     # consumed to guest time, played to stretched output, not to one another.
     if (stats["consumed_s"] is None or stats["played_s"] is None or

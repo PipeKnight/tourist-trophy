@@ -508,6 +508,8 @@ class PackageEntries(unittest.TestCase):
                             text + lines[4].replace("600 frames", "599 frames"),
                             text + lines[-2].replace("dry 0 times", "dry 1 times"),
                             text + lines[-1].replace(seconds, "0.01"),
+                            text + "[audio] the sound ran dry at frame 24 (1 times so far)\n",
+                            text + "[audio] 0.064 s of device callbacks priming after quick load\n",
                             text.replace("0.00 s of silence", "0.25 s of silence")):
                     log.write_text(bad, encoding="utf-8")
                     with self.subTest(program=program, report=bad), self.assertRaises(RuntimeError):
@@ -1206,18 +1208,31 @@ class MenuAudio(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify(log + f"[mc] card in slot 1: {card}\n")
 
+    def test_dry_frame_invalidates_a_clean_timed_summary(self):
+        from tools.check_timing import interruptions
+        stats = dict(underruns=0, drops=0, discarded_s=0, over100=0, present_over100=0,
+                     consumed_s=9, played_s=9, guest_audio_s=9, chip_s=9, mixed_s=9,
+                     device_s=9, device_match=True, dry_frames=[])
+        self.assertEqual(interruptions(stats), [])
+        self.assertTrue(interruptions(dict(stats, dry_frames=[316])))
+        self.assertEqual(interruptions(dict(stats, underruns=1, dry_frames=[316])), ["underruns"])
+
     def test_old_queue_and_priming_are_separate_from_underruns(self):
-        log = ("the device got 12.86 s of sound in 14.22 s; the queue ran dry 0 times "
+        log = ("[audio] the device got 12.86 s of sound in 14.22 s; the queue ran dry 0 times "
                "(about 0.00 s of silence in between), 0 samples dropped\n"
-               "0.064 s of device callbacks priming after quick load\n"
-               "discarded 0.250 s of queued audio on reset\n"
-               "stretching: 12.42 s of game sound played as 12.42 s")
+               "[audio] 0.064 s of device callbacks priming after quick load\n"
+               "[audio] discarded 0.250 s of queued audio on reset\n"
+               "[audio] stretching: 12.42 s of game sound played as 12.42 s")
         check_quick_saves.check_audio(log, "rewind", 617152)
         for text, reason in ((log.replace("0.250", "0.263"), "Old audio queued"),
                              (log.replace("0.064", "0.151"), "Audio priming"),
                              (log + "\n[audio] the sound ran dry at frame 316", "interruption"),
                              (log + "\n[audio] the device got 0.00 s", "interruption"),
                              (log + "\n[audio] stretching: 0.00 s", "interruption"),
+                             (log + "\n[audio] took no sound", "interruption"),
+                             (log.replace("14.22", "0.00"), "interruption"),
+                             (log.replace("0.064", "-0.064"), "interruption"),
+                             (log.replace("0.250", "nan"), "interruption"),
                              (log.replace("dry 0", "dry 1"), "interruption"),
                              (log.replace("0 samples dropped", "1 samples dropped"), "interruption"),
                              (log.replace("12.42", "12.33"), "Incomplete device playback")):

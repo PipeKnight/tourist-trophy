@@ -12,7 +12,7 @@ import tempfile
 import wave
 
 from check_install import card_cycles
-from check_timing import check_adapter, run_flags
+from check_timing import check_adapter, clean_device_report, run_flags
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_capture_times, check_compiler, verify
 from routes import matches_device, presentation, single_card
@@ -72,15 +72,12 @@ def check_taps(folder, log, *, require_handoff=False):
 
 
 def check_audio(log, action, frames):
-    device = re.search(r"the device got ([\d.]+) s of sound .*?the queue ran dry (\d+) times "
-                       r"\(about ([\d.]+) s .*?\), (\d+) samples dropped", log)
-    playback = re.search(r"stretching: ([\d.]+) s of game sound played as ([\d.]+) s", log)
-    priming = re.findall(r"([\d.]+) s of device callbacks priming after quick load", log)
-    discard = re.findall(r"discarded ([\d.]+) s of queued audio on reset", log)
+    device = clean_device_report(log)
+    priming = re.findall(r"^\[audio\] (\d+\.\d+) s of device callbacks priming after quick load$", log, re.M)
+    discard = re.findall(r"^\[audio\] discarded (\d+\.\d+) s of queued audio on reset$", log, re.M)
     rewound = action in ("rewind", "threaded")
-    if (not device or not playback or log.count("the device got ") != 1 or log.count("stretching: ") != 1 or
-            "the sound ran dry at frame " in log or abs(float(device[1]) - frames / 48000) > 0.006 or
-            int(device[2]) or float(device[3]) or int(device[4]) or "device stopped consuming" in log or
+    if (not device or abs(device.pushed - frames / 48000) > 0.006 or
+            len(priming) != log.count("device callbacks priming") or len(discard) != log.count("[audio] discarded") or
             len(priming) > int(rewound) or len(discard) > int(rewound)):
         raise RuntimeError(f"Unexpected audio interruption during {action}")
     if priming and float(priming[0]) > 0.15:
@@ -89,7 +86,7 @@ def check_audio(log, action, frames):
     if old > 0.25:
         raise RuntimeError(f"Old audio queued at {action}: {old:.3f} s exceeds 0.250 s")
     available = frames / 48000 - old
-    if not available - 0.25 <= float(playback[1]) <= available + 0.006 or float(playback[2]) < available - 0.25:
+    if not available - 0.25 <= device.consumed <= available + 0.006 or device.played < available - 0.25:
         raise RuntimeError(f"Incomplete device playback during {action}")
 
 

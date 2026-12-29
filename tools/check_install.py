@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from check_runtime import profile_arguments
-from check_timing import check_adapter
+from check_timing import check_adapter, clean_device_report
 from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_frame_halt, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, single_card
@@ -288,18 +288,13 @@ def verify_session(log, program=USA, *, legacy=False, compared=True):
             stops != [f"600 frames, {cycles} cycles: frame limit reached"] or
             reports != [f"{pictures} new pictures in 600 refreshes"]):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
-    audio = re.search(r"^\[audio\] the device got (\d+\.\d+) s of sound in (\d+\.\d+) s; the queue ran dry "
-                      r"0 times \(about 0\.00 s of silence in between\), 0 samples dropped$", text, re.M)
-    playback = re.search(r"^\[audio\] stretching: (\d+\.\d+) s of game sound played as (\d+\.\d+) s(?:, |$)", text, re.M)
-    if (text.count("[audio] the device got ") != 1 or text.count("[audio] stretching:") != 1 or
-            not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
-            not playback or not seconds - 0.27 <= float(playback[1]) <= seconds + 0.02 or
-            float(playback[2]) < seconds - 0.27 or
-            "[audio] discarded" in text or
-            "device stopped consuming" in text or "took no sound" in text):
+    audio = clean_device_report(text)
+    if (not audio or abs(audio.pushed - seconds) > 0.02 or
+            not seconds - 0.27 <= audio.consumed <= seconds + 0.02 or audio.played < seconds - 0.27 or
+            "[audio] discarded" in text or "device callbacks priming" in text):
         raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
-    print(f"{pictures} pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
-          f"in {audio[2]} s, no underruns or drops")
+    print(f"{pictures} pictures; {audio.pushed:.2f} s queued, {audio.consumed:.2f} s played as {audio.played:.2f} s "
+          f"in {audio.elapsed:.2f} s, no underruns or drops")
 
 
 def easy_setup(archive, portable, root, disc, data):
