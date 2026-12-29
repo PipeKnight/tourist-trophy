@@ -325,20 +325,26 @@ def wait_preparation(child, log, cache):
             raise subprocess.TimeoutExpired(child.args, IDLE_LIMIT)
 
 
+def compiler_version(compiler):
+    return subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL)
+
+
 def run_guest(slot, command, log, requested, env, cwd, preparing=False, note=""):
     """Allow one automatic Vulkan launch only before the game and card have started."""
+    # A launcher without a console can leave an unusable number as our standard input. Windows then refuses every start
+    # that redirects its output (WinError 50 or 6), so every start here names its input.
     def launch(settings):
         with log.open("wb") as stream:
             stream.write(note.encode())
             stream.flush()
             if preparing:
-                with subprocess.Popen(command, cwd=cwd, env=settings, stdout=stream, stderr=subprocess.STDOUT) as child:
+                with subprocess.Popen(command, cwd=cwd, env=settings, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT) as child:
                     try:
                         return subprocess.CompletedProcess(command, wait_preparation(child, log, slot / "vu"))
                     except BaseException:
                         child.kill()
                         raise
-            return subprocess.run(command, cwd=cwd, env=settings, stdout=stream,
+            return subprocess.run(command, cwd=cwd, env=settings, stdin=subprocess.DEVNULL, stdout=stream,
                                   stderr=subprocess.STDOUT)
 
     result = launch(env)
@@ -477,7 +483,7 @@ def setup_locked(args):
         key.update(deps.read_bytes())
         key.update(backend.revision().encode())
         key.update(str(compiler).encode())
-        key.update(subprocess.check_output([compiler, "--version"]))
+        key.update(compiler_version(compiler))
         for path in [ROOT / "tools/translate.py", *(gt4 / "scripts" / s for s in
                      ("ee_entry_ledger.py", "ee_symbols.py", "spec2_entry_seeds.py"))]:
             key.update(path.read_bytes())

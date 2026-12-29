@@ -596,7 +596,7 @@ class Installation(unittest.TestCase):
         def invoke(request, first, code, second=ready, second_code=0):
             calls = []
 
-            def child(argv, *, env, stdout, cwd, stderr):
+            def child(argv, *, env, stdin, stdout, cwd, stderr):
                 self.assertEqual((argv, cwd), (command, self.slot))
                 self.assertEqual(env["PS2_KEYS"], "keys.ini")
                 calls.append(env.get("PS2_GPU_BACKEND"))
