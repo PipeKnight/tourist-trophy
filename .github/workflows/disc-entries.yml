@@ -102,6 +102,7 @@ jobs:
             setup-reports-macOS) id=18119020382; digest=2780fbacef4eb82ec36149a113b65cee81769a65134c42ef26b9ab49bb207343 ;;
             stdin-Linux) id=18117691390; digest=fb8ddf7a70979733af1065c35230956124911fa0f9c1c7f4d654b9c3a7781567 ;;
             stdin-Windows) id=18117802086; digest=6f3887541a568df43895c070e4c57b4b0694fb564fc81576cdfce29cfcc4e8c1 ;;
+            stdin-macOS) id=18120724162; digest=ac7a9e3b0c79c9d9f05becbe9cc253a591f44753829a9fff525d945fbe9332af ;;
             *) exit 1 ;;
           esac
           case "$variant" in
