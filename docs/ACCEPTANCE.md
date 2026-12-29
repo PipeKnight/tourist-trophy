@@ -49,6 +49,12 @@ original checklist link. Results below identify the build tested.
   matched all six attestations to `9ab1e10` and run `52297527740`,
   both ZIP profiles and all 247 runtime files. This build still searches
   for a substring in the directory and stores one shared disc comparison.
+  For a clean single-disc test of the published files, add
+  `--shared-comparison` to `tools/check_install.py`. In v1.0.0 the first
+  interrupted translation leaves no comparison. Successful preparation
+  must write `disc-contents.json` and subsequent launches and repair must
+  preserve its bytes and timestamp. Omit the flag for regional records:
+  the comparison is then mandatory even at the first interruption.
 - [x] **Development packages `2ae6085`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52303923398)
   passed. Each host passed 52 Python tests, 16,184 sound-level checks,
   4,447,512 EE checks and sample-exact rewind with mixer fingerprint

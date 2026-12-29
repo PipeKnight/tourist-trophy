@@ -187,6 +187,18 @@ class PackageEntries(unittest.TestCase):
                 for path in paths:
                     self.assertEqual((slot / "initial" / path.name).read_bytes(), ("initial" + path.name).encode())
                 self.assertEqual(disc_record(setup, program, disc), original)
+                shared = setup / "disc-contents.json"
+                with self.assertRaises(FileNotFoundError):
+                    disc_record(setup, program, disc, shared=True)
+                record.rename(shared)
+                with self.assertRaises(FileNotFoundError):
+                    disc_record(setup, program, disc)
+                self.assertEqual(disc_record(setup, program, disc, shared=True), original)
+                preserve_preparation(slot, slot / "published", launchers, shared=True)
+                self.assertEqual((slot / "published" / shared.name).read_bytes(), original[1])
+                with self.assertRaises(RuntimeError):
+                    disc_record(setup, desktop.EUROPE if program == desktop.USA else desktop.USA, disc, shared=True)
+                shared.rename(record)
                 disc.write_bytes(b"longer fixture")
                 with self.assertRaises(RuntimeError):
                     disc_record(setup, program, disc)

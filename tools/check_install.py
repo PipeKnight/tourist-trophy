@@ -32,9 +32,13 @@ def player_hashes(data):
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
 
 
-def disc_record(setup, program, disc):
+def comparison_path(setup, program, shared):
+    return setup / ("disc-contents.json" if shared else f"disc-contents-{program}.json")
+
+
+def disc_record(setup, program, disc, *, shared=False):
     """Verify the prepared reference image and detect a rewrite on a subsequent launch."""
-    record = setup / f"disc-contents-{program}.json"
+    record = comparison_path(setup, program, shared)
     image = disc.resolve(strict=True)
     info = image.stat()
     payload = record.read_bytes()
@@ -45,11 +49,11 @@ def disc_record(setup, program, disc):
     return record.stat().st_mtime_ns, payload
 
 
-def preserve_preparation(slot, destination, launchers):
+def preserve_preparation(slot, destination, launchers, *, shared=False):
     """Keep both sets of setup logs even though the repair reuses the same slot."""
     destination.mkdir()
     program = program_in(slot / "game")
-    record = slot.parent / f"disc-contents-{program}.json"
+    record = comparison_path(slot.parent, program, shared)
     files = {}
     for path in (slot / "warm.log", slot / "motegi.log", slot / "reload.log", slot / "ready.json", record):
         digest = fingerprint(path)
@@ -313,6 +317,8 @@ def main():
                         help="stop the first compilation and require recovery in the same profile")
     parser.add_argument("--concurrent", action="store_true",
                         help="race both Windows installers during tool installation and game preparation")
+    parser.add_argument("--shared-comparison", action="store_true",
+                        help="v1.0.0 only: expect one disc-contents.json after successful setup")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="TT [QA] ", dir=args.work.resolve()))
     print(root, flush=True)
@@ -337,6 +343,10 @@ def main():
     expected = {p: fingerprint(p) for p in (keys, mod, card, args.card)}
     program = EUROPE if args.pal else USA
     comparison = None
+    shared = args.shared_comparison
+
+    def read_comparison():
+        return disc_record(setup, program, disc, shared=shared)
 
     def command(exe, mode, *options):
         return [exe, *actions[mode], "--jobs", str(args.jobs), "--api", args.api, *options]
@@ -345,8 +355,10 @@ def main():
         for path, digest in expected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
-        if comparison is not None and disc_record(setup, program, disc) != comparison:
+        if comparison is not None and read_comparison() != comparison:
             raise RuntimeError(f"{name} rewrote the disc comparison")
+        if shared and list(setup.glob("disc-contents-*.json")):
+            raise RuntimeError(f"{name} created a regional record in the shared-record test")
 
     def invoke(exe, name, *options, failure=None):
         log = root / f"{name}.log"
@@ -386,9 +398,14 @@ def main():
         interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
-        comparison = disc_record(setup, program, disc)
+        # v1.0.0 compares the volume only after the two routes and reload.
+        # Current packages must already have compared it before the first unit.
+        if not shared:
+            comparison = read_comparison()
         check_player("interruption")
         invoke(portable, "interrupted-direct", "--direct", "--frames", "60", failure="run --prepare to repair")
+        if shared and comparison_path(setup, program, True).exists():
+            raise RuntimeError("Unexpected shared disc record before a successful preparation")
     name = "resumed" if args.interrupt else "cold"
     if args.concurrent:
         simultaneous_preparation([command(exe, "--prepare") for exe in (installed, portable)], root, name, program)
@@ -404,8 +421,8 @@ def main():
     slot = receipt.parent
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
-    comparison = disc_record(setup, program, disc)
-    preserve_preparation(slot, root / "initial-setup", (portable, installed))
+    comparison = read_comparison()
+    preserve_preparation(slot, root / "initial-setup", (portable, installed), shared=shared)
     verify_preparation(slot)
     sessions = []
     before = receipt.stat().st_mtime_ns
@@ -429,7 +446,7 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
-    preserve_preparation(slot, root / "repaired-setup", (portable, installed))
+    preserve_preparation(slot, root / "repaired-setup", (portable, installed), shared=shared)
     verify_preparation(slot)
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     if len(sessions) != 2 or set((data / "logs").glob("*.log")) != set(sessions):
