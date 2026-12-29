@@ -41,6 +41,11 @@ def laguna_cycles(*, legacy=False):
     return 22560841697 if legacy else 22560842075
 
 
+def legacy_race_cycles(workload):
+    """Keep the original recordings paired with their pre-1.0.0 checkpoint clocks."""
+    return 30022110767 if workload == "tsukuba" else laguna_cycles(legacy=True)
+
+
 def checkpoint_version(state):
     with state.open("rb") as stream:
         header = stream.read(12)
@@ -68,10 +73,42 @@ def laguna_recording(state, controls):
 
 
 def check_geometry(log, out, recording="pressure"):
-    gs = re.search(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M)
-    if not gs or hashlib.sha256(gs[0].encode()).hexdigest() != WORKLOADS[recording][0]:
+    reports = list(re.finditer(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M))
+    if len(reports) != 1 or hashlib.sha256(reports[0][0].encode()).hexdigest() != WORKLOADS[recording][0]:
         raise RuntimeError(f"Different primitive or GS register counts in {out}")
-    return int(gs[1])
+    return int(reports[0][1])
+
+
+def check_restored_ride(log, first, last, cycles, recording):
+    """Require one cardless restore and the intended controller input for the entire ride."""
+    from routes import PAL_DRIVE
+    pal = recording is None
+    program, mode = (EUROPE, "--pal") if pal else (USA, "--ntsc")
+    commands = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
+    args = commands[0].split() if len(commands) == 1 else []
+    frames = last - first
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            [a for a in args if a in ("--ntsc", "--pal")] != [mode] or
+            args.count("--load-state") != 1 or args[-1] == "--load-state" or
+            args[args.index("--load-state")+1].startswith("--") or args.count("--no-record") != 1 or
+            {"--save-state", "--memcard", "--record"}.intersection(args) or
+            "[mc] card" in log or "PS2_PAD_SCRIPT=" in log or "[state] quick load" in log or
+            args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != str(last) or
+            re.findall(r"^\[state\] loaded frame (.*)$", log, re.M) != [str(first)] or
+            re.findall(r"^\[ee\] stopped after (.*)$", log, re.M) !=
+            [f"{last} frames, {cycles} cycles: frame limit reached"] or
+            re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", log, re.M) !=
+            [f"{frames} new pictures in {frames} refreshes"]):
+        raise RuntimeError("Unexpected race checkpoint, card, clock or picture count")
+    if pal:
+        if ("--replay" in args or args.count("--press") != len(PAL_DRIVE) or
+                re.findall(r"--press (\S+)", commands[0]) != list(PAL_DRIVE)):
+            raise RuntimeError("Unexpected Tsukuba throttle or brake input")
+    elif ("--press" in args or args.count("--replay") != 1 or args[-1] == "--replay" or
+          args[args.index("--replay")+1] != recording.name or
+          re.findall(r"^\[replay\] same to the end: (.*)$", log, re.M) !=
+          [f"frames {first} to {last}, 36 checkpoints all equal"]):
+        raise RuntimeError("Expected the selected Laguna recording and all 36 matching checkpoints")
 
 
 def presentation_fault(stats, pictures):
@@ -157,12 +194,14 @@ def main():
         p.error(f"This benchmark requires {program}")
     if pal:
         from routes import PAL_DRIVE, presses
+        recording = None
         route = ["--route", "idle", *presses(PAL_DRIVE)]
-        first, last, cycles, height = 4290, 5090, 30022110767, 512
+        first, last, height = 4290, 5090, 512
     else:
         recording = laguna_recording(args.state, args.input)
         route = ["--replay", recording]
-        first, last, cycles, height = 4050, 4590, 22560841697, 448
+        first, last, height = 4050, 4590, 448
+    cycles = legacy_race_cycles(args.input)
     frames = last - first
     version = checkpoint_version(args.state)
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
@@ -255,9 +294,9 @@ def main():
         counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
         if not counts or (int(counts[1]), int(counts[2])) != (raster, decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
+        check_restored_ride(log, first, last, cycles, recording)
         if ("[video] requested 1280x720, SDL 1280x720, windowed" not in log or
-                f"[video] render 1x 640x{height}" not in log or f"[state] loaded frame {first}" not in log or
-                f"[ee] stopped after {last} frames, {cycles} cycles" not in log):
+                f"[video] render 1x 640x{height}" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
         print(result.stdout.strip(), flush=True)
         stats = json.loads((out / "timing.json").read_text())

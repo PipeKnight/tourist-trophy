@@ -14,7 +14,7 @@ from tools.check_install import (check_concurrent_logs, check_route, check_setup
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
-from tools.check_timing import checkpoint_version, laguna_recording
+from tools.check_timing import check_restored_ride, checkpoint_version, laguna_recording
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
@@ -933,6 +933,28 @@ class MenuAudio(unittest.TestCase):
 
 
 class Laguna(unittest.TestCase):
+    def test_restored_benchmark_rejects_mixed_sessions_and_inputs(self):
+        for pal in (False, True):
+            recording = None if pal else Path("laguna-pressure.inputs")
+            first, last, cycles = (4290, 5090, 30022110767) if pal else (4050, 4590, 22560841697)
+            program, mode = (desktop.EUROPE, "--pal") if pal else (desktop.USA, "--ntsc")
+            controls = "--press " + " --press ".join(PAL_DRIVE) if pal else "--replay laguna-pressure.inputs"
+            command = (f"[run] started with: ps2run {program} --disc test.iso {mode} --frames {last} "
+                       f"--load-state checkpoint.state {controls} --no-record\n")
+            load = f"[state] loaded frame {first}\n"
+            chain = "" if pal else "[replay] same to the end: frames 4050 to 4590, 36 checkpoints all equal\n"
+            pace = f"[pace] {last-first} new pictures in {last-first} refreshes (pace: off)\n"
+            stop = f"[ee] stopped after {last} frames, {cycles} cycles: frame limit reached\n"
+            log = command + load + chain + pace + stop
+            check_restored_ride(log, first, last, cycles, recording)
+            for bad in (command + log, log + stop, log + pace, log + load, log + "[mc] card in slot 2: qa.ps2\n",
+                        log.replace(str(cycles), str(cycles+1)), log.replace("frame limit reached", "missing code"),
+                        log.replace(controls, controls + " --press 4400:start:1"),
+                        log.replace("square", "cross") if pal else log.replace("36 checkpoints", "35 checkpoints"),
+                        log.replace("--press", "--replay") if pal else log.replace("pressure", "wheel")):
+                with self.subTest(pal=pal, log=bad), self.assertRaises(RuntimeError):
+                    check_restored_ride(bad, first, last, cycles, recording)
+
     def test_recordings_have_identical_controls_and_complete_checkpoints(self):
         for controls in ("pressure", "wheel"):
             recordings = []

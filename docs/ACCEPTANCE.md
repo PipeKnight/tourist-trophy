@@ -1743,6 +1743,12 @@ not imply original playback speed.
 
 ### Reproducing the hardware check
 
+The recordings, PCM and graphics counters for this benchmark describe
+pre-1.0.0 installations. A v12 checkpoint alone does not identify which
+EE arithmetic produced it. Keep new recordings separate until two
+independent boots match on the sampled controls, all 36 checks on Laguna,
+guest cycles, restored pictures, audio and graphics counters.
+
 Use the source checkout matching the package. Prepare one retail v1.00
 disc normally. Set `CXX` to the compiler used by the installer and point
 `slot` at its fresh `cache/setup/<id>` folder containing `ready.json`.

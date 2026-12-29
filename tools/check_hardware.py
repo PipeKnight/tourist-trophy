@@ -11,7 +11,8 @@ import tempfile
 import wave
 
 from check_install import verify_preparation
-from check_timing import CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, checkpoint_version, laguna_recording
+from check_timing import (CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, check_restored_ride,
+                          checkpoint_version, laguna_recording, legacy_race_cycles)
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid
 from probe import check_compiler
 from routes import PAL_DRIVE, presses
@@ -49,8 +50,8 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     """Compare direct sampling after reload with uninterrupted predecoded gameplay."""
     pal = workload == "tsukuba"
     state = reference / "checkpoint.state"
-    route = (["--route", "idle", *presses(PAL_DRIVE)] if pal else
-             ["--replay", laguna_recording(state, workload)])
+    recording = None if pal else laguna_recording(state, workload)
+    route = ["--route", "idle", *presses(PAL_DRIVE)] if pal else ["--replay", recording]
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                              runner, disc, stage, "--desktop", *route, "--resume", state,
                              "--frames", str(last), "--every", str(step), "--cache", stage / "vu",
@@ -60,13 +61,15 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
     log = (out / "boot.log").read_text(errors="replace")
     check_adapter(log, api, adapter)
+    check_restored_ride(log, first, last, legacy_race_cycles(workload), recording)
     check_geometry(log, out, workload)
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
     counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
-    if (not counts or (int(counts[1]), int(counts[2])) != (WORKLOADS[workload][2], 0) or
-            f"[state] loaded frame {first}" not in log.splitlines()):
+    if not counts or (int(counts[1]), int(counts[2])) != (WORKLOADS[workload][2], 0):
         raise RuntimeError(f"Expected direct texture sampling from the checkpoint: {out}")
     frames = range((first // step + 1) * step, last + 1, step)
+    if sorted(p.name for p in out.glob("frame_*.ppm")) != [f"frame_{i:05d}.ppm" for i in frames]:
+        raise RuntimeError(f"Unexpected set of restored pictures: {out}")
     for frame in frames:
         name = f"frame_{frame:05d}.ppm"
         if fingerprint(reference / name) != fingerprint(out / name):
