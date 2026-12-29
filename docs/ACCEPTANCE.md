@@ -221,6 +221,14 @@ original checklist link. Results below identify the build tested.
   candidate's graphics preference handler. Recalculating the four slot
   names from the installed inputs matched each name. Substituting only
   the other version of `translate.py` changed each key.
+- [x] **Apple Silicon update from v1.0.0, December 29:**
+  [The macOS 15.8.3 run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52466660650/job/162315368027)
+  compared the release and `5b05db4` on both synthetic discs. All four
+  installations and three disc records survived eight direct starts,
+  six startup loads, ten live loads and 16 launcher exit checks.
+  Four clean setup controls passed. The release marked all 12 faulty
+  preparations ready; the candidate rejected all 12. This covers the
+  packaged installers. Retail preparation and racing on a Mac remain open.
 - [x] **Windows launch with unusable standard input, December 29:**
   [The portable Python comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52458652470/job/162281931346)
   used both regions, the published v1.0.0 files and the `5b05db4` QA
@@ -2121,6 +2129,19 @@ Immediate and record the missing mode. Review the saved pictures for
 motion, speed, braking and the timer. The tool uses a private copy of
 the VU cache, no player card, a fresh race and a direct-sampling reload
 before timing both presenters. Keep the output private.
+
+Timed hardware checks require both continuity and original game speed.
+For a separate benchmark use `check_timing.py --require-continuity
+--require-speed` with the selected matrix. Each option controls its own
+exit criterion. The speed check compares elapsed wall time with the
+number of measured intervals divided by 60 (US) or 50 (Europe). I use
+a 1% tolerance in either direction, excluding the first refresh that
+starts the clock. The timed movie check uses the same limit. Motegi
+checks the whole session and the race timer segment separately.
+The UHD 770 performance target of 40 FPS remains a separate measurement.
+For example, the archived 539 intervals in 11.01738 seconds on Intel
+DX12 averaged 48.92 FPS with continuous audio but missed the 60 Hz target.
+
 For a shared GPU, `--captures-only` replaces the timed runs with a second
 reload using predecoded textures. Both reloads must match the continuous
 ride's native pictures and PCM. The checker reads the original capture
@@ -2128,6 +2149,13 @@ manifests and verifies the sampling flags and dispatch counts. With
 `SDL_VIDEODRIVER=dummy`, the US virtual controller boot uses the SDL
 presenter and still requires the selected hardware GPU for rendering. Record
 frame pacing and device audio separately on a machine reserved for timing.
+On December 29 the [90-test suite](https://github.com/PipeKnight/tourist-trophy/actions/runs/52467537477/job/162311084415)
+checked the presenter choice. I also rechecked two Linux pressure boots
+and two wheel boots on hardware Vulkan with SDL presentation. Each
+matched 153 pictures against its manifest and 432,000 stereo frames
+against the corresponding continuous race reference. Pressure had four
+virtual input transitions and wheel had eleven.
+
 For USA, add `--wheel` to use the virtual wheel and independent pedal
 axes on the continuous ride and the matching steering recording on
 reload and in the timed matrix. The PAL route has no wheel recording.

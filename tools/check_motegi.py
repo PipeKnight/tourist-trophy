@@ -9,7 +9,8 @@ import re
 import struct
 import wave
 
-from check_timing import capture_flags, check_timed_outputs, interruptions, native_captures, presentation_fault
+from check_timing import (capture_flags, check_timed_outputs, interruptions, native_captures,
+                          presentation_fault, speed_fault)
 from probe import check_frame_halt, verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
@@ -200,8 +201,13 @@ def check(folder, warm=False, playback=None, captures=False):
                  "compiled vector programs from" not in log):
         raise RuntimeError("Expected full reuse of the Motegi vector cache")
     faults = interruptions(stats)
+    for label, count, elapsed in (("whole run", stats["intervals"], stats["wall_s"]),
+                                  ("race timer", len(wall), sum(wall) / 1000)):
+        speed = speed_fault(count, elapsed, hz)
+        if speed:
+            faults.append(f"{label}: {speed}")
     if faults:
-        raise RuntimeError(f"Playback interrupted during boot, race, replay or save: {', '.join(faults)}")
+        raise RuntimeError(f"Timing or playback faults during boot, race, replay or save: {', '.join(faults)}")
 
 
 if __name__ == "__main__":

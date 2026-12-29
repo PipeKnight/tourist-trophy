@@ -18,13 +18,30 @@ from tools.check_install import (check_concurrent_logs, check_play_settings, che
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
 from tools.check_timing import (check_geometry, check_race_display, check_restored_ride, checkpoint_version, laguna_recording,
-                                native_captures, race_dispatches, race_reference)
+                                native_captures, race_dispatches, race_reference, speed_fault)
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
 
 
 class PackageEntries(unittest.TestCase):
+    def test_guest_time_uses_measured_intervals_and_both_speed_limits(self):
+        for hz in (50, 60):
+            for elapsed in (9.9, 10, 10.1):
+                self.assertIsNone(speed_fault(hz * 10, elapsed, hz))
+            for elapsed in (9.89999, 10.10001):
+                self.assertIn("guest seconds", speed_fault(hz * 10, elapsed, hz))
+            for elapsed in (0, -1, float("inf"), float("nan")):
+                with self.assertRaises(RuntimeError):
+                    speed_fault(hz * 10, elapsed, hz)
+        # A smooth 49 FPS Laguna or 44 FPS Tsukuba still runs slowly.
+        for intervals, wall, hz, ok in ((539, 9.00285, 60, True), (539, 10.99924, 60, False),
+                                        (799, 16.05588, 50, True), (799, 18.12227, 50, False),
+                                        (2759, 45.98425, 60, True), (2299, 47.60433, 50, False),
+                                        (18839, 313.97920, 60, True), (16649, 338.70798, 50, False)):
+            with self.subTest(intervals=intervals, wall=wall):
+                self.assertEqual(speed_fault(intervals, wall, hz) is None, ok)
+
     def test_timed_display_requires_one_matching_mode_and_frame_cap(self):
         for api, name in (("vulkan", "Vulkan"), ("dx12", "Direct3D 12"), ("metal", "Metal")):
             adapter = f"[gpu] Device One on {name}\n"

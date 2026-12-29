@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 import wave
 
-from check_timing import capture_flags, check_timed_outputs, interruptions, native_captures, presentation_fault
+from check_timing import (capture_flags, check_timed_outputs, interruptions, native_captures,
+                          presentation_fault, speed_fault)
 from probe import verify
 from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
@@ -266,8 +267,12 @@ def movie(folder, *, software=False, legacy=False):
                    for frame, _, _, heard_ms in anchors]
         report["present_range_ms"] = round((max(offsets) - min(offsets)) / 3_000_000, 3)
         print(f"Device vs presentation return drift range {report['present_range_ms']:.3f} ms")
+    speed = speed_fault(stats["intervals"], stats["wall_s"], hz)
+    if speed:
+        report["speed_fault"] = speed
+        print("Outside original speed:", speed)
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
-    if drift or interruptions(stats) or stats["chip_sha256"] != CHIP[program]:
+    if speed or drift or interruptions(stats) or stats["chip_sha256"] != CHIP[program]:
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
 

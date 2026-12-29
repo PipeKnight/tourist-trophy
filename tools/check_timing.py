@@ -293,6 +293,16 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
     return name
 
 
+def speed_fault(intervals, wall_s, hz):
+    """Compare measured frame intervals with guest time, independent of audio stretching."""
+    if intervals <= 0 or hz not in (50, 60) or not 0 < wall_s < float("inf"):
+        raise RuntimeError("Invalid elapsed time, interval count or refresh rate")
+    # FrameLog reports hundredths of a millisecond. Use integral microseconds
+    # so both boundaries of the 1% elapsed-time tolerance are inclusive.
+    if not 990000 * intervals <= round(wall_s * 1000000) * hz <= 1010000 * intervals:
+        return f"{intervals / hz:.5f} guest seconds in {wall_s:.5f} wall seconds at {hz} Hz"
+
+
 def interruptions(stats):
     """Include actual audio output, even if a stopped callback never counted an underrun."""
     failures = [k for k in ("underruns", "drops", "discarded_s", "over100", "present_over100") if stats[k]]
@@ -320,6 +330,8 @@ def main():
     p.add_argument("--legacy", action="store_true", help="checkpoint saved before the 1.0.0 EE and SPU2 changes")
     p.add_argument("--require-continuity", action="store_true",
                    help="finish the matrix, then fail on audio loss or frame/present gaps over 100 ms")
+    p.add_argument("--require-speed", action="store_true",
+                   help="fail if elapsed time differs from the original rate by more than 1%%")
     devices = p.add_mutually_exclusive_group()
     devices.add_argument("--devices", nargs="+", choices=("low", "high"), default=["low", "high"])
     devices.add_argument("--adapter", help="require this substring in the selected GPU name")
@@ -385,6 +397,7 @@ def main():
     columns = None
     built = {}
     interrupted_runs = []
+    speed_failures = []
     output_failures = []
     for number, phase, (device, api, presenter, mode, sampling, quick) in trials:
         run = f"{number}-{device}-{api}-{presenter}-{mode}-{sampling}-{phase}"
@@ -472,6 +485,9 @@ def main():
         faults = interruptions(stats)
         if faults:
             interrupted_runs.append(f"{run} ({out.name}): {', '.join(faults)}")
+        speed = speed_fault(stats["intervals"], stats["wall_s"], 50 if pal else 60)
+        if speed:
+            speed_failures.append(f"{run} ({out.name}): {speed}")
         report = stage / "results.csv"
         record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=not quick,
                       checkpoint_version=version, legacy=args.legacy, cycles=reference.cycles,
@@ -493,7 +509,9 @@ def main():
         print("Presentation failures:\n" + "\n".join(output_failures))
     if interrupted_runs:
         print("Continuity failures:\n" + "\n".join(interrupted_runs))
-    if output_failures or (args.require_continuity and interrupted_runs):
+    if speed_failures:
+        print("Outside original speed:\n" + "\n".join(speed_failures))
+    if output_failures or (args.require_continuity and interrupted_runs) or (args.require_speed and speed_failures):
         raise SystemExit(1)
 
 

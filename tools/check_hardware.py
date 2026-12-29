@@ -184,7 +184,7 @@ def main():
                               *(["--legacy"] if args.legacy else []),
                              *(["--low-power"] if args.low_power else []),
                              "--single-scale", "--rounds", "1", "--modes", *args.modes,
-                             "--require-continuity"], env=env)
+                              "--require-continuity", "--require-speed"], env=env)
     if not valid(slot) or fingerprint(slot / "ready.json") != receipt:
         raise RuntimeError("The installed build changed during the benchmark")
     result.check_returncode()
