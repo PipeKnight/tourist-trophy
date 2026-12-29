@@ -45,6 +45,8 @@ I test with programs that press the buttons, on Linux with an NVIDIA card.
 
 - **The start on Windows:** the same start, with an input that cannot be used, fails with the old program and works with the new one. I tried that on Windows 11 with a stand-in for the game, not through RecompLauncher itself.
 - **Slow starts:** the opening shows the same pictures with and without the change, at 1x and at 2x, and also when I slow the transfers down on purpose. The real fault came up once more while I tested: 1.0.0 crawled, and the new version changed over and kept its speed.
+- **No usable sound driver:** both discs start and show the opening, where 1.0.0 closes at once.
+- **Updating from 1.0.0, both discs:** memory card, keys, quick saves and settings were unchanged after the setup.
 - **The older shader compiler:** the change is not tested on such a computer.
 
 **With 1.0.0:**

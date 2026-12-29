@@ -10,7 +10,10 @@ tools. On Windows 11, without game data, the old EXE failed when its own input w
 **No sound driver.** When SDL finds no usable sound driver, for example with an `SDL_AUDIODRIVER` it does not know, 1.0.0 does not start.
 [sound-driver.patch](../patches/sound-driver.patch) comes unchanged from my Battle Gear 3 port, [silent-clock.patch](../patches/silent-clock.patch) from Rumble Racing. The game now starts
 without sound and says so in the log, and a wait that ended a little early no longer makes the clock run fast without a sound device.
-`ps2startsdltest` and `ps2frameclocktest` check both without a disc.
+`ps2startsdltest` and `ps2frameclocktest` check both without a disc. With both discs 1.0.0 ends at once with such a driver, and this version, started beside it, opens its
+window and shows the opening; it closes normally.
+
+**Trial build, 29 December 2026.** Over a finished 1.0.0 the setup passes with both discs and leaves the 31 (American) and 13 (European) player files unchanged. The runtime check passes.
 
 **Starts that stay at about one picture a second.** Seen on Linux with an NVIDIA card that other programs use as well. The card's memory
 that the processor writes to directly can become very slow for one whole run: 87 % of the time went into the one copy of `ps2 submit`.
