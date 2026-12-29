@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import wave
 
 root = Path(__file__).resolve().parents[1]
 work = root / "local"
@@ -94,3 +95,112 @@ for axis in (False,True):
     run("discard",axis=axis,overlap=True,corrected=True)
     run("control",axis=axis,overlap=False,corrected=True)
 print("Virtual SDL only. No timing inference about physical controller enumeration.")
+
+# Use the release source again, without the scripted hold correction. Keep
+# the inputs identical and change only the location of two 620 ms delays.
+# Threads sample the script asynchronously, so use nonoverlapping holds and
+# match the measured stall to the observed frame, not the scheduled instant.
+injected = original
+for before, after in (
+    (b"void open_pad(int device) {", b"""
+void test_delay(const char *point) {
+    static int next = 0;
+    const auto frame = ps2::frames_run();
+    if (next == 2 || frame < (next ? 126 : 42) || !std::getenv(point)) return;
+    ++next;
+    std::fprintf(stderr, "[probe] %s at %llu\\n", point, static_cast<unsigned long long>(frame));
+    SDL_Delay(620);
+}
+void open_pad(int device) {"""),
+    (b"g_pads[port] = SDL_GameControllerOpen(device);",
+     b'test_delay("QA_OPEN"); g_pads[port] = SDL_GameControllerOpen(device);'),
+    (close, b'test_delay("QA_CLOSE"); ' + close),
+    (b"const bool got = SDL_PollEvent(&e) != 0;",
+     b'test_delay("QA_POLL"); const bool got = SDL_PollEvent(&e) != 0;'),
+    (b"const auto flip = log ? ps2::hitch::now_ns() : 0;\n    SDL_RenderPresent(g_renderer);",
+     b'const auto flip = log ? ps2::hitch::now_ns() : 0;\n    test_delay("QA_PRESENT"); SDL_RenderPresent(g_renderer);'),
+    # The sprite ELF has no SPU2 writes. Feed a nonzero test signal to the
+    # real pipe at the NTSC rate, before each post to the window thread.
+    (b"ps2::g_options.on_vblank = [] {", b"""ps2::g_options.on_vblank = [] {
+        std::int16_t block[64];
+        for (int i = 0; i < 64; ++i) block[i] = i < 32 ? 600 : -600;
+        for (int i = 0; i < 25; ++i) queue_audio(block, 32);"""),
+):
+    assert injected.count(before) == 1, before
+    injected = injected.replace(before, after)
+window.write_bytes(injected)
+subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+patterns = {
+    "QA_POLL": r"SDL_PollEvent took ([\d.]+) ms",
+    "QA_CLOSE": r"handling the event of type 0x654 took ([\d.]+) ms",
+    "QA_OPEN": r"handling the event of type 0x653 took ([\d.]+) ms",
+    "QA_PRESENT": r"SDL upload [\d.]+ ms, draw [\d.]+ ms, present ([\d.]+) ms",
+}
+
+
+def threaded(point):
+    out = work / point
+    out.mkdir()
+    script = out / "pad.txt"
+    script.write_text("1 plug 0\n30 button 0 a 4\n42 unplug 0\n54 plug 0\n70 button 0 a 4\n"
+                      "126 unplug 0\n138 plug 0\n154 button 0 a 4\n")
+    env = {k:v for k,v in os.environ.items() if not k.startswith(("GT4_", "PS2_", "QA_"))}
+    env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
+               PS2_NO_LOG_COPY="1", PS2_GS="cpu", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
+               PS2_PAD_PROFILE="classic", PS2_PAD_SCRIPT=str(script), PS2_PAD_LOG="1",
+               PS2_SDL_RENDERER="1", PS2_FRAME_LOG="frames.txt", PS2_HITCH_LOG="60",
+               PS2_WHEEL_FFB="off", PS2_NO_BEEP="1", PS2_SCALE="1", PS2_AUDIO_PUSHLOG="push.txt",
+               PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+    if point in patterns:
+        env[point] = "1"
+    shutil.copyfile(work/"game"/desktop.PROGRAM, out/desktop.PROGRAM)
+    result = subprocess.run([work/"build"/desktop.RUNNER, desktop.PROGRAM, "--window", "--ntsc",
+                             "--frames", "204", "--no-record", "--game-dir", out, "--quick-dir", out],
+                            cwd=out, env=env, timeout=40, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    log = result.stdout.decode(errors="replace")
+    print(point, "\n".join(l for l in log.splitlines() if l.startswith(
+          ("[probe]", "[pad]", "[hitch]", "[ee] stopped", "[audio] the device", "[audio] the sound ran dry"))))
+    assert not result.returncode and f"204 frames, {ntsc_cycles(204)} cycles: frame limit reached" in log
+    assert re.findall(r"^\[pad\] ps2run virtual controller 0 (.*?) port 1$",log,re.M) == [
+        "(virtual) in", "unplugged from"] * 2 + ["(virtual) in"]
+    with (out/"frames.txt").open() as stream:
+        rows = list(csv.DictReader(stream,delimiter=" "))
+    assert [int(r["frame"]) for r in rows] == list(range(2,205))
+    gaps = [(int(r["frame"]),float(r["wall_ms"]),float(r["wait_window_ms"]),float(r["wait_sound_ms"]))
+            for r in rows if float(r["wall_ms"]) > 100]
+    delays = {name:[float(t) for t in re.findall(pattern,log) if float(t) > 440]
+              for name,pattern in patterns.items()}
+    at = [int(f) for f in re.findall(rf"^\[probe\] {point} at (\d+)$",log,re.M)]
+    audio, = re.findall(r"queue ran dry (\d+) times \(about ([\d.]+) s .*?\), (\d+) samples dropped",log)
+    pushes = [int(row.split()[3]) for row in (out/"push.txt").read_text().splitlines() if row.split()[1]=="32"]
+    assert pushes == [f for f in range(1,205) for _ in range(25)]
+    sizes = []
+    for tap in ("mixed", "heard"):
+        with wave.open(str(out/(tap+".wav"))) as stream:
+            assert (stream.getframerate(),stream.getnchannels(),stream.getsampwidth()) == (48000,2,2)
+            data = stream.readframes(stream.getnframes())
+            assert len(data)==stream.getnframes()*4 and any(data)
+            sizes.append(len(data)//4)
+    silence = (sizes[1]-sizes[0])/48000
+    print("Threaded",point,"gaps (frame/wall/window/sound)",gaps,"delays",delays,"audio",audio,
+          "mixed/heard",sizes,"missing seconds",silence)
+    assert abs(silence-float(audio[1])) <= .006 and int(audio[2])==0
+    assert all(len(times)==(2 if point==name else 0) for name,times in delays.items())
+    if point in patterns:
+        assert len(at)==2 and 42<=at[0]<90 and 126<=at[1]<180
+        for frame in at:
+            assert any(frame<=f<=frame+6 and wall>400 and wait>400 for f,wall,wait,_ in gaps)
+        assert int(audio[0])==2 and silence>0
+    else:
+        assert not gaps and not at and int(audio[0])==0 and silence==0
+
+
+failures = []
+for mode in ("control-before", *patterns, "control-after"):
+    try:
+        threaded(mode)
+    except AssertionError as err:
+        print(mode, "failed:", repr(err))
+        failures.append(mode)
+assert not failures, failures
+print("Six threaded runs, 5100 synthetic audio batches per run; dummy devices only")
