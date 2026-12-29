@@ -36,6 +36,11 @@ CONTINUOUS_PCM = {
 }
 
 
+def laguna_cycles(*, legacy=False):
+    """EE stop for the nine seconds following the Laguna 4050 checkpoint."""
+    return 22560841697 if legacy else 22560842075
+
+
 def checkpoint_version(state):
     with state.open("rb") as stream:
         header = stream.read(12)

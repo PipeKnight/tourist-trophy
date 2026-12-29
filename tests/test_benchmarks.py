@@ -13,13 +13,37 @@ from tools import desktop  # make the standalone tool imports available
 from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
-from tools import check_motegi, check_movie, check_quick_saves, check_resume_input, check_upgrade
+from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
 
 
 class PackageEntries(unittest.TestCase):
+    def test_race_audio_requires_one_unambiguous_route_and_clock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with wave.open(str(folder / "chip.wav"), "wb") as wav:
+                wav.setparams((2, 2, 48000, 0, "NONE", ""))
+                wav.writeframes(bytes(9 * 48000 * 4))
+            log = folder / "boot.log"
+            for legacy, cycles in ((True, 22560841697), (False, 22560842075)):
+                text = ("[run] started with: ps2run SCUS_975.02 --ntsc --load-state checkpoint.state "
+                        "--press 4100:cross:480 --no-record\n[state] loaded frame 4050\n"
+                        "[pace] 540 new pictures in 540 refreshes\n"
+                        f"[ee] stopped after 4590 frames, {cycles} cycles: frame limit reached\n")
+                log.write_text(text)
+                presses = ["4100:cross:480"]
+                self.assertEqual(len(check_race_audio.capture(folder, presses, legacy=legacy)), 864000)
+                with self.assertRaises(RuntimeError):
+                    check_race_audio.capture(folder, presses, legacy=not legacy)
+                for bad in (text + text, text.replace("4050", "40500"), text.replace("540 new", "539 new"),
+                            text.replace("cross", "square"), text.replace("--ntsc", "--ntsc --memcard card.ps2"),
+                            text.replace("frame limit reached", "window closed"), text + "[mc] card in slot 2: x\n"):
+                    log.write_text(bad)
+                    with self.assertRaises(RuntimeError):
+                        check_race_audio.capture(folder, presses, legacy=legacy)
+
     def test_resume_playback_uses_saved_clock_and_exact_capture_set(self):
         for program, start, step, old, current in (
                 (desktop.USA, 4050, 800, 21086281697, 21086282075),

@@ -10,7 +10,7 @@ platform does not certify the other. These are development results.
 
 ## What remains before the two-region release
 
-**The two-region release is live; acceptance remains open.**
+**Version 1.0.0 is live for both regions; acceptance remains open.**
 [v0.1.1](https://github.com/PipeKnight/tourist-trophy/releases/tag/v0.1.1)
 shipped on December 24 from `451f705`. The heading above preserves the
 original checklist link. Results below identify the build tested.
@@ -19,6 +19,12 @@ original checklist link. Results below identify the build tested.
   published December 28 at 16:41 UTC from `9ab1e10`. On December 29
   I matched the six release asset digests and the published `SHA256SUMS`
   to the [attested main run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52297527740/job/161747343803).
+  An [independent download check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52418406047/job/162147812977)
+  compared all six downloads byte for byte with that run and checked all
+  six entries in `SHA256SUMS`. It also rebuilt the later runtime from
+  82 patches and matched all 249 files to the three `9b699e4` packages.
+  The only changes to the runtime archive were `CMakeLists.txt`,
+  `gpu.cpp`, the new `slow_uploads.hpp` and its test `slow_uploads.cpp`.
   The separate [tag build](https://github.com/PipeKnight/tourist-trophy/actions/runs/52339399026)
   received no Mac runner and skipped combined verification. None of its
   outputs were needed to establish the origin of the release.
@@ -2570,6 +2576,13 @@ The first track added 68 VU programs in seven files, the second added
 eight in three more files and an independent one-frame CPU run loaded
 all 76 at 5,898,243 cycles. The installation receipt and library hashes
 passed. The two preparations used separate caches.
+
+The independent US warm-up also finished on December 28 with an empty
+cache on the same Vulkan adapter. Laguna produced 4,494 pictures in
+4,500 refreshes, Motegi 6,894 in 6,900. The two tracks compiled 69 and
+six programs respectively. CPU reload found all 75. All three cycle
+counts matched the earlier US preparation. A separate cold package
+build for `485a9da` was cancelled in the queue before compilation.
 
 The US AppRun preparation with `9ab1e10` produced a second runner and
 matched the earlier US cycles above. It showed 4,494 and 6,894 pictures,
@@ -6112,11 +6125,10 @@ cloud synchronization.
 The new schema asks what Play opens after setup. Windows only displays
 the picker with zero arguments. The Mac executable forwards the full
 argument list to AppRun, where the pickers also require zero arguments.
-The development profile adds `start.opens: "game"` alongside the
-existing `--direct` command. The rest of the profile matches the
-published ZIP. Local validation against the December 26 schema passed.
-This change has no effect on the live score until a new package is
-listed. There was no repeat client installation or cloud transfer.
+The v1.0.0 profile added `start.opens: "game"` alongside the existing
+`--direct` command. The rest of the profile matches the v0.1.1 ZIP.
+Local validation against the December 26 schema passed. Straight to
+Game appeared on the live v1.0.0 card.
 
 **December 28, v0.1.1.** The current [launcher guide](https://github.com/elripalda/RecompLauncher/blob/0ed72bb1827c3217542b5a9f3fdb5f2317ded29a/docs/DEVELOPERS.md#L38-L48)
 calls all four rows supplied by the release “Full Support”. The guide
