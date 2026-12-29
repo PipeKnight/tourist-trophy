@@ -1,0 +1,18 @@
+Offer SDL call timing for an individual play session. Leave setup alone.
+
+diff --git a/tools/desktop.py b/tools/desktop.py
+--- a/tools/desktop.py
++++ b/tools/desktop.py
+@@ -474,4 +474,6 @@
+     if args.presentation == "sdl":
+         env["PS2_SDL_RENDERER"] = "1"
++    if args.sdl_timing:
++        env["PS2_SDL_TIMING"] = "1"
+     program = program_in(slot / "game")
+     quick = data / program if program == EUROPE else data
+@@ -518,3 +520,5 @@
+     p.add_argument("--presentation", choices=("standard", "sdl"), default="standard")
++    p.add_argument("--sdl-timing", action="store_true",
++                   help="Log slow SDL calls during play without enabling full frame tracing")
+     p.add_argument("--quick-start", action="store_true",
+                    help="Defer unused 1x–4x shaders until the first manual resolution change")

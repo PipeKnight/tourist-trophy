@@ -1,12 +1,14 @@
 """Use disposable builds to separate SDL reconnect, delayed removal and stale scripted releases."""
 import csv
 from hashlib import sha256
+import importlib.util
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from unittest.mock import patch as mock_patch
 import wave
 
 root = Path(__file__).resolve().parents[1]
@@ -266,6 +268,49 @@ def threaded(point, trace, *, trial=False):
         assert not gaps and not at and int(audio[0])==0 and silence==0
 
 
+def launch_checks():
+    """Run the release parser and play path with a prepared sprite, bypassing disc preparation only."""
+    folder = work/"launch"
+    (folder/"tools").mkdir(parents=True)
+    source = folder/"tools/desktop.py"
+    source.write_bytes(Path(desktop.__file__).read_bytes())
+    launcher_patch = root/"tests/sdl-launch.patch"
+    subprocess.run([*apply,launcher_patch],cwd=folder,env=env,check=True)
+    spec = importlib.util.spec_from_file_location("trial_launcher",source)
+    trial = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trial)
+    print("Trial launcher",sha256(source.read_bytes()).hexdigest())
+    subprocess.run([*apply,"--reverse",launcher_patch],cwd=folder,env=env,check=True)
+    assert source.read_bytes()==Path(desktop.__file__).read_bytes()
+    disc = folder/"blank.iso"
+    disc.write_bytes(bytes(17*2048))
+    compiler = Path(shutil.which("clang++")).absolute()
+    poisoned = dict(PS2_HITCH_LOG="60", PS2_PRESENT_LOG="unexpected.txt", PS2_SDL_TIMING="1",
+                    PS2_GPU_SUBMIT_THREAD="1", PS2_PAD_SCRIPT="invalid.txt", GT4_DATA="bad",
+                    QA_POLL="1", SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy")
+    for label,app,enabled in (("released",desktop,False),("opt-in",trial,True),("default",trial,False)):
+        data = folder/label
+        args = ["desktop.py","--direct","--disc",str(disc),"--data-dir",str(data),"--api","software",
+                "--presentation","sdl","--frames","204","--no-card","--scale","1","--quick-start"]
+        if enabled:
+            args.append("--sdl-timing")
+        with (mock_patch.dict(os.environ,poisoned), mock_patch.object(sys,"argv",args),
+              mock_patch.object(app,"setup_locked",return_value=(work,compiler)),
+              mock_patch.object(app,"known_disc",return_value=None)):
+            app.main()
+        log, = (data/"logs").glob("*.log")
+        text = log.read_text(errors="replace")
+        variables, = re.findall(r"^\[env\] PS2_ variables set: (.*)$",text,re.M)
+        assert not any(key+"=" in variables for key in poisoned if key.startswith(("GT4_","PS2_"))
+                       and key!="PS2_SDL_TIMING"),variables
+        assert ("PS2_SDL_TIMING=1" in variables)==enabled and "[hitch] frame " not in text
+        assert "[window] presenting through SDL" in text and "PS2_SDL_RENDERER=1" in variables
+        assert text.count("[probe] QA_POLL at ")==2 and f"204 frames, {ntsc_cycles(204)} cycles:" in text
+        times = re.findall(patterns["QA_POLL"],text)
+        assert len(times)==(2 if enabled else 0) and all(float(t)>440 for t in times),times
+        print("Launcher",label,"two delays, SDL poll reports",times,"full tracing off")
+
+
 failures = []
 for trial in (False, True):
     window.write_bytes(inject(trial_source if trial else original))
@@ -280,3 +325,4 @@ for trial in (False, True):
                 failures.append((trial,trace,mode))
 assert not failures, failures
 print("60 threaded runs, 5100 synthetic audio batches per run; dummy devices only")
+launch_checks()
