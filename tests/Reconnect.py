@@ -115,8 +115,8 @@ void open_pad(int device) {"""),
     (b"g_pads[port] = SDL_GameControllerOpen(device);",
      b'test_delay("QA_OPEN"); g_pads[port] = SDL_GameControllerOpen(device);'),
     (close, b'test_delay("QA_CLOSE"); ' + close),
-    (b"const bool got = SDL_PollEvent(&e) != 0;",
-     b'test_delay("QA_POLL"); const bool got = SDL_PollEvent(&e) != 0;'),
+    (b"const EventTimer event_timer{e.type};",
+     b'const EventTimer event_timer{e.type};\n        if (e.type == SDL_CONTROLLERDEVICEREMOVED) test_delay("QA_HANDLER");'),
     (b"const auto flip = log ? ps2::hitch::now_ns() : 0;\n    SDL_RenderPresent(g_renderer);",
      b'const auto flip = log ? ps2::hitch::now_ns() : 0;\n    test_delay("QA_PRESENT"); SDL_RenderPresent(g_renderer);'),
     # The sprite ELF has no SPU2 writes. Feed a nonzero test signal to the
@@ -128,6 +128,9 @@ void open_pad(int device) {"""),
 ):
     assert injected.count(before) == 1, before
     injected = injected.replace(before, after)
+# Both the timed and untimed paths have to reach the same delay.
+assert injected.count(b"SDL_PollEvent(&e)") == 2
+injected = injected.replace(b"SDL_PollEvent(&e)", b'(test_delay("QA_POLL"), SDL_PollEvent(&e))')
 window.write_bytes(injected)
 subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
 patterns = {
@@ -138,8 +141,8 @@ patterns = {
 }
 
 
-def threaded(point):
-    out = work / point
+def threaded(point, trace, *, trial=False):
+    out = work / (("trial-" if trial else "release-") + trace + "-" + point)
     out.mkdir()
     script = out / "pad.txt"
     script.write_text("1 plug 0\n30 button 0 a 4\n42 unplug 0\n54 plug 0\n70 button 0 a 4\n"
@@ -148,10 +151,17 @@ def threaded(point):
     env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
                PS2_NO_LOG_COPY="1", PS2_GS="cpu", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_PAD_PROFILE="classic", PS2_PAD_SCRIPT=str(script), PS2_PAD_LOG="1",
-               PS2_SDL_RENDERER="1", PS2_FRAME_LOG="frames.txt", PS2_HITCH_LOG="60",
+               PS2_SDL_RENDERER="1", PS2_FRAME_LOG="frames.txt",
                PS2_WHEEL_FFB="off", PS2_NO_BEEP="1", PS2_SCALE="1", PS2_AUDIO_PUSHLOG="push.txt",
                PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
-    if point in patterns:
+    if trace == "full":
+        env["PS2_HITCH_LOG"] = "60"
+    elif trace == "sdl":
+        env["PS2_SDL_TIMING"] = "1"
+    else:
+        assert trace == "off"
+    delayed = point in patterns or point == "QA_HANDLER"
+    if delayed:
         env[point] = "1"
     shutil.copyfile(work/"game"/desktop.PROGRAM, out/desktop.PROGRAM)
     result = subprocess.run([work/"build"/desktop.RUNNER, desktop.PROGRAM, "--window", "--ntsc",
@@ -182,11 +192,21 @@ def threaded(point):
             assert len(data)==stream.getnframes()*4 and any(data)
             sizes.append(len(data)//4)
     silence = (sizes[1]-sizes[0])/48000
-    print("Threaded",point,"gaps (frame/wall/window/sound)",gaps,"delays",delays,"audio",audio,
+    print("Threaded",out.name,"gaps (frame/wall/window/sound)",gaps,"delays",delays,"audio",audio,
           "mixed/heard",sizes,"missing seconds",silence)
     assert abs(silence-float(audio[1])) <= .006 and int(audio[2])==0
-    assert all(len(times)==(2 if point==name else 0) for name,times in delays.items())
-    if point in patterns:
+    if trace != "full":
+        assert "PS2_HITCH_LOG=" not in log and "[hitch] frame " not in log
+    expected = "QA_CLOSE" if point == "QA_HANDLER" else point
+    if trace == "off" or (trace == "sdl" and not trial and point != "QA_PRESENT"):
+        expected = None
+    assert all(len(times)==(2 if expected==name else 0) for name,times in delays.items())
+    # A slow removal event by itself cannot establish a slow close call.
+    for mode, call in (("QA_OPEN","Open"),("QA_CLOSE","Close")):
+        times = re.findall(rf"SDL_GameController{call} took ([\d.]+) ms", log)
+        assert len(times) == (2 if trial and trace != "off" and point == mode else 0), times
+        assert all(float(t) > 440 for t in times)
+    if delayed:
         assert len(at)==2 and 42<=at[0]<90 and 126<=at[1]<180
         for frame in at:
             assert any(frame<=f<=frame+6 and wall>400 and wait>400 for f,wall,wait,_ in gaps)
@@ -195,12 +215,56 @@ def threaded(point):
         assert not gaps and not at and int(audio[0])==0 and silence==0
 
 
+def event_timing(source):
+    """Exercise SDL diagnostics without changing the hitch flag used by GPU submission."""
+    at = source.index(b"// a new controller takes")
+    source = source[:at] + br'''static double event_limit_ms() {
+    return ps2::hitch::on() ? ps2::hitch::threshold_ms() / 3 : sdl_timing_limit();
+}
+
+struct PadCallTimer {
+    const char *name;
+    double limit = event_limit_ms();
+    ps2::hitch::Clock::time_point start = limit > 0 ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+    ~PadCallTimer() {
+        if (limit <= 0) return;
+        const double ms = ps2::hitch::ms_since(start);
+        if (ms > limit) std::fprintf(stderr, "[hitch] %s took %.1f ms\n", name, ms);
+    }
+};
+
+''' + source[at:]
+    for name in (b"Open", b"Close"):
+        if name == b"Open":
+            line = b'            test_delay("QA_OPEN"); g_pads[port] = SDL_GameControllerOpen(device);'
+        else:
+            line = b'        test_delay("QA_CLOSE"); SDL_GameControllerClose(pad);'
+        assert source.count(line) == 1
+        indent = line[:len(line) - len(line.lstrip())]
+        source = source.replace(line, indent + b'{\n' + indent +
+                                b'    const PadCallTimer timer{"SDL_GameController' + name + b'"};\n    ' +
+                                line + b'\n' + indent + b'}')
+    start = source.index(b"bool timed_poll_event(")
+    end = source.index(b"void poll()", start)
+    section = source[start:end]
+    assert section.count(b"ps2::hitch::on()") == 3 and section.count(b"ps2::hitch::threshold_ms() / 3") == 2
+    section = section.replace(b"ps2::hitch::on()", b"(event_limit_ms() > 0)")
+    section = section.replace(b"ps2::hitch::threshold_ms() / 3", b"event_limit_ms()")
+    return source[:start] + section + source[end:]
+
+
 failures = []
-for mode in ("control-before", *patterns, "control-after"):
-    try:
-        threaded(mode)
-    except AssertionError as err:
-        print(mode, "failed:", repr(err))
-        failures.append(mode)
+for trial in (False, True):
+    if trial:
+        window.write_bytes(event_timing(injected))
+        subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+    for trace in ("full","sdl","off"):
+        modes = ("control-before", *patterns, "QA_HANDLER", "control-after")
+        for mode in modes:
+            try:
+                threaded(mode, trace, trial=trial)
+            except AssertionError as err:
+                print(trial,trace,mode,"failed:",repr(err))
+                failures.append((trial,trace,mode))
 assert not failures, failures
-print("Six threaded runs, 5100 synthetic audio batches per run; dummy devices only")
+print("42 threaded runs, 5100 synthetic audio batches per run; dummy devices only")
