@@ -1,0 +1,39 @@
+name: Double controller reconnect on the released Windows runtime
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [tests/Reconnect.py, .github/workflows/reconnect.yml]
+permissions:
+  contents: read
+jobs:
+  reconnect:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+      CARGO_BUILD_JOBS: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Load the verified Windows package, toolchain and synthetic ELF
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --repo "$env:GITHUB_REPOSITORY" -p TouristTrophy-Windows-x64.exe
+          $launcher = (Get-Item TouristTrophy-Windows-x64.exe).FullName
+          if ((Get-FileHash $launcher).Hash -ne 'cd14250ffda9fc3baedbfe06fb2d9588c8f12d062a1e3c52f591211b6fda6834') { throw 'Wrong EXE' }
+          python -B tools/launcher_zip.py $launcher local/support
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tools = "$env:RUNNER_TEMP\tt-tools"
+          $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools -Launcher $launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [void][Reflection.Assembly]::LoadFile($launcher)
+          [ToolIntegrity]::Verify($tools)
+          $env:PATH = "$tools\llvm-mingw\bin;$tools\cmake\bin;$tools\ninja;$env:PATH"
+          python -uB tests/Reconnect.py
