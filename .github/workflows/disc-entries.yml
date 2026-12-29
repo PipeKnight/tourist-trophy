@@ -23,6 +23,7 @@ jobs:
       TEST_EXIT: ${{ contains(github.event.head_commit.message, '[exit]') }}
       TEST_SETUP_REPORTS: ${{ contains(github.event.head_commit.message, '[setup-reports]') }}
       TEST_STDIN: ${{ contains(github.event.head_commit.message, '[stdin]') }}
+      TEST_TRANSLATOR_PAIR: ${{ contains(github.event.head_commit.message, '[translator-pair]') }}
       PUBLIC_RECOVERY: ${{ contains(github.event.head_commit.message, '[public-recovery]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
@@ -63,6 +64,11 @@ jobs:
             test "$variant" = setup-reports
             variant=stdin
           fi
+          if [ "$TEST_TRANSLATOR_PAIR" = true ]; then
+            test "$variant" = stdin
+          fi
+          fetch_build() (
+          local variant=$1 directory=$2
           case "$variant-$RUNNER_OS" in
             previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
             previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
@@ -116,14 +122,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > packages.zip
           if [ "$RUNNER_OS" = macOS ]; then hash=(shasum -a 256); else hash=(sha256sum); fi
           echo "$digest  packages.zip" | "${hash[@]}" -c -
-          mkdir -p "local/$TEST_BUILD"
+          mkdir -p "local/$directory"
           if [ "$variant-$RUNNER_OS" = stdin-Windows ]; then
             gh api "repos/$GITHUB_REPOSITORY/contents/tests/test_stale_input.py?ref=889a9b4736d7ed14b8f3b3d99b21017270560f38" \
               -H 'Accept: application/vnd.github.raw+json' > local/test_stale_input.py
             echo '1cb81f2d42347a507354bd2b67dd9510b7c8272d3e2636492a158ddab69f5dd7  local/test_stale_input.py' | sha256sum -c -
           fi
-          python -m zipfile -e packages.zip "local/$TEST_BUILD"
-          cd "local/$TEST_BUILD"
+          python -m zipfile -e packages.zip "local/$directory"
+          cd "local/$directory"
           "${hash[@]}" -c SHA256SUMS
           if [ "$TEST_BUILD" != previous ]; then
             echo "QA build $source has no release attestations"
@@ -134,6 +140,11 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/host-tools.yml" \
               --source-digest 68677cd2c11b312fb7f641f12452f0352f5c650c --source-ref refs/heads/main
           done
+          )
+          fetch_build "$variant" "$TEST_BUILD"
+          if [ "$TEST_TRANSLATOR_PAIR" = true ]; then
+            fetch_build setup-reports prior
+          fi
       - name: Pin the retail installation checker for v1.0.0
         if: env.PUBLIC_RECOVERY == 'true'
         uses: actions/checkout@v7
@@ -142,7 +153,7 @@ jobs:
           path: local/qa
           persist-credentials: false
       - name: Match the published release assets and verify their provenance
-        if: contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true' || env.TEST_EXIT == 'true'
+        if: env.TEST_TRANSLATOR_PAIR != 'true' && (contains(github.event.head_commit.message, '[released-update]') || env.PUBLIC_RECOVERY == 'true' || env.TEST_EXIT == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -uB tests/ReleasedUpdate.py fetch
@@ -154,6 +165,8 @@ jobs:
           if [ "$PUBLIC_RECOVERY" = true ]; then
             test "$TEST_BUILD" = regional
             dirs=("$PWD/local/released")
+          elif [ "$TEST_TRANSLATOR_PAIR" = true ]; then
+            dirs+=("$PWD/local/prior")
           elif [ "${{ contains(github.event.head_commit.message, '[released-update]') }}" = true ]; then
             dirs+=("$PWD/local/released")
           fi

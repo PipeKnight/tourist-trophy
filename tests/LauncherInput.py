@@ -83,16 +83,18 @@ def check_windows(work):
 if __name__ == "__main__":
     assert __debug__ and sys.flags.isolated
     build = sys.argv[1]
-    assert build in ("released", "regional")
+    assert build in ("released", "prior", "regional")
     fixed = build == "regional"
     support, original, disc, compiler = (Path(arg).absolute() for arg in sys.argv[2:])
     sys.path.insert(0, str(support / "tools"))
     import desktop as app
     import translate as translator
     assert app.ROOT == support and Path(translator.__file__) == support / "tools/translate.py"
-    assert app.fingerprint(Path(app.__file__)) == (
-        "0e37cd7f21902c6b6d0350515704fcc9f3e2bd434e684ce7ab3323744738dbe1" if fixed else
-        "16cb0ea62953902e5d6ffd7fcab0759460c3d803bf1027602a681c60bb8e191a")
+    assert app.fingerprint(Path(app.__file__)) == {
+        "regional": "0e37cd7f21902c6b6d0350515704fcc9f3e2bd434e684ce7ab3323744738dbe1",
+        "prior": "4f34243346af271e1cae2a04f5e39ee851319ec233c06324a5cf9d04ee70ba95",
+        "released": "16cb0ea62953902e5d6ffd7fcab0759460c3d803bf1027602a681c60bb8e191a",
+    }[build]
     current = Path(translator.__file__).read_bytes()
     before = b"subprocess.check_output(command, text=True)"
     after = b"subprocess.check_output(command, stdin=subprocess.DEVNULL, text=True)"
@@ -108,11 +110,19 @@ if __name__ == "__main__":
     version = subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL)
     assert versioned_slot(current) == original
     other = versioned_slot(old if fixed else new)
-    assert other != original and not other.exists()
+    assert other != original
+    pair = os.environ.get("TEST_TRANSLATOR_PAIR") == "true"
+    if pair:
+        assert app.valid(other) and app.program_in(other / "game") == program
+        previous = json.loads((other / "game/translation.json").read_bytes())
+        assert previous["units"] == inventory["units"]
+        assert previous["inputs"]["translate.py"] == sha256(old if fixed else new).hexdigest()
+    else:
+        assert not other.exists()
     print(build, program, "actual slot", original.name, "changing only translate.py gives", other.name)
     args = SimpleNamespace(setup_dir=original.parent, gt4=support / "gt4", disc_tool=support / app.TOOL,
                            disc=disc, direct=True, jobs=1, api="software")
     if os.name == "nt":
         with tempfile.TemporaryDirectory(prefix="input [test] ") as folder:
             check_windows(Path(folder))
-    assert app.valid(original) and not other.exists()
+    assert app.valid(original) and (app.valid(other) if pair else not other.exists())

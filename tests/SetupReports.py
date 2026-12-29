@@ -99,13 +99,13 @@ def check(base, original, disc, program, fixed):
 if __name__ == "__main__":
     assert __debug__ and sys.flags.isolated
     build = sys.argv[1]
-    assert build in ("regional", "released")
+    assert build in ("regional", "prior", "released")
     support, slot, disc, compiler = (Path(arg).resolve(strict=True) for arg in sys.argv[2:])
     sys.path.insert(0, str(support / "tools"))
     import desktop as app
     import probe
     assert app.ROOT == support and app.verify is probe.verify
-    fixed = build == "regional"
+    fixed = build in ("regional", "prior")
     assert app.fingerprint(Path(probe.__file__)) == (
         "1c7e219fe01280761f0bcfdcd8c933b27d6d7550312a484a3cac54f0cca4080c" if fixed else
         "883bbfcd92725133eb156e1a146bf57c74d67c86daa25e09ba83d6420f265e5f")

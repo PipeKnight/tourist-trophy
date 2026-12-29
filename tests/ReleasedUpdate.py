@@ -22,6 +22,10 @@ from probe import check_compiler
 
 
 shared = os.environ.get("TEST_BUILD") == "regional"
+pair = os.environ.get("TEST_TRANSLATOR_PAIR") == "true"
+if pair:
+    assert shared and os.environ["TEST_STDIN"] == "true" and os.environ["TEST_UNPLUG"] == "true"
+    revisions["prior"] = regional_revision[:12]
 tag = "v1.0.0" if shared else "v0.1.1"
 release = "451f7058ae58e544ae4d26d9866be7fe286c5eed"
 run = 51566694805
@@ -98,7 +102,7 @@ def programs(build):
     revision = sha256(app.backend.SHA256.encode())
     revision.update(sha256(backend).digest())
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        expected = {"regional":249, "volume":247, "released":247 if shared else 242}.get(build,242)
+        expected = {"regional":249, "prior":249, "volume":247, "released":247 if shared else 242}.get(build,242)
         assert len(archive.namelist()) == len(set(archive.namelist())) == expected
         for name in sorted(archive.namelist()):
             revision.update(name.encode() + b"\0")
@@ -107,7 +111,7 @@ def programs(build):
     if build == "released":
         assert digest == (volume_revision if shared else "dc320e871e8a069f62a5772f3e2294e0d4eeb0c6f6060573cc305fbfda27ea17")
         revisions[build] = digest[:12]
-    elif build == "regional":
+    elif build in ("regional", "prior"):
         assert digest == regional_revision
     elif build == "volume":
         assert digest == volume_revision
@@ -189,7 +193,7 @@ int main(int argc, char **argv) {
                                          "--setup-dir", setup, "--api", api, "--jobs", "1"],
                                         env=dict(os.environ, QA_STOP=reason), cwd=stage, timeout=90,
                                         text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                failed = i == 0 and build == "regional"
+                failed = i == 0 and build in ("regional", "prior")
                 assert result.returncode == int(failed), result.stdout[-1500:]
                 session, = set((data / "logs").glob("*.log")) - before
                 assert re.findall(r"^\[ee\] stopped after (.+)$", session.read_text(), re.M) == [
@@ -224,7 +228,8 @@ def check_setup_reports(stage, data, packages, slots, discs):
                 python = data / "cache/portable/python/python.exe" if os.name == "nt" else sys.executable
                 subprocess.run([python, "-IBu", Path(__file__).with_name("LauncherInput.py"),
                                 build, support, slots[build, program], disc, compiler], check=True, timeout=180)
-    print("Both regions: four clean controls, 12 faulty reports accepted by v1.0.0, 12 rejected before publication")
+    print("Both regions: four clean controls,", "24 faulty reports rejected before publication" if pair else
+          "12 faulty reports accepted by v1.0.0, 12 rejected before publication")
 
 
 def check(stage):
@@ -243,13 +248,15 @@ def check(stage):
         (data / card).write_bytes(b"\xff" * (16384 * 528))
     protected = player_hashes(data)
     trial = os.environ["TEST_BUILD"]
-    packages = {key: programs(key) for key in ("released", trial)}
+    packages = {key: programs(key) for key in ("prior" if pair else "released", trial)}
     (_, old_target, old, _), (_, target, new, _) = packages.values()
     assert old_target == target
     assert new == json.loads((root / "recomplauncher.json").read_bytes())
     if shared:
         assert old == new and old["start"]["opens"] == "game"
-        print("Both installed profiles match the v1.0.0 profile")
+        if pair:
+            assert packages["prior"][3] == packages[trial][3] == regional_revision
+        print("Both installed profiles match the checked-in profile")
     else:
         assert "opens" not in old["start"] and new == {**old, "start": {**old["start"], "opens": "game"}}
         print("Actions and settings match the v0.1.1 profile; only start.opens changed")
@@ -293,7 +300,7 @@ def check(stage):
                 assert not (data / "cache/portable/llvm-mingw/bin/clang++.exe").exists()
             print("Refused:", expected)
         elif action == "reuse":
-            assert build in ("volume", "regional") and not p.returncode and not logs, p.stdout[-2500:]
+            assert build in ("volume", "regional", "prior") and not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Reusing verified EE build and warmed VU cache") == 1
             assert p.stdout.count("WARNING: The game data on this disc image") == 1
             assert "Checking the game data on the disc image:" not in p.stdout
@@ -302,7 +309,12 @@ def check(stage):
         elif prepare:
             assert not p.returncode and not logs, p.stdout[-2500:]
             assert p.stdout.count("Verified reuse of 2 compiled vector programs") == 1
-            if shared or build == "volume":
+            if pair and build == trial:
+                # The translator key changed but this same disc was already compared.
+                assert "Checking the game data" not in p.stdout
+                assert p.stdout.count("WARNING: The game data on this disc image") == 1
+                assert setup / f"disc-contents-{program}.json" in comparisons
+            elif shared or build == "volume":
                 assert p.stdout.count("Checking the game data on the disc image: 100 %") == 1
                 assert p.stdout.count("WARNING: The game data on this disc image") == 1
                 if build == "released":
@@ -337,7 +349,7 @@ def check(stage):
                 assert p.stdout.count("WARNING: The game data on this disc image") == int(not unknown)
                 expected = "not compared yet" if unknown else "differ from the known disc"
                 assert re.findall(r"^\[setup\] disc contents: (.+)$", text, re.M) == [expected]
-                print(tag, build, program, "disc status:", expected)
+                print(build, program, "disc status:", expected)
             check_guest(text, program)
         verify()
         print(build, program, action, binaries[archive].name)
@@ -413,13 +425,18 @@ def check(stage):
                 def units(path):
                     return json.loads((path / "game/translation.json").read_bytes())["units"]
                 assert units(previous) == units(current)
-                assert app.fingerprint(previous / "build" / app.RUNNER) != app.fingerprint(current / "build" / app.RUNNER)
+                if pair:
+                    assert previous != current
+                    for slot in (previous, current):
+                        verify_slot(slot, "regional", program)
+                else:
+                    assert app.fingerprint(previous / "build" / app.RUNNER) != app.fingerprint(current / "build" / app.RUNNER)
                 quick(build, program, "startup", 3)
                 quick(build, program, "live", 3)
-            quick(build, program, "save", 3 if build == "released" else 4)
+            quick(build, program, "save", 3 if build != trial else 4)
     for build in packages:
         for program in reversed(cards):
-            if build in ("volume","regional"):
+            if build in ("volume","regional","prior"):
                 # The published release just loaded a new state in each
                 # region. Reopen setup via the other entry point before
                 # moving forward. Both comparison records must survive.
@@ -428,9 +445,9 @@ def check(stage):
             quick(build, program, "startup", 4)
             quick(build, program, "live", 4)
     assert len(set(slots.values())) == 4 and len(list(data.rglob("quick_*.state"))) == 4
-    assert len(comparisons) == {"regional":3, "volume":2, "pacing":0}[trial]
+    assert len(comparisons) == (2 if pair else {"regional":3, "volume":2, "pacing":0}[trial])
     assert len(list((data / "logs").glob("*.log"))) == 8
-    print(f"{tag} and {trial} ({revisions[trial]}): four slots, eight direct starts, "
+    print(f"{'5789995' if pair else tag} and {trial} ({revisions[trial]}): four slots, eight direct starts, "
           "six startup and ten live loads; profiles intact.")
     if os.environ.get("TEST_EXIT") == "true":
         check_exit(stage, data, packages, slots, discs)
