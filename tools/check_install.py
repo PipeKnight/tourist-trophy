@@ -36,6 +36,11 @@ def comparison_path(setup, program, shared):
     return setup / ("disc-contents.json" if shared else f"disc-contents-{program}.json")
 
 
+def comparison_files(setup):
+    """Include the original shared record and any scratch files left after a failed write."""
+    return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents*")}
+
+
 def disc_record(setup, program, disc, *, shared=False):
     """Verify the prepared reference image and detect a rewrite on a subsequent launch."""
     record = comparison_path(setup, program, shared)
@@ -188,7 +193,7 @@ def verify_libraries(slot):
         raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
-def verify_session(log, program=USA, *, legacy=False):
+def verify_session(log, program=USA, *, legacy=False, compared=True):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
     # The command line only reports the basename. A damaged card can
@@ -210,10 +215,13 @@ def verify_session(log, program=USA, *, legacy=False):
     stops = re.findall(r"^\[ee\] stopped after (.*)$", text, re.M)
     reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
     comparisons = re.findall(r"^\[setup\] disc contents: (.*)$", text, re.M)
+    expected_note = "as on the known disc" if compared else "not compared yet"
+    if legacy and not compared:
+        raise ValueError("Only v1.0.0 has a shared comparison")
     if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
             {"--load-state", "--press", "--replay", "--record"}.intersection(args) or
             args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != "600" or
-            args.count("--no-record") != 1 or comparisons != ([] if legacy else ["as on the known disc"]) or
+            args.count("--no-record") != 1 or comparisons != ([] if legacy else [expected_note]) or
             [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
             args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
             stops != [f"600 frames, {cycles} cycles: frame limit reached"] or

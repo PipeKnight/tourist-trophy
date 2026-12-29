@@ -6,7 +6,8 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import check_launch_cache, check_route, disc_record, player_hashes, verify_preparation, verify_session
+from check_install import (check_launch_cache, check_route, comparison_files, disc_record,
+                           player_hashes, verify_preparation, verify_session)
 from probe import check_compiler
 from routes import LAGUNA
 
@@ -69,10 +70,7 @@ def main():
     stage = Path(tempfile.mkdtemp(prefix="upgrade-", dir=data.parent))
     # v0.1.1 never creates a comparison. The first 1.0.0 launcher had
     # one shared record and may reuse the same EE build as this package.
-    def comparisons():
-        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents-*")}
-
-    records = comparisons()
+    records = comparison_files(setup)
     failures = []
     print(stage, flush=True)
 
@@ -91,14 +89,17 @@ def main():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
         result.check_returncode()
-        current = comparisons()
+        current = comparison_files(setup)
+        output = (stage / f"{name}.log").read_bytes()
+        path = setup / f"disc-contents-{program}.json"
+        if (expected is not None or path in records) and b"Checking the game data on the disc image:" in output:
+            raise RuntimeError(f"{name} scanned an unchanged image")
         if expected is None:
-            path = setup / f"disc-contents-{program}.json"
             records.setdefault(path, disc_record(setup, program, args.disc))
         if current != records:
-            raise RuntimeError(f"{name} changed the saved regional disc comparisons")
+            raise RuntimeError(f"{name} changed the saved disc comparisons")
         if (args.reuse or prepared or expected is not None) and (
-                b"Reusing verified EE build and warmed VU cache" not in (stage / f"{name}.log").read_bytes()):
+                b"Reusing verified EE build and warmed VU cache" not in output):
             raise RuntimeError(f"{name} did not reuse the prepared cache")
         added = set((data / "logs").glob("*.log")) - before
         if expected is None:

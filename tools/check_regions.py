@@ -5,8 +5,18 @@ import shutil
 import subprocess
 import tempfile
 
-from check_install import check_launch_cache, disc_record, player_hashes, verify_preparation, verify_session
+from check_install import (check_launch_cache, comparison_files, comparison_path, disc_record,
+                           player_hashes, verify_preparation, verify_session)
 from desktop import EUROPE, USA, fingerprint, program_in, valid
+
+
+def expected_records(setup, discs, editions, *, shared=False):
+    """Editions are in preparation order; v1.0.0 remembers only the last one."""
+    selected = list(editions)
+    if shared:
+        selected = selected[-1:]
+    return {comparison_path(setup, key, shared): disc_record(setup, key, discs[key], shared=shared)
+            for key in selected}
 
 
 def main():
@@ -17,7 +27,9 @@ def main():
     parser.add_argument("europe", type=Path)
     parser.add_argument("other_card", type=Path, nargs="?", help="reference card for the edition not installed yet")
     parser.add_argument("--prepared-first", choices=(USA, EUROPE),
-                        help="test only alternating launches on an already prepared two-disc profile")
+                         help="test only alternating launches on an already prepared two-disc profile")
+    parser.add_argument("--shared-comparison", action="store_true",
+                        help="v1.0.0: the second prepared edition owns disc-contents.json")
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
@@ -38,7 +50,16 @@ def main():
         verify_preparation(slot)
     other = EUROPE if first == USA else USA
     discs = {USA: args.usa.resolve(strict=True), EUROPE: args.europe.resolve(strict=True)}
-    records = {edition: disc_record(setup, edition, discs[edition]) for edition in slots}
+    shared = args.shared_comparison
+    order = [first, other] if args.prepared_first else [first]
+    records = expected_records(setup, discs, order, shared=shared)
+    # An upgraded profile may still contain the release's shared record.
+    # Preserve it through every launch without using it for either edition.
+    previous = comparison_path(setup, first, True)
+    if not shared and previous.is_file():
+        records[previous] = previous.stat().st_mtime_ns, previous.read_bytes()
+    if comparison_files(setup) != records:
+        parser.error("Expected only the comparison records for the prepared editions")
     cards = {USA: "TouristTrophy.ps2", EUROPE: "TouristTrophy-PAL.ps2"}
     expected = [data / name for name in (cards[first], "keys.ini", "mods/keep.txt")]
     if args.prepared_first:
@@ -62,11 +83,14 @@ def main():
         with log.open("wb") as stream:
             result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
-        if edition in records and "Checking the game data on the disc image:" in text:
-            raise RuntimeError(f"{step} scanned the volume again")
-        for key, record in records.items():
-            if disc_record(setup, key, discs[key]) != record:
-                raise RuntimeError(f"{step} changed the {key} disc comparison")
+        if not prepare and "Checking the game data on the disc image:" in text:
+            raise RuntimeError(f"{step} scanned the volume during direct launch")
+        if prepare:
+            if text.count("Checking the game data on the disc image: 100 %") != 1:
+                raise RuntimeError(f"{step} did not complete exactly one comparison")
+            records[comparison_path(setup, edition, shared)] = disc_record(setup, edition, discs[edition], shared=shared)
+        if comparison_files(setup) != records:
+            raise RuntimeError(f"{step} changed the disc comparisons")
         for path, digest in protected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{step} changed {path}")
@@ -81,7 +105,6 @@ def main():
                     raise RuntimeError(f"Unexpected game start or cross-region reuse: {log}")
                 new, = set(setup.glob("*/ready.json")) - set(initial)
                 slots[edition] = new.parent
-                records[edition] = disc_record(setup, edition, discs[edition])
                 protected[new] = fingerprint(new)
                 verify_preparation(new.parent)
             else:
@@ -89,7 +112,7 @@ def main():
                 if "Reusing verified EE build" not in text:
                     raise RuntimeError(f"Missing cache reuse: {session}")
                 check_launch_cache(session, slots[edition], edition, 76 if edition == EUROPE else 75)
-                verify_session(session, edition)
+                verify_session(session, edition, compared=not shared or edition == other)
         if (set(setup.glob("*/ready.json")) != {slot / "ready.json" for slot in slots.values()} or
                 any(not valid(slot) or program_in(slot / "game") != key for key, slot in slots.items())):
             raise RuntimeError(f"Invalid installation after {step}")

@@ -55,6 +55,12 @@ original checklist link. Results below identify the build tested.
   must write `disc-contents.json` and subsequent launches and repair must
   preserve its bytes and timestamp. Omit the flag for regional records:
   the comparison is then mandatory even at the first interruption.
+  `check_regions.py --shared-comparison` also tests v1.0.0 by alternating
+  the two editions. With `--prepared-first`, name the edition prepared
+  first, since the second owns the shared record. Only the first edition
+  should report `not compared yet`. `check_upgrade.py --previous-current`
+  checks the v1.0.0 clocks when updating from its single-disc profile and
+  protects the shared record alongside the new regional comparison.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
@@ -66,6 +72,11 @@ original checklist link. Results below identify the build tested.
   The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162171861906)
   matched all six package hashes, both ZIP profiles and all 249 runtime
   files. These are QA packages without release attestations.
+  An [independent rebuild](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426160886/job/162174098113)
+  matched all 249 files after applying 83 patches. Only `host/window.cpp`
+  differed from `b725fd2`; reversing `virtual-unplug.patch` recovered
+  the earlier file byte for byte. The installed and rebuilt revisions
+  both read `73d5c11de60f7204b046ee3f5c08247201d89ebd4d602e90b459a5b947928ee9`.
 - [x] **Update from v1.0.0 to `b725fd2` and back, synthetic discs:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500440),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500800)

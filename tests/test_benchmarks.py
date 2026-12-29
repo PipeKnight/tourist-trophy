@@ -10,16 +10,46 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, disc_record, easy_setup,
+from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, comparison_files, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
+from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
 
 
 class PackageEntries(unittest.TestCase):
+    def test_disc_snapshots_include_shared_and_regional_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = Path(tmp).resolve()
+            discs = {key: setup / (key + ".iso") for key in (desktop.USA, desktop.EUROPE)}
+            shared = setup / "disc-contents.json"
+            for key, disc in discs.items():
+                disc.write_bytes(key.encode())
+                record = dict(image=[str(disc), disc.stat().st_size, disc.stat().st_mtime_ns,
+                                     desktop.VOLUMES[key]], known=True)
+                shared.write_text(json.dumps(record))
+            before = expected_records(setup, discs, discs, shared=True)
+            self.assertEqual(comparison_files(setup), before)
+            with self.assertRaises(RuntimeError):
+                expected_records(setup, discs, reversed(discs), shared=True)
+            for key, disc in discs.items():
+                path = setup / f"disc-contents-{key}.json"
+                path.write_text(json.dumps(dict(image=[str(disc), disc.stat().st_size, disc.stat().st_mtime_ns,
+                                                       desktop.VOLUMES[key]], known=True)))
+            both = before | expected_records(setup, discs, discs)
+            self.assertEqual(comparison_files(setup), both)
+            shared.write_bytes(shared.read_bytes() + b"\n")
+            self.assertNotEqual(comparison_files(setup), both)
+            shared.unlink()
+            self.assertNotEqual(comparison_files(setup), both)
+            regional = expected_records(setup, discs, discs)
+            self.assertEqual(comparison_files(setup), regional)
+            (setup / "disc-contents-US.tmp").touch()
+            self.assertNotEqual(comparison_files(setup), regional)
+
     def test_race_audio_requires_one_unambiguous_route_and_clock(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -249,6 +279,13 @@ class PackageEntries(unittest.TestCase):
                         f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
                 log.write_text(note + text, encoding="utf-8")
                 verify_session(log, program)
+                with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
+                    verify_session(log, program, compared=False)
+                log.write_text("[setup] disc contents: not compared yet\n" + text, encoding="utf-8")
+                verify_session(log, program, compared=False)
+                with self.assertRaises(ValueError):
+                    verify_session(log, program, legacy=True, compared=False)
+                log.write_text(note + text, encoding="utf-8")
                 with self.assertRaisesRegex(RuntimeError, "Unexpected game progress"):
                     verify_session(log, program, legacy=True)
                 log.write_text(text.replace(str(cycles), str(old_cycles)), encoding="utf-8")
