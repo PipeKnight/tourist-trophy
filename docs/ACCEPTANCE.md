@@ -212,6 +212,14 @@ original checklist link. Results below identify the build tested.
   sampling reload. All 18 matched their continuous counterparts, as did
   the 432,000 stereo frames. The check rejected 24 altered capture
   settings. These are stored `485a9da` rides, with no new timing verdict.
+- [ ] **Linux software Laguna, December 29:** the pressure test saved at
+  4170, loaded at 4230 and captured 4185 again. The host froze the jobs
+  group from 09:57:51 to 10:07:21 (UTC+02). The 600-second process
+  deadline expired during that suspension. The run ended without a final
+  report; the wheel test had not started. For shared machines use
+  `--timeout 2400` on `check_resume_input.py` or `check_quick_saves.py`.
+  This changes only the process deadline. Defaults remain 600 and 300
+  seconds respectively. Count all stalls and audio losses as before.
 - [x] **Linux retail load and engine audio, v1.0.0 captures:** a read-only
   check of four Vulkan runs per region on RTX 4000 SFF Ada matched the
   saved neutral input after startup and F8. Both paths matched all eight
@@ -827,6 +835,11 @@ original checklist link. Results below identify the build tested.
   and 23.519 ms from marker to next audio push. Europe took 3.582 ms
   and 22.823 ms. All eight windowed traces passed. All 612 original
   files retained their hashes and timestamps.
+  A read-only audit with [`ae3575b`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52477218836/job/162342798234)
+  rechecked ten session logs and all 74 timings. It rejected 130 changes
+  to commands, controls, card mounts, state events and progress reports,
+  reproduced the eight errors below and preserved all 190 trace files
+  and their modification times.
 - [ ] **Linux Quick audio under load:** The same run failed eight of
   24 trace and device checks. The US and European saves had 69 and 48
   underruns, starting at frames 24 and 16. The threaded loads had 3 and

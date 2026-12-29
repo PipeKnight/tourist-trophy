@@ -241,12 +241,21 @@ def check_trace(out, log, action, start, samples, *, captures=None):
     return after_capture
 
 
+def launch_timeout(value):
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("Use a positive timeout in seconds")
+    return seconds
+
+
 def main(argv=None, *, before_launch=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for region in ("usa", "pal"):
         for item in ("slot", "disc", "card"):
             parser.add_argument(f"{region}_{item}", type=Path)
     parser.add_argument("work", type=Path)
+    parser.add_argument("--timeout", type=launch_timeout, default=300,
+                        help="wall-clock seconds per process, including host suspension (default: 300)")
     parser.add_argument("--legacy", action="store_true", help="both slots predate the 1.0.0 EE and SPU2 corrections")
     parser.add_argument("--api", default="auto", choices=("auto", "dx12", "vulkan", "metal", "software"))
     parser.add_argument("--adapter", help="require the selected hardware adapter on every launch")
@@ -351,7 +360,7 @@ def main(argv=None, *, before_launch=None):
             before_launch(program, action)
         with (out / "boot.log").open("wb") as stream:
             subprocess.run(cmd, env=env, cwd=out, check=True, stdin=subprocess.DEVNULL,
-                           stdout=stream, stderr=subprocess.STDOUT, timeout=300)
+                            stdout=stream, stderr=subprocess.STDOUT, timeout=args.timeout)
         verify(out, 600, captures=action != "threaded")
         log = (out / "boot.log").read_text(errors="replace")
         captures = None

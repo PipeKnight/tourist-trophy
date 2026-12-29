@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import json
 import re
@@ -231,6 +232,16 @@ class PackageEntries(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         check_race_audio.capture(folder, presses, legacy=legacy)
 
+    def test_retail_timeout_includes_suspension_but_must_be_positive(self):
+        for tool, paths in ((check_resume_input, 4), (check_quick_saves, 7)):
+            self.assertEqual(tool.launch_timeout("2400"), 2400)
+            for value in ("0", "-1"):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    tool.launch_timeout(value)
+                with patch("sys.stderr"), self.assertRaises(SystemExit) as failure:
+                    tool.main(["."] * paths + ["--api", "software", "--timeout", value])
+                self.assertEqual(failure.exception.code, 2)
+
     def test_resume_controls_require_the_same_save_and_one_live_load(self):
         for program, mode, first in ((desktop.USA, "--ntsc", 4050), (desktop.EUROPE, "--pal", 4290)):
             save = first + 120
@@ -247,10 +258,12 @@ class PackageEntries(unittest.TestCase):
                 text = (f"[run] started with: ps2run {program} {mode} --disc My disc.iso --load-state {state.name} "
                         f"--game-dir {name} --quick-dir {name} --frames {first+240} --misses misses.txt "
                         f"--frame-every 15 --frames-dir . --rtc 1797969482 {options}\n"
-                        f"[env] PS2_ variables set: PS2_EE_LIVE=0{keys}\n") + (events if rewind else "")
+                        f"[env] PS2_ variables set: PS2_DUMP_AUDIO=chip.wav PS2_EE_LIVE=0{keys}\n") + (events if rewind else "")
                 check_resume_input.check_controls(text, program, name, initial, saved)
                 bad = [text + text, text + events, text.replace(options, "--replay ride.inputs"),
                        text.replace("My disc.iso", "disc.iso --press 1:cross:1"),
+                       text.replace("chip.wav", "other.wav"),
+                       text.replace("chip.wav", "chip.wav PS2_DUMP_AUDIO=chip.wav"),
                        text.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_PAD_SCRIPT=pad.txt"),
                        text.replace(state.name, "wrong.state", 1)]
                 if rewind:

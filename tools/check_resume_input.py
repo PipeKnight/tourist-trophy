@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from check_install import verify_preparation
-from check_quick_saves import pcm
+from check_quick_saves import launch_timeout, pcm
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
 from probe import check_compiler, check_frame_halt, verify
@@ -70,8 +70,9 @@ def check_controls(log, program, name, initial, saved):
     prefix = commands[0].removesuffix(" " + tail).split() if len(commands) == 1 else []
     if (prefix[1:4] != [program, video_mode(program), "--disc"] or not prefix[4:] or
             any(arg.startswith("--") for arg in prefix[4:]) or
-            sorted(f for f in flags if f.startswith(("PS2_TEST_KEYS=", "PS2_PAD_SCRIPT=", "PS2_EE_LIVE="))) !=
-            ["PS2_EE_LIVE=0", *keys]):
+            sorted(f for f in flags if f.startswith(("PS2_TEST_KEYS=", "PS2_PAD_SCRIPT=", "PS2_EE_LIVE=",
+                                                     "PS2_DUMP_AUDIO="))) !=
+            ["PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", *keys]):
         raise RuntimeError(f"Unexpected {name} resume command or controls")
     events = re.findall(r"^\[state\] (quick (?:save|load) .*)$", log, re.M)
     if (rewind and (len(events) != 2 or not events[0].startswith(f"quick save {saved} (") or
@@ -98,12 +99,14 @@ def playback(out, log, start, samples, cycles, *, rewind):
     return actual, [fingerprint(out / name) for name in expected[-8:]], audio[-120 * samples * 4:]
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("slot", type=Path)
     parser.add_argument("disc", type=Path)
     parser.add_argument("state", type=Path, help="cardless 1× Laguna 4050 or Tsukuba 4290 checkpoint")
     parser.add_argument("work", type=Path, help="private output directory outside the installation")
+    parser.add_argument("--timeout", type=launch_timeout, default=600,
+                        help="wall-clock seconds per process, including host suspension (default: 600)")
     parser.add_argument("--api", choices=("vulkan", "dx12", "metal", "software"), required=True)
     parser.add_argument("--adapter", help="expected hardware name substring, required for GPU runs")
     parser.add_argument("--low-power", action="store_true")
@@ -111,7 +114,7 @@ def main():
     clocks.add_argument("--legacy", action="store_true", help="use a pre-1.0.0 checkpoint's EE clock")
     clocks.add_argument("--observe-clocks", action="store_true",
                         help="measure four stops on a newly prepared build; exits 3 even when they agree")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     slot, disc, initial, work = (p.resolve(strict=True) for p in (args.slot, args.disc, args.state, args.work))
     if not compiler or not valid(slot) or work.is_relative_to(slot) or checkpoint_version(initial) != 12:
@@ -149,8 +152,8 @@ def main():
                    "--frames", str(end), "--misses", "misses.txt", "--frame-every", "15",
                    "--frames-dir", ".", "--rtc", "1797969482", *options]
         with (out / "boot.log").open("wb") as stream:
-            subprocess.run(command, cwd=out, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                           timeout=600, check=True)
+            subprocess.run(command, cwd=out, env=env, stdin=subprocess.DEVNULL, stdout=stream,
+                           stderr=subprocess.STDOUT, timeout=args.timeout, check=True)
         verify(out, end)
         log = (out / "boot.log").read_text(errors="replace")
         if args.adapter:
