@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
+from tools.check_hardware import check_checkpoint_boot
 from tools.check_install import (check_concurrent_logs, check_route, check_setup_logs, comparison_files, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
@@ -933,6 +934,31 @@ class MenuAudio(unittest.TestCase):
 
 
 class Laguna(unittest.TestCase):
+    def test_race_reference_requires_the_continuous_route_and_its_own_checkpoint(self):
+        for workload in ("pressure", "wheel", "tsukuba"):
+            pal = workload == "tsukuba"
+            program, mode = (desktop.EUROPE, "--pal") if pal else (desktop.USA, "--ntsc")
+            first, last, cycles = (4290, 5090, 30022110767) if pal else (4050, 4590, 22560841697)
+            route = (*PAL_TSUKUBA, *PAL_DRIVE) if pal else LAGUNA
+            controls = "--press " + " --press ".join(route)
+            rtc = "" if pal else "--rtc 1797969482"
+            profile = "wheel" if workload == "wheel" else "racing-triggers"
+            pad = "" if pal else f"PS2_PAD_PROFILE={profile} PS2_PAD_SCRIPT=pad.txt"
+            log = (f"[run] started with: ps2run {program} --disc test.iso {mode} --frames {last} "
+                   f"--save-state {first}:checkpoint.state {rtc} {controls} --no-record --frame-every {50 if pal else 30}\n"
+                   f"[env] PS2_ variables set: PS2_SCALE=1 PS2_EE_LIVE=0 PS2_DECODE=1 {pad}\n"
+                   f"[state] saved frame {first} to checkpoint.state (45166 KB)\n"
+                   f"[pace] {last-(5 if pal else 6)} new pictures in {last} refreshes\n"
+                   f"[ee] stopped after {last} frames, {cycles} cycles: frame limit reached\n")
+            check_checkpoint_boot(log, first, last, cycles, workload)
+            for bad in (log + "[state] loaded frame 4000\n", log.replace("--no-record", "--replay old.inputs"),
+                        log.replace(f"{first}:", "4000:"), log.replace(str(cycles), str(cycles+1)),
+                        log.replace("PS2_SCALE=1", "PS2_SCALE=2"), log.replace(controls, controls + " --press 1:a:1"),
+                        log.replace("--frame-every", "--rtc 1 --frame-every"), log.replace("PS2_DECODE=1", ""),
+                        log.replace("PS2_SCALE", "PS2_PAD_PROFILE=classic PS2_SCALE")):
+                with self.subTest(workload=workload, log=bad), self.assertRaises(RuntimeError):
+                    check_checkpoint_boot(bad, first, last, cycles, workload)
+
     def test_restored_benchmark_rejects_mixed_sessions_and_inputs(self):
         for pal in (False, True):
             recording = None if pal else Path("laguna-pressure.inputs")

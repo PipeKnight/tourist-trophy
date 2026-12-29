@@ -10,23 +10,47 @@ import sys
 import tempfile
 import wave
 
-from check_install import verify_preparation
+from check_install import check_route, verify_preparation
 from check_timing import (CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, check_restored_ride,
                           checkpoint_version, laguna_recording, legacy_race_cycles)
-from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid
+from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid
 from probe import check_compiler
-from routes import PAL_DRIVE, presses
+from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, presses, verify_input
+
+
+def check_checkpoint_boot(log, first, last, cycles, workload):
+    """Validate the uninterrupted ride before using any part of it as a reference."""
+    pal = workload == "tsukuba"
+    check_route(log, EUROPE if pal else USA, last, cycles, last - (5 if pal else 6),
+                (*PAL_TSUKUBA, *PAL_DRIVE) if pal else LAGUNA)
+    command = re.search(r"^\[run\] started with: (.+)$", log, re.M)[1].split()
+    settings = re.findall(r"^\[env\] (.+)$", log, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    profile = "wheel" if workload == "wheel" else "racing-triggers"
+    controls = [] if pal else ["PS2_PAD_PROFILE=" + profile, "PS2_PAD_SCRIPT=pad.txt"]
+    expected = {"--save-state": [f"{first}:checkpoint.state"], "--rtc": [] if pal else ["1797969482"],
+                "--frame-every": ["50" if pal else "30"]}
+    for key, values in expected.items():
+        if command.count(key) != len(values) or [v for k, v in zip(command, command[1:]) if k == key] != values:
+            raise RuntimeError(f"Unexpected {key} in race checkpoint boot")
+    if (command.count("--no-record") != 1 or {"--record", "--replay"}.intersection(command) or
+            "[state] loaded" in log or "[state] quick load" in log or
+            re.findall(r"^\[state\] saved frame (\d+ to \S+)", log, re.M) != [f"{first} to checkpoint.state"] or
+            sorted(f for f in flags if f.startswith(("PS2_PAD_PROFILE=", "PS2_PAD_SCRIPT="))) != controls or
+            sorted(f for f in flags if f.startswith(("PS2_DECODE=", "PS2_EE_LIVE=", "PS2_SCALE="))) !=
+            ["PS2_DECODE=1", "PS2_EE_LIVE=0", "PS2_SCALE=1"]):
+        raise RuntimeError("Unexpected race checkpoint, controller profile or rendering settings")
 
 
 def check_reference(out, first, last, workload):
     log = (out / "boot.log").read_text(errors="replace")
-    # Headless Tsukuba is silent about absent cards. The windowed US
-    # route prints --memcard as a usage hint, outside the command line.
-    commands = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
-    if (len(commands) != 1 or "--memcard" in commands[0].split() or
-            "[mc] card in slot" in log or "[mc] card use" in log or any(out.rglob("*.ps2")) or
-            f"[state] saved frame {first} to checkpoint.state" not in log):
-        raise RuntimeError("Expected a cardless race checkpoint")
+    check_checkpoint_boot(log, first, last, legacy_race_cycles(workload), workload)
+    step = 50 if workload == "tsukuba" else 30
+    expected = [f"frame_{n:05d}.ppm" for n in range(step, last + 1, step)]
+    if any(out.rglob("*.ps2")) or sorted(p.name for p in out.glob("frame_*.ppm")) != expected:
+        raise RuntimeError("Expected a cardless race with a complete set of captures")
+    if workload != "tsukuba":
+        verify_input(out, workload == "wheel")
     if not re.search(r"\[gpu\] .*dispatches: .* decode [1-9]\d*", log):
         raise RuntimeError("Expected texture predecode on the continuous ride")
     if checkpoint_version(out / "checkpoint.state") != 12:
@@ -96,7 +120,7 @@ def main():
     work = args.work.resolve(strict=True)
     if not compiler or not valid(slot) or work.is_relative_to(slot):
         parser.error("Expected the setup compiler, verified installation and a separate output directory")
-    verify_preparation(slot)
+    verify_preparation(slot, legacy=True)
     program = program_in(slot / "game")
     pal = program == EUROPE
     track, first, last, step = ("tsukuba", 4290, 5090, 50) if pal else ("laguna", 4050, 4590, 30)

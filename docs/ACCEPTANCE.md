@@ -65,7 +65,19 @@ original checklist link. Results below identify the build tested.
   rejected a rescan on direct launch and deletion of either type of
   record. The real-disc installer check also expects progress from 0 to
   100 percent in ten-point steps, once across interruption and recovery.
-  In a concurrent preparation only the owner may scan.
+  In a concurrent preparation only the owner may scan. The
+  [61-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52429583821/job/162185443888)
+  rejected missing, partial, repeated and out-of-order scans and a scan
+  by the waiter.
+- [x] **Linux retail cache reuse, v0.1.1 and `2ae6085`:** the two AppRun
+  launchers and the candidate AppImage matched both discs in six inspections.
+  I independently recomputed the four cache keys using Clang 18, the EE
+  program, dependencies, backend and translator inputs before copying
+  the verified installations into a disposable profile. All eight
+  `--prepare` calls reused compiled code. The candidate compared each
+  volume once. Rollback and return to the candidate preserved both
+  comparisons, installed receipts, cards, saves, keys and test mod,
+  including modification times. No play session started during setup.
 - [x] **Linux retail reader checks, December 29:** `9b699e4` and
   `82afb4b` each passed `--version` and both disc inspections via AppImage
   and AppRun. All eight inspections matched the original serial, region,
@@ -99,6 +111,16 @@ original checklist link. Results below identify the build tested.
   differed from `b725fd2`; reversing `virtual-unplug.patch` recovered
   the earlier file byte for byte. The installed and rebuilt revisions
   both read `73d5c11de60f7204b046ee3f5c08247201d89ebd4d602e90b459a5b947928ee9`.
+- [ ] **Reader and recovery checks on `b725fd2`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171012241)
+  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171011987)
+  each checked four relocated volumes, twelve rejected inspections, both
+  cold installs, PADMAN-only changes, four starts and repair of translated
+  EE, runner and VU files. Both refused direct launches after interruption.
+  On Windows both job trees ended with zero of 275 processes active,
+  all five compiler locks were released, the unrelated process survived
+  and each waiter reused the owner's cache. The first Apple job received
+  no runner. These checks use synthetic discs.
 - [x] **Update from v1.0.0 to `b725fd2` and back, synthetic discs:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500440),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500800)
@@ -625,6 +647,15 @@ Across the three logging modes and two builds, all 12 controls had zero
 audio losses and no gaps over 100 ms. All 30 delayed runs had two
 underruns and no drops. These dummy devices cannot establish the cause of
 a stall with a physical controller.
+
+The [60-run comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52428951555/job/162183334650)
+added independent delays while reading each controller port and showing
+the notice. Full tracing timed all three together. The trial also
+identified each call separately, with either full tracing or SDL timing
+alone. Each of the 12 controls passed without audio loss or gaps over
+100 ms. All 48 delayed runs had two underruns and zero drops. Each
+run captured 5,100 mixer input batches. The extra timers are confined
+to the experiment.
 
 ## Required checks by area
 
@@ -1748,6 +1779,9 @@ pre-1.0.0 installations. A v12 checkpoint alone does not identify which
 EE arithmetic produced it. Keep new recordings separate until two
 independent boots match on the sampled controls, all 36 checks on Laguna,
 guest cycles, restored pictures, audio and graphics counters.
+The [restore test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52430127032/job/162187219017)
+rejects combined logs, extra card mounts, a second load or stop,
+unexpected buttons and incomplete checkpoint comparisons.
 
 Use the source checkout matching the package. Prepare one retail v1.00
 disc normally. Set `CXX` to the compiler used by the installer and point
