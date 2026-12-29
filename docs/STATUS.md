@@ -1,6 +1,6 @@
 # Tourist Trophy — development status
 
-## 2026-12-30 · After 1.0.1, not in a release yet
+## 2026-12-30 · Version 1.0.2
 
 **16:9 in one step.** `--widescreen`, or the new launcher setting "Picture format", makes the game itself draw 16:9, with more to see on both sides. Until now the option only
 stretched the picture, and the game's own option was shown squeezed at 4:3. [picture_format.py](../tools/picture_format.py) changes the game's code during the setup so that it
