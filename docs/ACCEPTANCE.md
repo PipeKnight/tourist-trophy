@@ -148,13 +148,34 @@ original checklist link. Results below identify the build tested.
   preparation calls reused the two installed slots. Four scans established
   one shared record and two regional records. Rollback and return to the
   candidate preserved all three records, receipts, cards, Quick states,
-  keys and the test mod. Direct play in this profile remains a separate check.
+  keys and the test mod. Vulkan direct play in this profile remains open.
   The Linux AppImage and AppRun for each of `cf2b52a`, `5789995` and
   `5b05db4` passed twelve more retail inspections in total. I compared
   all 22 files in each extracted package. Relative to `5789995`, only
   `build.py`, `desktop.py` and `translate.py` changed in `5b05db4`.
   The 249-file runtime archive is identical. Clang 18 produced two new
   installation keys when I substituted the updated translator.
+- [x] **Linux two-disc starts, December 29:** On disposable copies I ran
+  US → Europe → US → Europe with the v1.0.0 AppImage, then repeated the
+  sequence with `2ae6085` AppRun. Each process reached 600 refreshes
+  with 391 card reads and zero writes or erases. Only the two release
+  US starts reported “not compared yet”. All eight reused the correct
+  cache without scanning. The original 631 and 633 files respectively
+  kept their contents and modification times. My first inventory missed
+  the four headers written per VU cache on first use. A read-only review
+  matched all eight to the original installations in each profile and
+  verified the empty setup lock. The [regional checker](https://github.com/PipeKnight/tourist-trophy/actions/runs/52473084866/job/162329207556)
+  also checked both copies before and after the launches.
+- [ ] **Linux audio during update and rollback:** Separate copies of
+  the release profile reused both installed runners in both directions
+  with `2ae6085`. All eight starts reached the correct regional stop,
+  kept the 631 original files intact and mounted the intended card.
+  The US release starts had 5 and 9 underruns; both candidate starts
+  had zero. Europe recorded 7, 6, 3 and 1 in launch order. None dropped
+  samples. Both these tests and the alternating starts used software
+  rendering and SDL dummy devices on a shared server. The alternating
+  starts had no underruns. These timings cannot establish a difference
+  between launchers or qualify physical audio.
 - [x] **Linux direct launch without a compatible installation, December 29:**
   I verified the AppImage and tarball pairs from v1.0.0, `7846c3d`,
   `5789995` and `5b05db4` and computed both retail keys for each pair.
@@ -172,6 +193,11 @@ original checklist link. Results below identify the build tested.
   [The speed checks](https://github.com/PipeKnight/tourist-trophy/actions/runs/52472482401/job/162327231309)
   tested both edges of the elapsed-time tolerance and eight archived
   timing measurements.
+  I separately compared 20 Windows summaries against decimal elapsed
+  times and checked 60 boundary cases. Both methods rejected the PAL
+  movie and Motegi and five continuous UHD 770 rides: Laguna Standard
+  48.92/49.00 FPS, Tsukuba SDL 48.17 and Standard 44.18/44.09 FPS.
+  All five cleared the 40 FPS target. They missed the original speed.
 - [ ] **Linux retail setup, `82afb4b`:** each interrupted setup completed
   the disc comparison once. Direct launch refused both partial installations.
   After the first European attempt stopped at the memory check, I retried
@@ -215,6 +241,20 @@ original checklist link. Results below identify the build tested.
   The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52455491404/job/162307619553)
   matched the three archive digests, six package hashes, two ZIP profiles
   and 249 runtime files. This is a QA build without release attestations.
+- [x] **Synthetic recovery `5b05db4`, December 29:**
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52470584237/job/162321018896),
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52470584237/job/162321018888)
+  and [Apple Silicon on macOS 15.8.3](https://github.com/PipeKnight/tourist-trophy/actions/runs/52470584237/job/162321018556)
+  checked both packages and both sprite images per host. Each interrupted
+  preparation scanned the test volume once. The incomplete and later
+  damaged installations both refused direct launch. Repair kept the same
+  slot, EE, generated unit, regional record, card, bindings and mod.
+  All twelve 600-refresh SDL starts used the correct card and two cached
+  VU programs. The checker verified the translator hash, the three setup
+  logs and one VU worker. On Windows both 275-process jobs had zero active
+  processes after interruption. Five compiler locks were released and an
+  unrelated process survived. For each region one installer published
+  the cache and the other reused it without a second scan.
 - [x] **Development packages `5789995`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087752),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52452290726/job/162261087841)
@@ -629,11 +669,15 @@ original checklist link. Results below identify the build tested.
   Windows also verified concurrent setup for both regions.
 - [x] **Packaged readers `3851fd5`:** [all three platforms](https://github.com/PipeKnight/tourist-trophy/actions/runs/52247051839)
   passed both regional checks, including repair and relaunch.
-- [ ] **Packaged readers `55c9f29`:** Linux and Windows passed, with
+- [x] **Packaged readers `55c9f29`:** Linux and Windows passed, with
   a separate [Windows interruption test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52251981528)
   after a failure in the test harness. The two initial Apple jobs and
   [three further attempts](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286215503)
-  did not acquire a runner.
+  did not acquire a runner. [The December 29 retry](https://github.com/PipeKnight/tourist-trophy/actions/runs/52286215503/job/162330920803)
+  passed on macOS 15.8.3 arm64. Both packages accepted the four relocated
+  volumes, rejected twelve bad inspections and refused each PADMAN-only
+  change. Both interrupted installations recovered and both damaged
+  installations were repaired. All six synthetic SDL starts passed.
 - [x] **Packaged readers `68677cd`:** [all six entry points](https://github.com/PipeKnight/tourist-trophy/actions/runs/52224797081)
   processed two synthetic images with the bundled disc utility. Windows,
   Linux and Apple Silicon completed six cold preparations and 12 direct
@@ -773,7 +817,23 @@ original checklist link. Results below identify the build tested.
   paths for CMake and Ninja, host objects, libraries and four DLLs in
   each reference build. The expected capture counts for save, load,
   rewind, threaded load and rollback are 10/5/13/0/10 (USA) and
-  10/4/12/0/10 (PAL). The 74 timings still need to be measured.
+  10/4/12/0/10 (PAL). The Windows measurements remain open.
+- [x] **Linux retail capture timing, December 29:** With the private
+  `485a9da` runners, software rendering and `--require-capture-timing`,
+  all ten sessions matched the state, picture and guest PCM checks.
+  All 74 captures appeared in order, including both visits on rewind.
+  The longest capture took 28.096 ms (US startup load, frame 360).
+  On the second visit to frame 540 the US run took 3.809 ms to capture
+  and 23.519 ms from marker to next audio push. Europe took 3.582 ms
+  and 22.823 ms. All eight windowed traces passed. All 612 original
+  files retained their hashes and timestamps.
+- [ ] **Linux Quick audio under load:** The same run failed eight of
+  24 trace and device checks. The US and European saves had 69 and 48
+  underruns, starting at frames 24 and 16. The threaded loads had 3 and
+  2, starting at 316 and 140 before the frame 480 load. Both the audio
+  summary and the device recording failed in each affected process.
+  The menu rewinds and damaged-state rollbacks had no underruns. The
+  shared CPU and dummy audio results do not resolve the Windows stall.
 - [ ] **Retail capture timing:** run the new packages with `--require-capture-timing`
   and compare the US rewind at 540 with the next audio push. Keep the
   earlier `95a38f4` run as a separate control.

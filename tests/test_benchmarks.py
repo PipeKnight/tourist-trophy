@@ -1167,6 +1167,32 @@ class MenuAudio(unittest.TestCase):
                 baseline = log.replace(f"{pictures} new pictures in {len(ids)}", f"{plain} new pictures in 600")
                 check_quick_saves.check_trace(root, baseline, "rollback", start, 600 * per_frame - startup)
 
+    def test_quick_rollback_needs_one_failed_load_and_a_read_only_card(self):
+        card = Path("player/TouristTrophy.ps2")
+        state = card.parent / "states/quick_f000300.state"
+        log = ("[run] started with: ps2run SCUS_975.02 --disc TT US.iso --ntsc --memcard TouristTrophy.ps2 "
+               "--game-dir player --quick-dir damaged --no-record --frames 600 --misses misses.txt "
+               "--frame-every 60 --frames-dir . --window\n"
+               "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_DUMP_AUDIO=chip.wav PS2_AUDIO_DUMP=mixed.wav "
+               "PS2_AUDIO_HEARD=heard.wav PS2_TEST_KEYS=480:load\n"
+               f"[mc] card in slot 1: {card}\n"
+               "[state] quick load failed: state section mismatch at iop\n"
+               "[pace] 594 new pictures in 600 refreshes (one every 1.01)\n"
+               "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n")
+
+        def verify(text):
+            check_quick_saves.check_session(text, desktop.USA, "rollback", card, state, 300)
+
+        verify(log)
+        for old, new in (("TT US.iso", "--load-state newest"), ("damaged", "player"),
+                         ("480:load", "479:load"), ("PS2_EE_LIVE=0", "PS2_PAD_SCRIPT=pad.txt PS2_EE_LIVE=0"),
+                         ("chip.wav", "old.wav"), ("594 new", "593 new"), ("0 page writes", "1 page writes"),
+                         ("slot 1", "slot 2"), ("at iop", "at iop\n[state] loaded frame 300")):
+            with self.subTest(change=new), self.assertRaises(RuntimeError):
+                verify(log.replace(old, new))
+        with self.assertRaises(RuntimeError):
+            verify(log + f"[mc] card in slot 1: {card}\n")
+
     def test_old_queue_and_priming_are_separate_from_underruns(self):
         log = ("the device got 12.86 s of sound in 14.22 s; the queue ran dry 0 times "
                "(about 0.00 s of silence in between), 0 samples dropped\n"
@@ -1176,6 +1202,9 @@ class MenuAudio(unittest.TestCase):
         check_quick_saves.check_audio(log, "rewind", 617152)
         for text, reason in ((log.replace("0.250", "0.263"), "Old audio queued"),
                              (log.replace("0.064", "0.151"), "Audio priming"),
+                             (log + "\n[audio] the sound ran dry at frame 316", "interruption"),
+                             (log + "\n[audio] the device got 0.00 s", "interruption"),
+                             (log + "\n[audio] stretching: 0.00 s", "interruption"),
                              (log.replace("dry 0", "dry 1"), "interruption"),
                              (log.replace("0 samples dropped", "1 samples dropped"), "interruption"),
                              (log.replace("12.42", "12.33"), "Incomplete device playback")):
