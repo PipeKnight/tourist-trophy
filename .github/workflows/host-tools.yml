@@ -35,6 +35,9 @@ jobs:
           python-version: "3.12"
       - name: Check boot validation
         run: python -m unittest discover -s tests
+      - name: Check the input that the Windows program hands on
+        if: runner.os == 'Windows'
+        run: python -B tests/windows_launcher.py
       - name: Check RecompLauncher profile
         if: runner.os == 'Linux'
         run: |
