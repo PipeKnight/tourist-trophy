@@ -85,6 +85,13 @@ original checklist link. Results below identify the build tested.
   patches reproduced the 249 runtime files in both archives. All six
   bundled Python tools matched `82afb4b` in its package. The main package
   differed from it in `desktop.py`, `probe.py` and `routes.py`.
+- [ ] **Linux retail setup, `82afb4b`:** the interrupted US setup
+  completed the disc comparison once. Direct launch refused the partial
+  installation. Resuming with one compiler worker produced 289 matching
+  generated files and linked the runner. I stopped before the first
+  warm-up completed, with no ready receipt. The European attempt stopped
+  at the memory check before creating a profile. Both regions still
+  require a full warm-up, direct launch and repair check.
 - [x] **Linux retail load and engine audio, v1.0.0 captures:** a read-only
   check of four Vulkan runs per region on RTX 4000 SFF Ada matched the
   saved neutral input after startup and F8. Both paths matched all eight
@@ -111,16 +118,33 @@ original checklist link. Results below identify the build tested.
   differed from `b725fd2`; reversing `virtual-unplug.patch` recovered
   the earlier file byte for byte. The installed and rebuilt revisions
   both read `73d5c11de60f7204b046ee3f5c08247201d89ebd4d602e90b459a5b947928ee9`.
-- [ ] **Reader and recovery checks on `b725fd2`:**
-  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171012241)
-  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171011987)
+- [ ] **Synthetic installation and update checks on `7846c3d`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
+  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
+  passed both readers, four relocated volumes, twelve rejected inspections,
+  two cold installs, two dependency changes, interruption and repair.
+  Windows also released five compiler locks, left the unrelated process
+  running and stopped both trees of 275 processes. Each region had one
+  owner, one waiter and two verified player sessions. In the separate
+  v1.0.0 update and rollback checks on
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575)
+  and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340),
+  both hosts verified the installed `window.cpp`, four slots, eight
+  direct starts, six startup loads and ten live loads. The first Apple
+  attempts received no runner.
+- [x] **Reader and recovery checks on `b725fd2`:**
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171012241),
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162171011987)
+  and [macOS 15.8.3 arm64](https://github.com/PipeKnight/tourist-trophy/actions/runs/52425243465/job/162191441172)
   each checked four relocated volumes, twelve rejected inspections, both
   cold installs, PADMAN-only changes, four starts and repair of translated
-  EE, runner and VU files. Both refused direct launches after interruption.
+  EE, runner and VU files. All refused direct launches after interruption.
   On Windows both job trees ended with zero of 275 processes active,
   all five compiler locks were released, the unrelated process survived
-  and each waiter reused the owner's cache. The first Apple job received
-  no runner. These checks use synthetic discs.
+  and each waiter reused the owner's cache. The Apple retry verified
+  the two app signatures and compared the DMG and ZIP contents. All six
+  Apple launches used the expected card and two VU programs for ten SDL
+  refreshes each. These checks use synthetic discs.
 - [x] **Update from v1.0.0 to `b725fd2` and back, synthetic discs:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500440),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52422745836/job/162162500800)
@@ -1782,6 +1806,9 @@ guest cycles, restored pictures, audio and graphics counters.
 The [restore test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52430127032/job/162187219017)
 rejects combined logs, extra card mounts, a second load or stop,
 unexpected buttons and incomplete checkpoint comparisons.
+The [continuous ride test](https://github.com/PipeKnight/tourist-trophy/actions/runs/52432335300/job/162194735385)
+checks the exact input route, save point, controller profile, capture
+interval and 1× rendering settings. All 63 tests passed.
 
 Use the source checkout matching the package. Prepare one retail v1.00
 disc normally. Set `CXX` to the compiler used by the installer and point

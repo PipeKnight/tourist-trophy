@@ -91,6 +91,36 @@ class PackageEntries(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         check_race_audio.capture(folder, presses, legacy=legacy)
 
+    def test_resume_controls_require_the_same_save_and_one_live_load(self):
+        for program, mode, first in ((desktop.USA, "--ntsc", 4050), (desktop.EUROPE, "--pal", 4290)):
+            save = first + 120
+            initial = Path("checkpoint.state")
+            saved = Path("QA folder/states") / f"quick_test_f{save:06d}.state"
+            for name, options in (("rewind", f"--no-record --press {first+50}:cross:71"),
+                                  ("idle", "--no-record"), ("neutral", "--record neutral.inputs"),
+                                  ("held", f"--no-record --press {save+1}:cross:120")):
+                rewind = name == "rewind"
+                state = initial if rewind else saved
+                keys = f" PS2_TEST_KEYS={save}:save,{save+60}:load" if rewind else ""
+                events = (f"[state] quick save {saved} (44.1 MB)\n"
+                          f"[state] quick load {saved} (frame {save})\n")
+                text = (f"[run] started with: ps2run {program} {mode} --disc My disc.iso --load-state {state.name} "
+                        f"--game-dir {name} --quick-dir {name} --frames {first+240} --misses misses.txt "
+                        f"--frame-every 15 --frames-dir . --rtc 1797969482 {options}\n"
+                        f"[env] PS2_ variables set: PS2_EE_LIVE=0{keys}\n") + (events if rewind else "")
+                check_resume_input.check_controls(text, program, name, initial, saved)
+                bad = [text + text, text + events, text.replace(options, "--replay ride.inputs"),
+                       text.replace("My disc.iso", "disc.iso --press 1:cross:1"),
+                       text.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=0 PS2_PAD_SCRIPT=pad.txt"),
+                       text.replace(state.name, "wrong.state", 1)]
+                if rewind:
+                    bad.extend((text.replace(keys, ""), text.replace(events, ""),
+                                text.replace("quick save ", "quick save other/"),
+                                text.replace("quick load ", "quick load other/")))
+                for log in bad:
+                    with self.subTest(program=program, name=name, log=log), self.assertRaises(RuntimeError):
+                        check_resume_input.check_controls(log, program, name, initial, saved)
+
     def test_resume_playback_uses_saved_clock_and_exact_capture_set(self):
         for program, start, step, old, current in (
                 (desktop.USA, 4050, 800, 21086281697, 21086282075),

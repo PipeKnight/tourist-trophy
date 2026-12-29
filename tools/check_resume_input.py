@@ -48,6 +48,36 @@ def observe(stage, program, end, results):
     raise SystemExit(3)
 
 
+def check_controls(log, program, name, initial, saved):
+    """Distinguish a live F8 from a startup load and verify the input used for each control."""
+    start, _, _ = resume_route(program)
+    save = start + 120
+    rewind = name == "rewind"
+    options = {
+        "rewind": f"--no-record --press {start+50}:cross:71",
+        "neutral": "--record neutral.inputs",
+        "idle": "--no-record",
+        "held": f"--no-record --press {save+1}:cross:120",
+    }
+    commands = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
+    state = initial if rewind else saved
+    tail = (f"--load-state {state.name} --game-dir {name} --quick-dir {name} --frames {start+240} "
+            f"--misses misses.txt --frame-every 15 --frames-dir . --rtc 1797969482 {options[name]}")
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    keys = [f"PS2_TEST_KEYS={save}:save,{save+60}:load"] if rewind else []
+    prefix = commands[0].removesuffix(" " + tail).split() if len(commands) == 1 else []
+    if (prefix[1:4] != [program, video_mode(program), "--disc"] or not prefix[4:] or
+            any(arg.startswith("--") for arg in prefix[4:]) or
+            sorted(f for f in flags if f.startswith(("PS2_TEST_KEYS=", "PS2_PAD_SCRIPT=", "PS2_EE_LIVE="))) !=
+            ["PS2_EE_LIVE=0", *keys]):
+        raise RuntimeError(f"Unexpected {name} resume command or controls")
+    events = re.findall(r"^\[state\] (quick (?:save|load) .*)$", log, re.M)
+    if (rewind and (len(events) != 2 or not events[0].startswith(f"quick save {saved} (") or
+                    events[1] != f"quick load {saved} (frame {save})")) or (not rewind and events):
+        raise RuntimeError(f"Unexpected F5/F8 sequence in {name}")
+
+
 def playback(out, log, start, samples, cycles, *, rewind):
     """Validate a captured process without modifying its files."""
     save, end = start + 120, start + 240
@@ -127,11 +157,11 @@ def main():
         check_compiler(log, stage / "vu", False, 76 if pal else 75)
         actual, images, tail = playback(out, log, start, samples, None if args.observe_clocks else cycles,
                                         rewind=rewind)
+        saved = state
         if rewind:
             saved, = (out / "states").glob("quick_*.state")
-            if log.count(f"[state] quick load {saved} (frame {save})") != 1:
-                raise RuntimeError(f"Expected F8 to restore this ride's F5 file: {out}")
             protected[saved] = fingerprint(saved)
+        check_controls(log, program, name, initial, saved)
         if args.observe_clocks:
             results[name] = dict(cycles=actual, log=fingerprint(out / "boot.log"), images=images,
                                  audio=fingerprint(out / "chip.wav"), state=protected[state])
