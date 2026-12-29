@@ -90,6 +90,15 @@ original checklist link. Results below identify the build tested.
   It checks the original VU worker path during preparation and the copied
   cache path at each launch. Without an explicit origin, preparation logs
   must refer to the current slot.
+  On December 29 the strict path check rejected two relocated Linux
+  installations at the first track. The same copies passed with their
+  original slots supplied. I checked hashes and modification times of
+  614 US and 618 European files across the originals and copies.
+  All 16 altered test copies failed: each setup log, receipt, runner,
+  two stray card locations and an extra VU library per region.
+  [The Python suite](https://github.com/PipeKnight/tourist-trophy/actions/runs/52467016990/job/162309362909)
+  also rejected a hard-linked unit. Direct starts and rollback with the
+  new translator still need separate retail runs.
   Both tools accept the same `--api` and `--presentation` options as
   `check_install.py`. They check the default Classic layout, renderer
   and presenter in each session. If a rollback uses a different API,
