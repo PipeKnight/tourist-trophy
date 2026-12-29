@@ -42,8 +42,11 @@ class UpgradeEvidence(unittest.TestCase):
                 kwargs["stdout"].write(b"Reusing verified EE build and warmed VU cache\n")
                 if "--direct" in cmd:
                     (logs / f"{len(list(logs.iterdir()))}.log").touch()
-                    if corrupt and cmd[0].name == "previous":
-                        other.unlink()
+                    if cmd[0].name == "previous":
+                        if corrupt == "rescan":
+                            kwargs["stdout"].write(b"Checking the game data on the disc image: 100 %\n")
+                        elif corrupt:
+                            corrupt.unlink()
                 else:
                     comparison(setup, desktop.USA)
                 return subprocess.CompletedProcess(cmd, 0)
@@ -66,11 +69,16 @@ class UpgradeEvidence(unittest.TestCase):
                     self.assertEqual([call.args[1].name for call in cache.call_args_list],
                                      ["old", "new", "old", "new"])
                     self.assertEqual([call.kwargs["legacy"] for call in session.call_args_list], expected)
-            corrupt = True
-            with (patch.object(sys, "argv", argv), patch.object(check_upgrade, "valid", return_value=True),
-                  patch.object(check_upgrade.subprocess, "run", execute), contextlib.redirect_stdout(io.StringIO()),
-                  self.assertRaisesRegex(RuntimeError, "before changed the saved regional disc comparisons")):
-                check_upgrade.main()
+            shared = setup / "disc-contents.json"
+            shared.write_bytes(comparison(setup, desktop.USA).read_bytes())
+            for corrupt in ("rescan", other, shared):
+                message = ("before scanned an unchanged image" if corrupt == "rescan" else
+                           "before changed the saved disc comparisons")
+                with (self.subTest(corrupt=corrupt), patch.object(sys, "argv", argv + ["--previous-current"]),
+                      patch.object(check_upgrade, "valid", return_value=True),
+                      patch.object(check_upgrade.subprocess, "run", execute), contextlib.redirect_stdout(io.StringIO()),
+                      self.assertRaisesRegex(RuntimeError, message)):
+                    check_upgrade.main()
 
 
     def test_temporary_cache_change_survives_rollback_in_report(self):
