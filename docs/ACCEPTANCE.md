@@ -55,6 +55,19 @@ original checklist link. Results below identify the build tested.
   must write `disc-contents.json` and subsequent launches and repair must
   preserve its bytes and timestamp. Omit the flag for regional records:
   the comparison is then mandatory even at the first interruption.
+- [x] **Development packages `b725fd2`, December 29:**
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162146089839),
+  [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162146090292)
+  and [Apple Silicon](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162146090324)
+  each used one build worker and passed 58 Python tests, slow uploads,
+  16,184 sound checks, 4,447,512 EE checks, 87 save checks and sample-exact
+  rewind with mixer fingerprint `F81CFEAD8F640EF9`.
+  The [verifier](https://github.com/PipeKnight/tourist-trophy/actions/runs/52417897894/job/162161676777)
+  matched all three archive digests, six package checksums, icons,
+  both ZIP profiles and all 249 runtime files. This QA run has no release
+  attestations. For the [earlier `82afb4b` run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52416888817)
+  both x64 jobs passed 57 Python tests and the same runtime checks.
+  GitHub had no Apple runner available, so combined verification was skipped.
 - [x] **Development packages `2ae6085`:** [all four jobs](https://github.com/PipeKnight/tourist-trophy/actions/runs/52303923398)
   passed. Each host passed 52 Python tests, 16,184 sound-level checks,
   4,447,512 EE checks and sample-exact rewind with mixer fingerprint
@@ -525,6 +538,26 @@ restored the intended frames 36 and 72 and preserved both controls
 without overlapping holds. `virtual-unplug.patch` applies to scripts
 only. The existing wheel test releases the new brake at 4563, before
 the old hold would expire at 4575.
+
+The [threaded Windows comparison](https://github.com/PipeKnight/tourist-trophy/actions/runs/52421899161/job/162159664423)
+used the release source, a synthetic sprite program and identical virtual
+reconnects. The program itself is silent. The test supplied 25 batches of
+32 stereo frames per refresh to the normal mixer. Each run lasted 204
+refreshes with dummy SDL audio and video. Both controls had no gaps over
+100 ms and no audio losses. Each of four other runs delayed a different
+operation by 620 ms twice. The diagnostic log identified all eight sites.
+
+| Delayed call | Slow frames | Window waits (ms) | Missing stereo frames |
+| --- | --- | --- | ---: |
+| SDL event poll | 44, 128 | 591.82, 592.02 | 30,208 |
+| Controller close | 44, 128 | 591.06, 591.43 | 30,208 |
+| Controller open | 56, 140 | 591.45, 591.09 | 32,768 |
+| SDL present | 44, 128 | 591.69, 591.59 | 30,208 |
+
+Each delayed run reported two underruns and zero drops. The mixed and
+device WAV lengths account for the reported silence within rounding.
+All eight long frames occurred two refreshes after injection. Those
+frame numbers and audio counts alone cannot identify which call stalled.
 
 ## Required checks by area
 
