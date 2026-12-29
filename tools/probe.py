@@ -89,11 +89,35 @@ def check_capture_times(log, expected):
     return stamps
 
 
-def verify(folder, frames, reference=None, *, captures=True):
+def check_frame_halt(log, *, replay=False):
+    """A later frame limit can replace the original halt in the final report."""
+    allowed = {"[ee] halted: frame limit reached"}
+    if replay:
+        # A successful Laguna recording ends before the frame-limit check
+        # on the very same vblank. The caller also checks all 36 hashes.
+        allowed.add("[ee] halted: the replay is over")
+    if isinstance(log, bytes):
+        # Voice traces can be large. Decode only the runner's halt lines.
+        halts = (line.decode("ascii", errors="replace") for line in re.findall(rb"^\[ee\] halted:.*$", log, re.M))
+    else:
+        halts = re.findall(r"^\[ee\] halted:.*$", log, re.M)
+    for line in halts:
+        if line.rstrip("\r") not in allowed:
+            raise RuntimeError(f"Unexpected EE halt before the frame limit: {line}")
+
+
+def verify(folder, frames, reference=None, *, captures=True, replay=False):
     log = (folder / "boot.log").read_bytes()
     # The donor returns zero even when dispatch stopped on a missing entry.
-    stop = re.search(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: ([^\r\n]+)", log)
-    if not stop or int(stop[1]) != frames or stop[3] != b"frame limit reached":
+    check_frame_halt(log, replay=replay)
+    if replay:
+        reports = re.findall(rb"^\[replay\] same to the end: ([^\r\n]*)\r?$", log, re.M)
+        if reports != [f"frames 4050 to {frames}, 36 checkpoints all equal".encode()]:
+            raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
+    stops = re.findall(rb"^\[ee\] stopped after[^\r\n]*", log, re.M)
+    stop = re.fullmatch(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: frame limit reached",
+                        stops[0]) if len(stops) == 1 else None
+    if not stop or int(stop[1]) != frames:
         raise RuntimeError(f"Unexpected halt; inspect {folder / 'boot.log'}")
     if (folder / "misses.txt").exists() or b"cannot open disc image" in log:
         raise RuntimeError("Missing EE code or unreadable image")

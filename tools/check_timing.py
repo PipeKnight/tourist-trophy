@@ -13,7 +13,7 @@ import tempfile
 import time
 from typing import NamedTuple
 
-from probe import check_compiler
+from probe import check_compiler, check_frame_halt
 from translate import EUROPE, USA, fingerprint, program_in
 
 
@@ -117,18 +117,6 @@ def race_dispatches(log):
         if report:
             return int(report[1]), int(report[2])
     raise RuntimeError("Expected one complete race GPU dispatch report")
-
-
-def check_frame_halt(log, *, replay=False):
-    """A later frame limit can replace the original halt in the final report."""
-    allowed = {"[ee] halted: frame limit reached"}
-    if replay:
-        # A successful Laguna recording ends before the frame-limit check
-        # on the very same vblank. The caller also checks all 36 hashes.
-        allowed.add("[ee] halted: the replay is over")
-    for line in re.findall(r"^\[ee\] halted:.*$", log, re.M):
-        if line not in allowed:
-            raise RuntimeError(f"Unexpected EE halt before the frame limit: {line}")
 
 
 def check_restored_ride(log, first, last, cycles, recording, *, state=Path("checkpoint.state")):

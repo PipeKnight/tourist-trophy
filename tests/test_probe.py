@@ -33,6 +33,33 @@ class BootChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "halt"):
             verify(self.folder, 60)
 
+    def test_only_one_frame_limit_report_without_prior_failure(self):
+        stop = self.log.read_bytes()
+        normal = b"[ee] halted: frame limit reached\r\n"
+        self.log.write_bytes(b"[run] name \xff\r\n" + normal + stop)
+        verify(self.folder, 60, captures=False)
+        for bad in (stop * 2, stop + b"[ee] stopped after ?", b"prefix " + stop,
+                    b"[ee] halted: missing code at 0x00000000\n" + normal + stop,
+                    stop + b"[ee] halted: deadlock\n", stop.replace(b"reached", b"reached?")):
+            self.log.write_bytes(bad)
+            with self.subTest(log=bad), self.assertRaises(RuntimeError):
+                verify(self.folder, 60)
+            self.assertFalse((self.folder / "SHA256SUMS").exists())
+
+    def test_replay_halt_requires_explicit_mode_and_one_complete_chain(self):
+        chain = b"[replay] same to the end: frames 4050 to 4590, 36 checkpoints all equal\r\n"
+        end = (b"[ee] halted: the replay is over\r\n"
+               b"[ee] stopped after 4590 frames, 22560842075 cycles: frame limit reached\r\n")
+        self.log.write_bytes(chain + end)
+        verify(self.folder, 4590, captures=False, replay=True)
+        with self.assertRaisesRegex(RuntimeError, "EE halt"):
+            verify(self.folder, 4590, captures=False)
+        for bad in (b"", chain * 2, chain.replace(b"36", b"35"), chain.replace(b"4590", b"4589"),
+                    chain + b"[ee] halted: missing code\n"):
+            self.log.write_bytes(bad + end)
+            with self.subTest(chain=bad), self.assertRaises(RuntimeError):
+                verify(self.folder, 4590, captures=False, replay=True)
+
     def test_misses_are_independent_of_reported_halt(self):
         (self.folder / "misses.txt").write_text("0x00202FB0\n")
         with self.assertRaisesRegex(RuntimeError, "Missing EE"):

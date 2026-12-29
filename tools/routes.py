@@ -737,11 +737,8 @@ def main():
     with (out / "boot.log").open("wb") as log:
         subprocess.run(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
-    verify(out, frames, args.reference, captures=not args.timed)
+    verify(out, frames, args.reference, captures=not args.timed, replay=bool(args.replay))
     if args.replay:
-        text = (out / "boot.log").read_text(errors="replace")
-        if f"[replay] same to the end: frames 4050 to {frames}, 36 checkpoints all equal" not in text:
-            raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
         print("All 36 guest checkpoints matched")
     if not pal and args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)

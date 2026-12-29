@@ -9,8 +9,8 @@ import re
 import struct
 import wave
 
-from check_timing import check_frame_halt, interruptions, presentation_fault
-from probe import verify
+from check_timing import interruptions, presentation_fault
+from probe import check_frame_halt, verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
 

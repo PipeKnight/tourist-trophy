@@ -12,9 +12,9 @@ import time
 import zipfile
 
 from check_runtime import profile_arguments
-from check_timing import check_adapter, check_frame_halt
+from check_timing import check_adapter
 from desktop import EUROPE, LIB, RUNNER, USA, VOLUMES, fingerprint, program_in, valid, video_mode
-from probe import check_compiler, check_load, compiled_batches
+from probe import check_compiler, check_frame_halt, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, single_card
 
 

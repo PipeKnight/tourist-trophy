@@ -11,9 +11,9 @@ import tempfile
 
 from check_install import verify_preparation
 from check_quick_saves import pcm
-from check_timing import check_adapter, check_frame_halt, checkpoint_version
+from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
-from probe import check_compiler, verify
+from probe import check_compiler, check_frame_halt, verify
 
 
 def resume_route(program, *, legacy=False):

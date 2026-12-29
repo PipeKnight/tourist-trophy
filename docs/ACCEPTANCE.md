@@ -147,6 +147,11 @@ original checklist link. Results below identify the build tested.
   each for v1.0.0 and `cf2b52a`. Both accepted six ordinary exits. The
   release accepted all six simulated fatal stops and saved the pending
   Vulkan preference. `cf2b52a` rejected all six and left the retry pending.
+  The [77-test check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52450229302/job/162254283268)
+  also rejected a fatal EE halt followed by a normal frame limit in
+  setup and session logs, checkpoint tests and Motegi reviews. Timed
+  races require one matching adapter, presenter and VSync report, a
+  static EE, native scale and the original frame cap.
 - [x] **Development packages `7846c3d`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160013),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52420564133/job/162155160493)
@@ -198,6 +203,16 @@ original checklist link. Results below identify the build tested.
   states. The initial and repaired installations used the same slot and
   preserved the shared comparison, card, bindings and mod. All four
   600-frame sessions used the two-sprite test, software rendering and SDL.
+- [x] **Published macOS installers, synthetic recovery, December 29:**
+  [Apple Silicon on macOS 26.7.3](https://github.com/PipeKnight/tourist-trophy/actions/runs/52445125845/job/162248064726)
+  verified v1.0.0 provenance, both signatures and the matching DMG and
+  ZIP app contents. The bundle and both arm64 binaries target macOS 15.
+  Both regions rejected direct launch after interruption and after
+  damage. Resume and repair took 42.9 and 21.1 seconds for USA, 35.9
+  and 24.5 seconds for Europe. Repair restored the same generated unit
+  in the original slot. Each region preserved the shared comparison,
+  card, bindings and mod. All four 600-frame sessions used the synthetic
+  test and SDL software presentation. Retail setup and Metal remain open.
 - [x] **Synthetic installation and repair on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)

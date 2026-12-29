@@ -125,6 +125,24 @@ class Installation(unittest.TestCase):
             self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, True), (6900, True), (1, True)])
             self.assertFalse((self.slot / "ready.json").exists())
 
+    def test_fatal_halt_blocks_each_preparation_route_before_remembering_api(self):
+        (self.slot / "ready.json").unlink()
+        for failed in ("warm.log", "motegi.log", "reload.log"):
+            def guest(slot, cmd, log, requested, env, cwd, preparing):
+                frames = cmd[cmd.index("--frames") + 1]
+                halt = "[ee] halted: missing code at 0x00000000\n" if log.name == failed else ""
+                log.write_text(halt + f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (self.subTest(failed=failed), patch.object(app, "run_guest", side_effect=guest) as run,
+                  patch.object(app, "remember_api") as remember,
+                  patch.object(app, "check_compiler", return_value=(1, None)),
+                  self.assertRaisesRegex(RuntimeError, "EE halt")):
+                app.warm(self.slot, "test.iso", "clang++", "auto")
+            self.assertEqual(run.call_args.args[2].name, failed)
+            self.assertEqual(remember.call_count, run.call_count - 1)
+            self.assertFalse((self.slot / "ready.json").exists())
+
     def test_preparation_stops_only_without_progress(self):
         log = self.slot / "warm.log"
         work = self.slot / "vu/work/unit.o"
