@@ -1,0 +1,22 @@
+name: Inspect shipped Apple Silicon launcher and reader on Linux
+on:
+  push:
+    branches: [qa/virtual-timing]
+    paths: [.github/workflows/apple-deployment.yml, tests/AppleDeployment.py]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare minimum macOS versions, native dependencies and entry points
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v llvm-objdump-18 || (sudo apt-get update && sudo apt-get install -y llvm-18)
+          python3 -Bu tests/AppleDeployment.py
