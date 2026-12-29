@@ -43,19 +43,26 @@ For a wide picture, launch with `--widescreen` and choose **Options â†’ Screen â
 
 I test with programs that press the buttons, on Linux with an NVIDIA card.
 
+**With the finished files of this version:**
+
+- **Updating from 1.0.0, both discs:** the setup finishes, and memory card, keys and quick saves were unchanged afterwards. An older quick save loads.
+- **Riding:** the start of a race in Laguna Seca with the American disc and in Tsukuba with the European one. Every picture I took and the whole sound are the same as with 1.0.0. After loading and after F8 the ride goes on with the right sound.
+- **Settings:** one start with every choice of every setting that RecompLauncher offers, with the American disc.
+- **The Windows program** under Wine: it accepts the American disc, refuses wrong files and begins the setup.
+
+**Shortly before, with the same change:**
+
 - **The start on Windows:** the same start, with an input that cannot be used, fails with the old program and works with the new one. I tried that on Windows 11 with a stand-in for the game, not through RecompLauncher itself.
 - **Slow starts:** the opening shows the same pictures with and without the change, at 1x and at 2x, and also when I slow the transfers down on purpose. The real fault came up once more while I tested: 1.0.0 crawled, and the new version changed over and kept its speed.
 - **No usable sound driver:** both discs start and show the opening, where 1.0.0 closes at once.
-- **Updating from 1.0.0, both discs:** memory card, keys, quick saves and settings were unchanged after the setup.
 - **The older shader compiler:** the change is not tested on such a computer.
 
-**With 1.0.0:**
+**With 1.0.0 and earlier:**
 
 - **License School, American disc:** I repeated the ride that crashed. The third test opens, and it can be ridden. In two rides with random buttons on the finished files nothing crashed. Nor did it in six on a build shortly before; four of those I stopped after the point where the game used to crash.
 - **Engine sound:** the same license ride before and after the change. The sounds that started over and over are gone: 42 starts in 24 seconds instead of 15,447.
 - **Full screen without a window manager:** seen on a simulated screen.
 - **Computers without a graphics driver:** I tested this change in my other ports, where the game starts and shows the note.
-- **Racing:** the start of a race in Laguna Seca with the American disc and in Tsukuba with the European one, with engine sound, quick saves and riding on after loading.
 - **Updating from 0.1.1, both discs:** memory card, keys and quick saves stay, and the old quick saves load.
 - **Racing, with earlier versions of this port:** a full race over two laps in Motegi with sound and replay, with both discs.
 

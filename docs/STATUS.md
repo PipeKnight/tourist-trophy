@@ -13,7 +13,12 @@ without sound and says so in the log, and a wait that ended a little early no lo
 `ps2startsdltest` and `ps2frameclocktest` check both without a disc. With both discs 1.0.0 ends at once with such a driver, and this version, started beside it, opens its
 window and shows the opening; it closes normally.
 
-**Trial build, 29 December 2026.** Over a finished 1.0.0 the setup passes with both discs and leaves the 31 (American) and 13 (European) player files unchanged. The runtime check passes.
+**The finished files** (c35aabf), 29 December 2026, on a shared and busy server. Both Linux files hold the same, and so do both Windows packages. Over a finished 1.0.0 the setup passes
+with both discs and leaves the 31 (American) and 13 (European) player files unchanged; an older quick save loads with F8. The starts of a race in Laguna Seca (5,460 frames)
+and Tsukuba (5,100) give the 91 and 85 pictures, the whole sound and the cycle counts of the finished 1.0.0. `check_resume_input.py` has the same pictures and sound after
+loading and after F8. Each of the 23 launcher choices was started once with the American disc. Under Wine the Windows EXE knew the American disc, refused another game and
+began to compile; I stopped it there. The runtime check and the start without a sound driver passed with a build of the same code. Left out: a change of scale during play,
+because the changed line acts only with Direct3D 12 and FXC. Not tried: a real Windows PC and a Mac with a disc, RecompLauncher itself.
 
 **Starts that stay at about one picture a second.** Seen on Linux with an NVIDIA card that other programs use as well. The card's memory
 that the processor writes to directly can become very slow for one whole run: 87 % of the time went into the one copy of `ps2 submit`.
