@@ -11,14 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import desktop  # make the standalone tool imports available
-from tools.check_hardware import check_checkpoint_boot
+from tools.check_hardware import check_capture_settings, check_checkpoint_boot
 from tools.check_install import (check_concurrent_logs, check_play_settings, check_route, check_setup_logs,
                                  comparison_files, disc_record, easy_setup,
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
 from tools.check_timing import (check_geometry, check_race_display, check_restored_ride, checkpoint_version, laguna_recording,
-                                race_dispatches, race_reference)
+                                native_captures, race_dispatches, race_reference)
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
@@ -1233,6 +1233,49 @@ class Laguna(unittest.TestCase):
                         log + "PS2_TEST_KEYS=4200:save\n"):
                 with self.subTest(workload=workload, log=bad), self.assertRaises(RuntimeError):
                     check_checkpoint_boot(bad, first, last, cycles, workload)
+
+    def test_restored_captures_begin_at_the_next_interval_and_keep_the_original_manifest(self):
+        for program, height, first, last, step, count in (
+                (desktop.USA, 448, 4050, 4590, 30, 18), (desktop.EUROPE, 512, 4290, 5090, 50, 16)):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                manifest = folder / "SHA256SUMS"
+                names = {}
+                for i in range(count):
+                    frame = (4080 if height == 448 else 4300) + step * i
+                    name = f"frame_{frame:05d}.ppm"
+                    data = f"P6\n640 {height}\n255\n".encode() + bytes([i]) * (640 * height * 3)
+                    (folder / name).write_bytes(data)
+                    names[name] = hashlib.sha256(data).hexdigest()
+                lines = [f"{h}  {n}\n" for n, h in names.items()]
+                manifest.write_bytes("".join(lines).encode())
+                args = folder, program, first, last, step, "race"
+                self.assertEqual(native_captures(*args), names)
+                for changed in (lines[:-1], lines[::-1], lines + lines[:1]):
+                    raw = "".join(changed).encode()
+                    manifest.write_bytes(raw)
+                    with self.assertRaisesRegex(RuntimeError, "manifest"):
+                        native_captures(*args)
+                    self.assertEqual(manifest.read_bytes(), raw)
+                (folder / f"frame_{first:05d}.ppm").touch()
+                with self.assertRaisesRegex(RuntimeError, "unexpected race pictures"):
+                    native_captures(*args)
+
+    def test_restore_capture_settings_distinguish_direct_and_predecode(self):
+        for step in (30, 50):
+            for decode in (0, 1):
+                log = (f"[run] started with: ps2run --frame-every {step} --frames-dir .\n"
+                       f"[env] PS2_ variables set: PS2_SCALE=1 PS2_DECODE={decode} "
+                       "PS2_DUMP_AUDIO=chip.wav PS2_EE_LIVE=0\n")
+                check_capture_settings(log, step, decode)
+                with self.assertRaises(RuntimeError):
+                    check_capture_settings(log, step, not decode)
+                for bad in (log + log, log.replace(str(step), "10"), log.replace("dir .", "dir old"),
+                            log.replace("chip.wav", "mixed.wav"), log.replace("SCALE=1", "SCALE=2"),
+                            log.replace("LIVE=0", "LIVE=1"), log.replace("dir .", "dir . --frames-dir ."),
+                            log.replace("PS2_SCALE", "PS2_DECODE=0 PS2_SCALE")):
+                    with self.assertRaises(RuntimeError):
+                        check_capture_settings(bad, step, decode)
 
     def test_restored_benchmark_rejects_mixed_sessions_and_inputs(self):
         for pal in (False, True):

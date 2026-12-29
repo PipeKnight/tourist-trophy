@@ -12,7 +12,7 @@ import wave
 
 from check_install import check_route, verify_preparation
 from check_timing import (check_adapter, check_geometry, check_restored_ride, checkpoint_version,
-                          laguna_recording, race_dispatches, race_reference)
+                          laguna_recording, native_captures, race_dispatches, race_reference)
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid
 from probe import check_compiler
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, presses, verify_input
@@ -47,9 +47,9 @@ def check_reference(out, first, last, workload, *, legacy=False):
     reference = race_reference(workload, 12, legacy=legacy)
     check_checkpoint_boot(log, first, last, reference.cycles, workload)
     step = 50 if workload == "tsukuba" else 30
-    expected = [f"frame_{n:05d}.ppm" for n in range(step, last + 1, step)]
-    if any(out.rglob("*.ps2")) or sorted(p.name for p in out.glob("frame_*.ppm")) != expected:
-        raise RuntimeError("Expected a cardless race with a complete set of captures")
+    if any(out.rglob("*.ps2")):
+        raise RuntimeError("Expected a cardless race")
+    native_captures(out, EUROPE if workload == "tsukuba" else USA, 0, last, step, workload)
     if workload != "tsukuba":
         verify_input(out, workload == "wheel")
     if not race_dispatches(log)[1]:
@@ -71,8 +71,22 @@ def check_audio(out, count, expected_pcm, *, continuous=False):
             raise RuntimeError(f"Guest audio differs from the race reference: {out}")
 
 
-def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload, *, legacy=False):
-    """Compare direct sampling after reload with uninterrupted predecoded gameplay."""
+def check_capture_settings(log, step, predecode):
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    flags = settings[0].split() if len(settings) == 1 else []
+    starts = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    for key, value in (("--frame-every", str(step)), ("--frames-dir", ".")):
+        if args.count(key) != 1 or args[-1] == key or args[args.index(key)+1] != value:
+            raise RuntimeError(f"Unexpected restored race capture option {key}")
+    if sorted(f for f in flags if f.startswith(("PS2_DECODE=", "PS2_DUMP_AUDIO=", "PS2_EE_LIVE=", "PS2_SCALE="))) != [
+            f"PS2_DECODE={int(predecode)}", "PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", "PS2_SCALE=1"]:
+        raise RuntimeError("Unexpected restored race sampling, sound capture, EE mode or scale")
+
+
+def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload, *,
+                   legacy=False, predecode=False):
+    """Compare a restored texture path with uninterrupted predecoded gameplay."""
     pal = workload == "tsukuba"
     state = reference / "checkpoint.state"
     expected = race_reference(workload, checkpoint_version(state), legacy=legacy)
@@ -81,26 +95,25 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                              runner, disc, stage, "--desktop", *route, "--resume", state,
                              "--frames", str(last), "--every", str(step), "--cache", stage / "vu",
-                             "--capture-audio"], env=dict(env, PS2_DECODE="0"), check=True,
+                             "--capture-audio"], env=dict(env, PS2_DECODE=str(int(predecode))), check=True,
                             stdout=subprocess.PIPE, text=True)
     print(result.stdout.strip(), flush=True)
     out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
     log = (out / "boot.log").read_text(errors="replace")
     check_adapter(log, api, adapter)
     check_restored_ride(log, first, last, expected.cycles, recording)
+    check_capture_settings(log, step, predecode)
     check_geometry(log, out, expected)
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
-    if race_dispatches(log) != (expected.raster, 0):
-        raise RuntimeError(f"Expected direct texture sampling from the checkpoint: {out}")
-    frames = range((first // step + 1) * step, last + 1, step)
-    if sorted(p.name for p in out.glob("frame_*.ppm")) != [f"frame_{i:05d}.ppm" for i in frames]:
-        raise RuntimeError(f"Unexpected set of restored pictures: {out}")
-    for frame in frames:
-        name = f"frame_{frame:05d}.ppm"
-        if fingerprint(reference / name) != fingerprint(out / name):
-            raise RuntimeError(f"Restored direct-sampling image differs: {out / name}")
+    sampling = "predecode" if predecode else "direct sampling"
+    if race_dispatches(log) != (expected.raster, expected.decode if predecode else 0):
+        raise RuntimeError(f"Expected {sampling} from the checkpoint: {out}")
+    frames = native_captures(out, EUROPE if pal else USA, first, last, step, workload)
+    for name, digest in frames.items():
+        if fingerprint(reference / name) != digest:
+            raise RuntimeError(f"Restored {sampling} image differs: {out / name}")
     check_audio(out, (last - first) * (960 if pal else 800), expected.pcm)
-    print(f"Restored direct sampling matched {len(frames)} images and all guest audio", flush=True)
+    print(f"Restored {sampling} matched {len(frames)} images and all guest audio", flush=True)
 
 
 def main():
@@ -112,6 +125,8 @@ def main():
     parser.add_argument("--low-power", action="store_true", help="request the low-power GPU for every run")
     parser.add_argument("--wheel", action="store_true", help="use the USA Laguna virtual wheel and pedal recording")
     parser.add_argument("--legacy", action="store_true", help="benchmark a pre-1.0.0 installation with v12 states")
+    parser.add_argument("--captures-only", action="store_true",
+                        help="compare restored direct and predecoded pictures and PCM without a timing verdict")
     parser.add_argument("--api", required=True, choices=("metal", "vulkan", "dx12"))
     parser.add_argument("--modes", nargs="+", choices=("immediate", "fifo"), default=["immediate", "fifo"])
     args = parser.parse_args()
@@ -157,6 +172,13 @@ def main():
     check_reference(out, first, last, workload, legacy=args.legacy)
     verify_restore(stage, out, runner, args.disc, env, args.api, args.adapter,
                    first, last, step, workload, legacy=args.legacy)
+    if args.captures_only:
+        verify_restore(stage, out, runner, args.disc, env, args.api, args.adapter,
+                       first, last, step, workload, legacy=args.legacy, predecode=True)
+        if not valid(slot) or fingerprint(slot / "ready.json") != receipt:
+            raise RuntimeError("The installed build changed during capture")
+        print("Both texture paths matched. Frame pacing and device audio were not tested.")
+        return
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("check_timing.py"),
                              runner, args.disc, stage, out / "checkpoint.state", slot / "vu",
                               "--input", workload, "--adapter", args.adapter, "--apis", args.api,

@@ -175,6 +175,11 @@ original checklist link. Results below identify the build tested.
   final stop. The candidate rejected all twelve before writing a ready
   marker, and direct launch refused each incomplete setup. The original
   installations, disc records and player files were unchanged.
+  The [Linux comparison with `5b05db4`](https://github.com/PipeKnight/tourist-trophy/actions/runs/52456960032/job/162276397872)
+  reproduced the same results. Only successful stages reached the
+  candidate's graphics preference handler. Recalculating the four slot
+  names from the installed inputs matched each name. Substituting only
+  the other version of `translate.py` changed each key.
 - [x] **Development packages `cf2b52a`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235743808),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744216)
@@ -2036,6 +2041,11 @@ Immediate and record the missing mode. Review the saved pictures for
 motion, speed, braking and the timer. The tool uses a private copy of
 the VU cache, no player card, a fresh race and a direct-sampling reload
 before timing both presenters. Keep the output private.
+For a shared GPU, `--captures-only` replaces the timed runs with a second
+reload using predecoded textures. Both reloads must match the continuous
+ride's native pictures and PCM. The checker reads the original capture
+manifests and verifies the sampling flags and dispatch counts. Record
+frame pacing and device audio separately on a machine reserved for timing.
 For USA, add `--wheel` to use the virtual wheel and independent pedal
 axes on the continuous ride and the matching steering recording on
 reload and in the timed matrix. The PAL route has no wheel recording.

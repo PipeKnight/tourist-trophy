@@ -100,6 +100,26 @@ def laguna_recording(state, controls, *, legacy=False):
     return Path(__file__).resolve().parents[1] / f"tests/laguna-{controls}{variant}.inputs"
 
 
+def native_captures(folder, program, first, last, step, label):
+    """Check all native PPMs after the starting frame against the original manifest."""
+    names = [f"frame_{n:05d}.ppm" for n in range((first // step + 1) * step, last + 1, step)]
+    if not names or sorted(p.name for p in folder.glob("frame_*.ppm")) != names:
+        raise RuntimeError(f"Incomplete or unexpected {label} pictures: {folder}")
+    height = 512 if program == EUROPE else 448
+    header = f"P6\n640 {height}\n255\n".encode("ascii")
+    hashes = {}
+    for name in names:
+        image = (folder / name).read_bytes()
+        if not image.startswith(header) or len(image) != len(header) + 640 * height * 3:
+            raise RuntimeError(f"Invalid native {label} picture: {name}")
+        hashes[name] = hashlib.sha256(image).hexdigest()
+    path = folder / "SHA256SUMS"
+    manifest = "".join(f"{digest}  {name}\n" for name, digest in hashes.items())
+    if not path.is_file() or path.read_bytes() != manifest.encode("ascii"):
+        raise RuntimeError(f"Missing or different {label} capture manifest: {path}")
+    return hashes
+
+
 def check_geometry(log, out, reference):
     reports = list(re.finditer(r"^\[gs\] (\d+) primitives drawn, register writes: .+$", log, re.M))
     if len(reports) != 1 or hashlib.sha256(reports[0][0].encode()).hexdigest() != reference.geometry:

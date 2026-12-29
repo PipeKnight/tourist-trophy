@@ -9,7 +9,7 @@ import re
 import struct
 import wave
 
-from check_timing import interruptions, presentation_fault
+from check_timing import interruptions, native_captures, presentation_fault
 from probe import check_frame_halt, verify
 from routes import PAL_SAVE_REPLAY, PLAY_REPLAY, SAVE_REPLAY, presentation_ns, timing, verify_replay, verify_route_card
 from translate import EUROPE, program_in, video_mode
@@ -103,20 +103,7 @@ def check_boot(log, program, route, frames, cycles, *, captures):
 
 def check_captures(folder, frames, program):
     """Recheck the original capture manifest without replacing it during review."""
-    names = [f"frame_{n:05d}.ppm" for n in range(120, frames + 1, 120)]
-    if sorted(p.name for p in folder.glob("frame_*.ppm")) != names:
-        raise RuntimeError(f"Incomplete or unexpected Motegi pictures: {folder}")
-    height = 512 if program == EUROPE else 448
-    header = f"P6\n640 {height}\n255\n".encode("ascii")
-    manifest = []
-    for name in names:
-        image = (folder / name).read_bytes()
-        if not image.startswith(header) or len(image) != len(header) + 640 * height * 3:
-            raise RuntimeError(f"Invalid native Motegi picture: {name}")
-        manifest.append(f"{hashlib.sha256(image).hexdigest()}  {name}\n")
-    path = folder / "SHA256SUMS"
-    if not path.is_file() or path.read_bytes() != "".join(manifest).encode("ascii"):
-        raise RuntimeError(f"Missing or different Motegi capture manifest: {path}")
+    native_captures(folder, program, 0, frames, 120, "Motegi")
 
 
 def check_playback(folder, playback):
