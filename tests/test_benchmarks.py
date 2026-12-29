@@ -817,10 +817,24 @@ class MenuAudio(unittest.TestCase):
                 for bad in (log + stop, log + ipu, log + pace, log.replace(str(cycles), str(cycles+1)),
                             log.replace(str(decoded), str(decoded-1)), log.replace("391 page", "390 page"),
                             log.replace(mode, "--pal --ntsc"), log.replace(mode, mode + " --press 1:a:5"),
+                            log.replace("--no-record", "--record race.inputs"), log + "[state] quick save\n",
+                            log + "PS2_PAD_SCRIPT=pad.txt\n", log + "PS2_TEST_KEYS=100:load\n",
                             log.replace("--frames", "--frames 1 --frames"), log + "[state] loaded frame 1\n",
                             absolute.replace("captures [1]", "another")):
                     with self.subTest(program=program, legacy=legacy, bad=bad), self.assertRaises(RuntimeError):
                         check_movie.check_boot(bad, legacy=legacy, folder=folder)
+
+    def test_cpu_movie_capture_settings(self):
+        for step in (230, 276):
+            log = (f"[run] started with: ps2run --frames-dir . --frame-every {step}\n"
+                   "[env] PS2_ variables set: PS2_DUMP_AUDIO=chip.wav PS2_GS=cpu PS2_EE_LIVE=0\n")
+            check_movie.check_capture_settings(log, step)
+            for bad in (log + log, log.replace(str(step), "23"), log.replace("dir .", "dir old"),
+                        log.replace("chip.wav", "mixed.wav"), log.replace("LIVE=0", "LIVE=1"),
+                        log.replace("dir .", "dir . --window"), log.replace("cpu", "cpu PS2_GS=gpu"),
+                        log.replace("dir .", "dir . --frames-dir ."), log + "[gs] WebGPU unavailable\n"):
+                with self.assertRaises(RuntimeError):
+                    check_movie.check_capture_settings(bad, step)
 
     def test_first_movie_drift_precedes_the_worst_stall(self):
         anchors = [(500, 9970.05, 9864, 9864), (800, 15967.89, 15864, 15864),
@@ -1219,13 +1233,15 @@ class Laguna(unittest.TestCase):
             profile = "wheel" if workload == "wheel" else "racing-triggers"
             pad = "" if pal else f"PS2_PAD_PROFILE={profile} PS2_PAD_SCRIPT=pad.txt"
             log = (f"[run] started with: ps2run {program} --disc test.iso {mode} --frames {last} "
-                   f"--save-state {first}:checkpoint.state {rtc} {controls} --no-record --frame-every {50 if pal else 30}\n"
-                   f"[env] PS2_ variables set: PS2_SCALE=1 PS2_EE_LIVE=0 PS2_DECODE=1 {pad}\n"
+                   f"--save-state {first}:checkpoint.state {rtc} {controls} --no-record "
+                   f"--frames-dir . --frame-every {50 if pal else 30}\n"
+                   f"[env] PS2_ variables set: PS2_SCALE=1 PS2_EE_LIVE=0 PS2_DECODE=1 PS2_DUMP_AUDIO=chip.wav {pad}\n"
                    f"[state] saved frame {first} to checkpoint.state (45166 KB)\n"
                    f"[pace] {last-(5 if pal else 6)} new pictures in {last} refreshes\n"
                    f"[ee] stopped after {last} frames, {cycles} cycles: frame limit reached\n")
             check_checkpoint_boot(log, first, last, cycles, workload)
             for bad in (log + "[state] loaded frame 4000\n", log.replace("--no-record", "--replay old.inputs"),
+                        log.replace("chip.wav", "mixed.wav"), log.replace("dir .", "dir old"),
                         log.replace(f"{first}:", "4000:"), log.replace(str(cycles), str(cycles+1)),
                         log.replace("PS2_SCALE=1", "PS2_SCALE=2"), log.replace(controls, controls + " --press 1:a:1"),
                         log.replace("--frame-every", "--rtc 1 --frame-every"), log.replace("PS2_DECODE=1", ""),
@@ -1251,6 +1267,10 @@ class Laguna(unittest.TestCase):
                 manifest.write_bytes("".join(lines).encode())
                 args = folder, program, first, last, step, "race"
                 self.assertEqual(native_captures(*args), names)
+                expected = hashlib.sha256(manifest.read_bytes()).hexdigest()
+                self.assertEqual(native_captures(*args, expected_manifest=expected), names)
+                with self.assertRaisesRegex(RuntimeError, "reference"):
+                    native_captures(*args, expected_manifest="0"*64)
                 for changed in (lines[:-1], lines[::-1], lines + lines[:1]):
                     raw = "".join(changed).encode()
                     manifest.write_bytes(raw)

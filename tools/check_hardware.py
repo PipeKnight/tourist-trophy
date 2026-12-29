@@ -11,7 +11,7 @@ import tempfile
 import wave
 
 from check_install import check_route, verify_preparation
-from check_timing import (check_adapter, check_geometry, check_restored_ride, checkpoint_version,
+from check_timing import (capture_flags, check_adapter, check_geometry, check_restored_ride, checkpoint_version,
                           laguna_recording, native_captures, race_dispatches, race_reference)
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid
 from probe import check_compiler
@@ -23,22 +23,17 @@ def check_checkpoint_boot(log, first, last, cycles, workload):
     pal = workload == "tsukuba"
     check_route(log, EUROPE if pal else USA, last, cycles, last - (5 if pal else 6),
                 (*PAL_TSUKUBA, *PAL_DRIVE) if pal else LAGUNA)
-    command = re.search(r"^\[run\] started with: (.+)$", log, re.M)[1].split()
-    settings = re.findall(r"^\[env\] (.+)$", log, re.M)
-    flags = settings[0].split() if len(settings) == 1 else []
+    command, flags = check_capture_settings(log, 50 if pal else 30, True)
     profile = "wheel" if workload == "wheel" else "racing-triggers"
     controls = [] if pal else ["PS2_PAD_PROFILE=" + profile, "PS2_PAD_SCRIPT=pad.txt"]
-    expected = {"--save-state": [f"{first}:checkpoint.state"], "--rtc": [] if pal else ["1797969482"],
-                "--frame-every": ["50" if pal else "30"]}
+    expected = {"--save-state": [f"{first}:checkpoint.state"], "--rtc": [] if pal else ["1797969482"]}
     for key, values in expected.items():
         if command.count(key) != len(values) or [v for k, v in zip(command, command[1:]) if k == key] != values:
             raise RuntimeError(f"Unexpected {key} in race checkpoint boot")
     if (command.count("--no-record") != 1 or {"--record", "--replay"}.intersection(command) or
             "[state] loaded" in log or "[state] quick " in log or "PS2_TEST_KEYS=" in log or
             re.findall(r"^\[state\] saved frame (\d+ to \S+)", log, re.M) != [f"{first} to checkpoint.state"] or
-            sorted(f for f in flags if f.startswith(("PS2_PAD_PROFILE=", "PS2_PAD_SCRIPT="))) != controls or
-            sorted(f for f in flags if f.startswith(("PS2_DECODE=", "PS2_EE_LIVE=", "PS2_SCALE="))) !=
-            ["PS2_DECODE=1", "PS2_EE_LIVE=0", "PS2_SCALE=1"]):
+            sorted(f for f in flags if f.startswith(("PS2_PAD_PROFILE=", "PS2_PAD_SCRIPT="))) != controls):
         raise RuntimeError("Unexpected race checkpoint, controller profile or rendering settings")
 
 
@@ -72,16 +67,11 @@ def check_audio(out, count, expected_pcm, *, continuous=False):
 
 
 def check_capture_settings(log, step, predecode):
-    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
-    flags = settings[0].split() if len(settings) == 1 else []
-    starts = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
-    args = starts[0].split() if len(starts) == 1 else []
-    for key, value in (("--frame-every", str(step)), ("--frames-dir", ".")):
-        if args.count(key) != 1 or args[-1] == key or args[args.index(key)+1] != value:
-            raise RuntimeError(f"Unexpected restored race capture option {key}")
+    args, flags = capture_flags(log, step)
     if sorted(f for f in flags if f.startswith(("PS2_DECODE=", "PS2_DUMP_AUDIO=", "PS2_EE_LIVE=", "PS2_SCALE="))) != [
             f"PS2_DECODE={int(predecode)}", "PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", "PS2_SCALE=1"]:
-        raise RuntimeError("Unexpected restored race sampling, sound capture, EE mode or scale")
+        raise RuntimeError("Unexpected race sampling, sound capture, EE mode or scale")
+    return args, flags
 
 
 def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload, *,

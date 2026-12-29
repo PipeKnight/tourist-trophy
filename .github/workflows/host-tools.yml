@@ -42,7 +42,7 @@ jobs:
             ':(exclude)tools/check_state_exchange.py' ':(exclude)tools/check_upgrade.py' \
             ':(exclude)tools/check_hardware.py' ':(exclude)tools/check_timing.py' \
             ':(exclude)tools/check_audio_resume.py' ':(exclude)tools/check_race_audio.py' \
-            ':(exclude)tools/check_motegi.py' \
+            ':(exclude)tools/check_motegi.py' ':(exclude)tools/check_movie.py' \
             ':(exclude)tests/laguna-pressure-current.inputs' ':(exclude)tests/laguna-wheel-current.inputs' \
             ':(exclude).github/workflows/host-tools.yml'
       - run: python3 -B -m unittest discover -s tests -v

@@ -130,13 +130,26 @@ original checklist link. Results below identify the build tested.
   one shared record and two regional records. Rollback and return to the
   candidate preserved all three records, receipts, cards, Quick states,
   keys and the test mod. Direct play in this profile remains a separate check.
-- [ ] **Linux retail setup, `82afb4b`:** the interrupted US setup
-  completed the disc comparison once. Direct launch refused the partial
-  installation. Resuming with one compiler worker produced 289 matching
-  generated files and linked the runner. I stopped before the first
-  warm-up completed, with no ready receipt. The European attempt stopped
-  at the memory check before creating a profile. Both regions still
-  require a full warm-up, direct launch and repair check.
+  The Linux AppImage and AppRun for each of `cf2b52a`, `5789995` and
+  `5b05db4` passed twelve more retail inspections in total. I compared
+  all 22 files in each extracted package. Relative to `5789995`, only
+  `build.py`, `desktop.py` and `translate.py` changed in `5b05db4`.
+  The 249-file runtime archive is identical. Clang 18 produced two new
+  installation keys when I substituted the updated translator.
+- [ ] **Linux retail setup, `82afb4b`:** each interrupted setup completed
+  the disc comparison once. Direct launch refused both partial installations.
+  After the first European attempt stopped at the memory check, I retried
+  Europe alone. Resuming with one compiler worker produced 289 matching
+  generated files for USA and 290 for Europe and linked both runners.
+  I stopped each before the first warm-up completed. Neither created a
+  ready receipt or a play session. Both regions still require a full
+  warm-up, direct launch and repair check.
+- [x] **Laguna capture review, December 29:** on Linux I rechecked two
+  pressure and two wheel runs on RTX 4000 SFF Ada Vulkan. Each original
+  manifest matched 153 native pictures from boot and 18 from a direct
+  sampling reload. All 18 matched their continuous counterparts, as did
+  the 432,000 stereo frames. The check rejected 24 altered capture
+  settings. These are stored `485a9da` rides, with no new timing verdict.
 - [x] **Linux retail load and engine audio, v1.0.0 captures:** a read-only
   check of four Vulkan runs per region on RTX 4000 SFF Ada matched the
   saved neutral input after startup and F8. Both paths matched all eight
@@ -193,6 +206,29 @@ original checklist link. Results below identify the build tested.
   The candidate also rejected all 12 faulty preparation reports. A separate
   synthetic runner checked 16 interactive exit statuses and graphics
   preferences across both versions. All four installations survived.
+- [x] **Translator change and rollback, December 29:**
+  [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52459027616/job/162283143750)
+  and [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52460517944/job/162288039169)
+  compared packaged `5789995` and `5b05db4` with both synthetic discs.
+  The runtime revision and generated units matched. On each host changing
+  only `translate.py` in the key calculation reproduced the other version's
+  slot for each disc in both directions. Each host kept four installations
+  and two regional comparisons across eight direct starts, six startup
+  loads and ten live loads. Both versions rejected all 24 altered setup
+  reports per host. The Windows check also preserved the contents and
+  modification times of all 16 translation files. Five operations per
+  region, now including a separate compiler version query, reproduced
+  WinError 50 on `5789995` and passed on `5b05db4`.
+- [x] **Linux exit and preparation logs, December 29:** I replayed real
+  License School and window-close reports through three packaged launchers.
+  In 18 checks, only `cf2b52a` rejected the interrupted test 3 at refresh
+  6,048 in interactive mode. All three rejected it with a 6,300 limit and
+  accepted two complete runs and both window closes. In a separate set of
+  144 checks I used six setup and four Laguna logs and altered copies.
+  v1.0.0 and `cf2b52a` each accepted 38 and rejected 10. `5789995` accepted
+  the ten original controls and rejected all 38 negative cases. All source
+  logs remained intact. The launchers consumed recorded output in these
+  checks; gameplay was tested separately.
 - [x] **Development packages `cf2b52a`, December 29:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235743808),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52444611561/job/162235744216)

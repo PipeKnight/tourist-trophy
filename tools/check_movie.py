@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import wave
 
-from check_timing import interruptions, presentation_fault
+from check_timing import capture_flags, interruptions, native_captures, presentation_fault
 from probe import verify
 from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
@@ -142,7 +142,10 @@ def check_boot(log, *, legacy=False, folder=None):
             [arg for arg in command if arg in ("--pal", "--ntsc")] != [video_mode(program)] or
             command.count("--frames") != 1 or command[-1] == "--frames" or
             command[command.index("--frames")+1] != str(frames) or
-            {"--press", "--load-state", "--replay"}.intersection(command) or "[state] loaded" in log or
+            command.count("--no-record") != 1 or
+            {"--press", "--load-state", "--save-state", "--replay", "--record"}.intersection(command) or
+            any(marker in log for marker in ("[state] loaded", "[state] saved", "[state] quick ",
+                                             "PS2_TEST_KEYS=", "PS2_PAD_SCRIPT=")) or
             stops != [f"{frames} frames, {cycles} cycles: frame limit reached"] or
             len(ipu) != 1 or re.findall(r"(?:^| )2:(\d+)\b", ipu[0]) != [str(decoded)] or
             "[ipu] bad code" in log or len(cadence) != 1 or
@@ -156,24 +159,26 @@ CHIP = {EUROPE: "8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a
         USA: "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de"}
 
 
+def check_capture_settings(log, step):
+    """Require the explicit CPU path, the chip tap and exactly ten capture intervals."""
+    args, flags = capture_flags(log, step)
+    selected = sorted(f for f in flags if f.startswith(("PS2_DUMP_AUDIO=", "PS2_EE_LIVE=", "PS2_GS=")))
+    if (selected != ["PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", "PS2_GS=cpu"] or
+            "[gpu] graphics API:" in log or "[gs] WebGPU unavailable" in log or
+            {"--window", "--fullscreen"}.intersection(args)):
+        raise RuntimeError("Expected headless CPU GS captures with static EE and chip audio")
+
+
 def captures(folder, *, legacy=False):
     """Check ten CPU GS captures and chip audio separately from the timed benchmark."""
     log = (folder / "boot.log").read_text(errors="replace")
     program, hz, _ = check_boot(log, legacy=legacy, folder=folder)
     frames = hz * 46
     verify(folder, frames, captures=False)
-    if (not re.search(r"^\[env\] .* PS2_GS=cpu(?: |$)", log, re.M) or
-            "[gpu] graphics API:" in log or "[gs] WebGPU unavailable" in log or
-            "--window" in log or "--fullscreen" in log):
-        raise RuntimeError("Expected headless CPU GS captures")
+    check_capture_settings(log, frames // 10)
     images = ("a841745178a99deac26fde4c43c2ee99b5a2fae98d0b35af7f6c378360805c45" if program == EUROPE else
               "625687c6d81d0bfccd212bbbe533fc54007bf126e30d34ea3b9c83274e5cfd17")
-    # Recreate probe's manifest without overwriting the archived evidence.
-    digest = hashlib.sha256()
-    for path in sorted(folder.glob("frame_*.ppm")):
-        digest.update(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n".encode())
-    if digest.hexdigest() != images:
-        raise RuntimeError("Different or missing CPU movie pictures")
+    native_captures(folder, program, 0, frames, frames // 10, "CPU movie", expected_manifest=images)
     with wave.open(str(folder / "chip.wav")) as audio:
         samples = 2201472 if program == EUROPE else 2201152
         if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth(), audio.getnframes()) !=

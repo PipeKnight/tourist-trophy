@@ -100,7 +100,20 @@ def laguna_recording(state, controls, *, legacy=False):
     return Path(__file__).resolve().parents[1] / f"tests/laguna-{controls}{variant}.inputs"
 
 
-def native_captures(folder, program, first, last, step, label):
+def capture_flags(log, step):
+    """Return one boot's settings after verifying where and when it saved images."""
+    starts = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    for key, value in (("--frame-every", str(step)), ("--frames-dir", ".")):
+        if args.count(key) != 1 or args[-1] == key or args[args.index(key)+1] != value:
+            raise RuntimeError(f"Unexpected capture option {key}")
+    settings = re.findall(r"^\[env\] PS2_ variables set: (.+)$", log, re.M)
+    if len(settings) != 1:
+        raise RuntimeError("Expected one capture environment")
+    return args, settings[0].split()
+
+
+def native_captures(folder, program, first, last, step, label, *, expected_manifest=None):
     """Check all native PPMs after the starting frame against the original manifest."""
     names = [f"frame_{n:05d}.ppm" for n in range((first // step + 1) * step, last + 1, step)]
     if not names or sorted(p.name for p in folder.glob("frame_*.ppm")) != names:
@@ -114,9 +127,11 @@ def native_captures(folder, program, first, last, step, label):
             raise RuntimeError(f"Invalid native {label} picture: {name}")
         hashes[name] = hashlib.sha256(image).hexdigest()
     path = folder / "SHA256SUMS"
-    manifest = "".join(f"{digest}  {name}\n" for name, digest in hashes.items())
-    if not path.is_file() or path.read_bytes() != manifest.encode("ascii"):
+    manifest = "".join(f"{digest}  {name}\n" for name, digest in hashes.items()).encode("ascii")
+    if not path.is_file() or path.read_bytes() != manifest:
         raise RuntimeError(f"Missing or different {label} capture manifest: {path}")
+    if expected_manifest is not None and hashlib.sha256(manifest).hexdigest() != expected_manifest:
+        raise RuntimeError(f"Different {label} pictures from the reference: {folder}")
     return hashes
 
 
