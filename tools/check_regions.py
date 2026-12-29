@@ -101,7 +101,7 @@ def main():
             command.extend(["--presentation", "sdl"])
         log = stage / f"{step}.log"
         with log.open("wb") as stream:
-            result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
+            result = subprocess.run(command, cwd=stage, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
         check_volume_scan(text, expected=prepare)
         if prepare:

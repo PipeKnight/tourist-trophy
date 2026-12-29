@@ -319,7 +319,7 @@ def simultaneous_bootstrap(programs, root, data, prepare):
         path = root / f"bootstrap-{i}.log"
         with path.open("wb") as stream:
             child = subprocess.Popen([program, *prepare, "--jobs", "0"],
-                                     cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+                                     cwd=root, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         jobs.append((child, path))
     counts = []
     for child, path in jobs:
@@ -367,7 +367,8 @@ def simultaneous_preparation(commands, root, name, program, *, scan):
         for cmd, label in zip(commands, (name, "contender"), strict=True):
             path = root / f"{label}.log"
             stream = stack.enter_context(path.open("wb"))
-            child = stack.enter_context(subprocess.Popen(cmd, cwd=root, stdout=stream, stderr=subprocess.STDOUT))
+            child = stack.enter_context(subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL,
+                                                        stdout=stream, stderr=subprocess.STDOUT))
             jobs.append((child, path))
         # Both packages have their own bounded lock and warm-up waits.
         # Collect both exits even if the first launcher reports a failure.
@@ -441,7 +442,8 @@ def main():
         before_logs = set((data / "logs").glob("*.log"))
         start = time.monotonic()
         with log.open("wb") as stream:
-            result = subprocess.run(command(exe, *options), cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+            result = subprocess.run(command(exe, *options), cwd=root, stdin=subprocess.DEVNULL,
+                                    stdout=stream, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
         if bool(result.returncode) != bool(failure) or (failure and failure not in text):
             raise RuntimeError(f"{name} exited {result.returncode}: {text[-1200:]}")

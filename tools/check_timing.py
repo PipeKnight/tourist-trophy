@@ -460,7 +460,7 @@ def main():
         result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("routes.py"),
                                  args.runner, args.disc, stage, "--desktop", *route, "--timed",
                                  "--frames", str(last), "--cache", cache, "--resume", args.state, *diagnostic],
-                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                 env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         elapsed = time.monotonic() - start
         if result.returncode:
             # With zero or one present there is no interval to put in the CSV.

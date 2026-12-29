@@ -86,7 +86,7 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
                              runner, disc, stage, "--desktop", *route, "--resume", state,
                              "--frames", str(last), "--every", str(step), "--cache", stage / "vu",
                              "--capture-audio"], env=dict(env, PS2_DECODE=str(int(predecode))), check=True,
-                            stdout=subprocess.PIPE, text=True)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     print(result.stdout.strip(), flush=True)
     out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
     log = (out / "boot.log").read_text(errors="replace")

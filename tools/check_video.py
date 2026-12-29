@@ -93,7 +93,7 @@ def main():
             command.extend(["--frame-every", "60", "--frames-dir", "."])
         log = stage / "boot.log"
         with log.open("wb") as stream:
-            subprocess.run(command, cwd=stage, env=env, stdout=stream, stderr=subprocess.STDOUT,
+            subprocess.run(command, cwd=stage, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
                            timeout=600, check=True)
         verify(stage, end, captures=not timed)
         text = log.read_text(errors="replace")

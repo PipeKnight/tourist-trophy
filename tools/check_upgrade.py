@@ -130,7 +130,7 @@ def main():
             if args.presentation == "sdl":
                 command.extend(["--presentation", "sdl"])
         with (stage / f"{name}.log").open("wb") as stream:
-            result = subprocess.run(command, cwd=stage, stdout=stream, stderr=subprocess.STDOUT)
+            result = subprocess.run(command, cwd=stage, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         for path, digest in protected.items():
             if fingerprint(path) != digest:
                 raise RuntimeError(f"{name} changed {path}")
