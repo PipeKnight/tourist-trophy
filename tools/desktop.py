@@ -505,6 +505,27 @@ def setup_locked(args):
         return slot, compiler
 
 
+def check_game_exit(log, frames):
+    """The runner can return zero after a fatal EE halt, even in an unlimited session."""
+    normal = {b"window closed", b"quit from the quick menu", b"Exit"}
+    if frames is not None:
+        normal = {b"frame limit reached"}
+    stopped = False
+    with log.open("rb") as stream:
+        for line in stream:
+            if line.startswith(b"[ee] halted: "):
+                if line.removeprefix(b"[ee] halted: ").rstrip(b"\r\n") not in normal:
+                    raise RuntimeError(f"The game stopped unexpectedly. See {log}")
+            elif line.startswith(b"[ee] stopped after "):
+                stop = re.fullmatch(rb"\[ee\] stopped after (\d+) frames, \d+ cycles: (.+)", line.rstrip(b"\r\n"))
+                if (stopped or not stop or stop[2] not in normal or
+                        (frames is not None and stop[1] != str(frames).encode())):
+                    raise RuntimeError(f"The game stopped unexpectedly. See {log}")
+                stopped = True
+    if not stopped:
+        raise RuntimeError(f"The game did not report a complete shutdown. See {log}")
+
+
 def play(args, slot, compiler):
     data = args.data_dir
     (data / "logs").mkdir(parents=True, exist_ok=True)
@@ -542,9 +563,7 @@ def play(args, slot, compiler):
         if message:
             raise RuntimeError(f"{message} See {log}")
         result.check_returncode()
-    if args.frames and not re.search(rb"\[ee\] stopped after %d frames, \d+ cycles: frame limit reached" %
-                                     args.frames, log.read_bytes()):
-        raise RuntimeError(f"Unexpected stop; see {log}")
+    check_game_exit(log, args.frames)
     remember_api(slot, log, args.api)
 
 

@@ -67,6 +67,44 @@ class Installation(unittest.TestCase):
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
 
+    def test_interactive_exit_and_frame_limit_are_distinct(self):
+        log = self.slot / "session.log"
+        for reason in ("window closed", "quit from the quick menu", "Exit", "frame limit reached"):
+            frames = 600 if reason == "frame limit reached" else None
+            report = f"[ee] halted: {reason}\r\n[ee] stopped after 600 frames, 123 cycles: {reason}\r\n".encode()
+            log.write_bytes(b"[run] name with non-UTF8 byte \xff\n" + report)
+            app.check_game_exit(log, frames)
+            for other in (601, None if frames else 600):
+                with self.assertRaises(RuntimeError):
+                    app.check_game_exit(log, other)
+            for invalid in (report * 2, report + b"[ee] stopped after ?", b"", b"[ee] halted: " + reason.encode()):
+                log.write_bytes(invalid)
+                with self.assertRaises(RuntimeError):
+                    app.check_game_exit(log, frames)
+
+    def test_zero_exit_after_missing_ee_code_never_confirms_an_api(self):
+        args = SimpleNamespace(data_dir=self.slot, api="auto", controls="classic", size=None, scale=None,
+                               fullscreen=False, quick_start=False, vsync=None, presentation="standard",
+                               disc="test.iso", widescreen=False, no_card=False, frames=None, known_disc=True)
+        pending = self.slot / "api-retry.txt"
+        pending.write_text("vulkan")
+        for reason in ("missing code at 0x00000000 (ra 0x005048B4)", "missing code at 0x00000000 (ra 0x00000000)",
+                       "deadlock: every thread waits and no event is pending", "a quick load failed and could not be undone"):
+            for end in (reason, "window closed"):
+                def guest(slot, cmd, log, requested, env, cwd, note):
+                    log.write_text(note + "[gpu] graphics API: Vulkan (test)\n[pace] 600 new pictures\n"
+                                   f"[ee] halted: {reason}\n[ee] stopped after 6048 frames, 29730200141 cycles: {end}\n")
+                    return subprocess.CompletedProcess(cmd, 0)
+
+                with (patch.object(app, "run_guest", side_effect=guest) as run,
+                      patch.object(app, "remember_api") as remember,
+                      self.assertRaisesRegex(RuntimeError, r"stopped unexpectedly.*\.log")):
+                    app.play(args, self.slot, "clang++")
+                run.assert_called_once()
+                remember.assert_not_called()
+                self.assertEqual(pending.read_text(), "vulkan")
+                self.assertTrue(app.valid(self.slot))
+
     def test_setup_routes_wait_for_progress(self):
         (self.slot / "ready.json").unlink()
         for program in (app.USA, app.EUROPE):

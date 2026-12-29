@@ -160,6 +160,17 @@ original checklist link. Results below identify the build tested.
   timing and checkpoint checksums; they omit local paths and recording dates.
   The [69-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52438072499/job/162213991608)
   checked all six recordings and kept the v11 and both v12 references separate.
+- [x] **Published Windows installers, synthetic recovery, December 29:**
+  [Run 52442629754](https://github.com/PipeKnight/tourist-trophy/actions/runs/52442629754/job/162229199747)
+  tested the v1.0.0 portable EXE and Easy Setup ZIP in separate USA and
+  PAL profiles. Each image contained the two-sprite test and a 192 MiB
+  zero-filled `TT.VOL`. The interrupted build left no receipt or comparison.
+  On retry, one process reported 0–100% in steps of ten. Its competitor
+  waited and reused both VU programs without scanning again. Direct launch
+  refused both the interrupted installation and the damaged cache.
+  Repair restored the same EE unit in the same slot. The shared comparison
+  kept its original bytes and timestamp. All four 600-frame sessions used
+  software rendering and SDL. Retail media and hardware timing remain open.
 - [x] **Synthetic installation and repair on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
@@ -927,6 +938,9 @@ The [72-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/5244
 checked both power-on sequences and the capture list. During review,
 `check_motegi.py` checks each native picture against the original
 `SHA256SUMS` without rewriting it, including pictures outside the race.
+The [73-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52442034271/job/162227179818)
+verified that a successful check and an intentional mismatch both leave
+the original manifest intact.
 The times and checksums here refer to the pre-1.0.0 runner.
 
 **Paced PAL Motegi, Windows, RTX 4070 DX12 Fifo, 1×, quick startup.**
