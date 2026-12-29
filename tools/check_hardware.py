@@ -12,7 +12,7 @@ import wave
 
 from check_install import check_route, verify_preparation
 from check_timing import (CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, check_restored_ride,
-                          checkpoint_version, laguna_recording, legacy_race_cycles)
+                          checkpoint_version, laguna_recording, legacy_race_cycles, race_dispatches)
 from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid
 from probe import check_compiler
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, presses, verify_input
@@ -34,7 +34,7 @@ def check_checkpoint_boot(log, first, last, cycles, workload):
         if command.count(key) != len(values) or [v for k, v in zip(command, command[1:]) if k == key] != values:
             raise RuntimeError(f"Unexpected {key} in race checkpoint boot")
     if (command.count("--no-record") != 1 or {"--record", "--replay"}.intersection(command) or
-            "[state] loaded" in log or "[state] quick load" in log or
+            "[state] loaded" in log or "[state] quick " in log or "PS2_TEST_KEYS=" in log or
             re.findall(r"^\[state\] saved frame (\d+ to \S+)", log, re.M) != [f"{first} to checkpoint.state"] or
             sorted(f for f in flags if f.startswith(("PS2_PAD_PROFILE=", "PS2_PAD_SCRIPT="))) != controls or
             sorted(f for f in flags if f.startswith(("PS2_DECODE=", "PS2_EE_LIVE=", "PS2_SCALE="))) !=
@@ -51,7 +51,7 @@ def check_reference(out, first, last, workload):
         raise RuntimeError("Expected a cardless race with a complete set of captures")
     if workload != "tsukuba":
         verify_input(out, workload == "wheel")
-    if not re.search(r"\[gpu\] .*dispatches: .* decode [1-9]\d*", log):
+    if not race_dispatches(log)[1]:
         raise RuntimeError("Expected texture predecode on the continuous ride")
     if checkpoint_version(out / "checkpoint.state") != 12:
         raise RuntimeError("The installed build did not save a v12 checkpoint")
@@ -88,8 +88,7 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
     check_restored_ride(log, first, last, legacy_race_cycles(workload), recording)
     check_geometry(log, out, workload)
     check_compiler(log, stage / "vu", False, 76 if pal else 75)
-    counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
-    if not counts or (int(counts[1]), int(counts[2])) != (WORKLOADS[workload][2], 0):
+    if race_dispatches(log) != (WORKLOADS[workload][2], 0):
         raise RuntimeError(f"Expected direct texture sampling from the checkpoint: {out}")
     frames = range((first // step + 1) * step, last + 1, step)
     if sorted(p.name for p in out.glob("frame_*.ppm")) != [f"frame_{i:05d}.ppm" for i in frames]:

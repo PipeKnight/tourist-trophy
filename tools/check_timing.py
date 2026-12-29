@@ -79,7 +79,19 @@ def check_geometry(log, out, recording="pressure"):
     return int(reports[0][1])
 
 
-def check_restored_ride(log, first, last, cycles, recording):
+def race_dispatches(log):
+    """Keep the texture path and raster work tied to one complete GPU report."""
+    reports = re.findall(r"^\[gpu\] .*dispatches:.*$", log, re.M)
+    if len(reports) == 1:
+        report = re.fullmatch(r"\[gpu\] [1-9]\d* submits, dispatches: upload \d+ copy_read \d+ copy_write \d+ "
+                              r"load_clut \d+ display \d+ raster ([1-9]\d*) resolve \d+ snapshot \d+ decode (\d+)",
+                              reports[0])
+        if report:
+            return int(report[1]), int(report[2])
+    raise RuntimeError("Expected one complete race GPU dispatch report")
+
+
+def check_restored_ride(log, first, last, cycles, recording, *, state=Path("checkpoint.state")):
     """Require one cardless restore and the intended controller input for the entire ride."""
     from routes import PAL_DRIVE
     pal = recording is None
@@ -90,9 +102,10 @@ def check_restored_ride(log, first, last, cycles, recording):
     if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
             [a for a in args if a in ("--ntsc", "--pal")] != [mode] or
             args.count("--load-state") != 1 or args[-1] == "--load-state" or
-            args[args.index("--load-state")+1].startswith("--") or args.count("--no-record") != 1 or
-            {"--save-state", "--memcard", "--record"}.intersection(args) or
-            "[mc] card" in log or "PS2_PAD_SCRIPT=" in log or "[state] quick load" in log or
+            args[args.index("--load-state")+1] != state.name or args.count("--no-record") != 1 or
+            {"--save-state", "--memcard", "--record", "--rtc"}.intersection(args) or
+            any(marker in log for marker in ("[mc] card", "PS2_PAD_SCRIPT=", "PS2_TEST_KEYS=",
+                                             "[state] quick ", "[state] saved frame ")) or
             args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != str(last) or
             re.findall(r"^\[state\] loaded frame (.*)$", log, re.M) != [str(first)] or
             re.findall(r"^\[ee\] stopped after (.*)$", log, re.M) !=
@@ -291,10 +304,10 @@ def main():
         if ("[gpu] prepared 2x programs" in log) == quick:
             raise RuntimeError(f"Unexpected shader preparation in {out}")
         primitives = check_geometry(log, out, args.input)
-        counts = re.search(r"\[gpu\] .*dispatches: .* raster (\d+) .* decode (\d+)", log)
-        if not counts or (int(counts[1]), int(counts[2])) != (raster, decode if sampling == "predecode" else 0):
+        actual_raster, actual_decode = race_dispatches(log)
+        if (actual_raster, actual_decode) != (raster, decode if sampling == "predecode" else 0):
             raise RuntimeError(f"Unexpected texture sampling path in {out}")
-        check_restored_ride(log, first, last, cycles, recording)
+        check_restored_ride(log, first, last, cycles, recording, state=args.state)
         if ("[video] requested 1280x720, SDL 1280x720, windowed" not in log or
                 f"[video] render 1x 640x{height}" not in log):
             raise RuntimeError(f"Different adapter, scale or guest execution in {out}")
@@ -330,7 +343,7 @@ def main():
         report = stage / "results.csv"
         record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=not quick,
                       route_s=round(elapsed, 3), sampling=sampling, primitives=primitives,
-                      raster=int(counts[1]), decode=int(counts[2]),
+                      raster=actual_raster, decode=actual_decode,
                       latency=env.get("PS2_FRAME_LATENCY", "default"), timer=not args.timer_off,
                       timer_used=timer_used, hitch_ms=args.hitch_ms, compiled=compiled,
                       last_batch_s=last_batch, **stats)

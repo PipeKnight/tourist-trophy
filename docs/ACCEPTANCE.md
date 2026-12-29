@@ -66,7 +66,8 @@ original checklist link. Results below identify the build tested.
   The checker verifies that disc's shared record and expects the first
   edition to lack a comparison only before the update and on rollback.
   This distinction also applies under `--reuse`, when both launchers
-  run the same installed code.
+  run the same installed code. The [65-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52435314907/job/162204813874)
+  covered this case and rejected a shared record belonging to the wrong edition.
   The [60-test check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52428785190/job/162182781674)
   rejected a rescan on direct launch and deletion of either type of
   record. The real-disc installer check also expects progress from 0 to
@@ -134,8 +135,8 @@ original checklist link. Results below identify the build tested.
   two cold installs, two dependency changes, interruption and repair.
   Windows also released five compiler locks, left the unrelated process
   running and stopped both trees of 275 processes. Each region had one
-  owner, one waiter and two verified player sessions. The first Apple
-  attempt received no runner.
+  owner, one waiter and two verified player sessions. The first two
+  Apple attempts received no runner.
 - [x] **Synthetic v1.0.0 update and rollback on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340)
@@ -703,6 +704,14 @@ Both controller layouts preserved the expected press durations. Two
 250 ms SDL-only threshold. All 12 threaded controls remained clean;
 the 48 delayed runs each had two underruns and zero drops. No physical
 controller was involved.
+
+The [launcher trial](https://github.com/PipeKnight/tourist-trophy/actions/runs/52434956537/job/162203597650)
+ran the Windows argument parser and play path with a prepared sprite.
+Only the experimental `--sdl-timing` option reported the two injected
+`SDL_PollEvent` delays (620.4 and 620.9 ms). Both the release launcher
+and the trial's default path ignored inherited timing variables. Full
+frame tracing stayed off in all three sessions. This option is absent
+from the published packages.
 
 ## Required checks by area
 

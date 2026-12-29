@@ -15,7 +15,7 @@ from tools.check_install import (check_concurrent_logs, check_route, check_setup
                                  preserve_preparation, verify_libraries, verify_preparation, verify_session)
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
-from tools.check_timing import check_restored_ride, checkpoint_version, laguna_recording
+from tools.check_timing import check_restored_ride, checkpoint_version, laguna_recording, race_dispatches
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
@@ -964,6 +964,18 @@ class MenuAudio(unittest.TestCase):
 
 
 class Laguna(unittest.TestCase):
+    def test_raster_and_decode_must_come_from_one_complete_report(self):
+        report = ("[gpu] 558 submits, dispatches: upload 47982 copy_read 0 copy_write 0 load_clut 55088 "
+                  "display 558 raster 118037 resolve 0 snapshot 17280 decode 9625\n")
+        self.assertEqual(race_dispatches(report), (118037, 9625))
+        self.assertEqual(race_dispatches(report.replace("9625", "0")), (118037, 0))
+        for bad in ("", report*2, report + "[gpu] 1 submits, dispatches:\n", report.replace("snapshot 17280 ", ""),
+                    report.replace("118037", "0"), report.replace("resolve", "raster"),
+                    report.replace("9625", "0 decode 9625"), report.replace("9625", "9625x"),
+                    report.replace("decode 9625", "other 1")):
+            with self.subTest(log=bad), self.assertRaises(RuntimeError):
+                race_dispatches(bad)
+
     def test_race_reference_requires_the_continuous_route_and_its_own_checkpoint(self):
         for workload in ("pressure", "wheel", "tsukuba"):
             pal = workload == "tsukuba"
@@ -985,7 +997,8 @@ class Laguna(unittest.TestCase):
                         log.replace(f"{first}:", "4000:"), log.replace(str(cycles), str(cycles+1)),
                         log.replace("PS2_SCALE=1", "PS2_SCALE=2"), log.replace(controls, controls + " --press 1:a:1"),
                         log.replace("--frame-every", "--rtc 1 --frame-every"), log.replace("PS2_DECODE=1", ""),
-                        log.replace("PS2_SCALE", "PS2_PAD_PROFILE=classic PS2_SCALE")):
+                        log.replace("PS2_SCALE", "PS2_PAD_PROFILE=classic PS2_SCALE"),
+                        log + "PS2_TEST_KEYS=4200:save\n"):
                 with self.subTest(workload=workload, log=bad), self.assertRaises(RuntimeError):
                     check_checkpoint_boot(bad, first, last, cycles, workload)
 
@@ -1003,7 +1016,11 @@ class Laguna(unittest.TestCase):
             stop = f"[ee] stopped after {last} frames, {cycles} cycles: frame limit reached\n"
             log = command + load + chain + pace + stop
             check_restored_ride(log, first, last, cycles, recording)
+            renamed = log.replace("checkpoint.state", "other.state")
+            check_restored_ride(renamed, first, last, cycles, recording, state=Path("dir/other.state"))
             for bad in (command + log, log + stop, log + pace, log + load, log + "[mc] card in slot 2: qa.ps2\n",
+                        renamed, log + "[state] quick save extra.state\n", log + "PS2_TEST_KEYS=1:load\n",
+                        log.replace("--no-record", "--no-record --rtc 123"),
                         log.replace(str(cycles), str(cycles+1)), log.replace("frame limit reached", "missing code"),
                         log.replace(controls, controls + " --press 4400:start:1"),
                         log.replace("square", "cross") if pal else log.replace("36 checkpoints", "35 checkpoints"),
