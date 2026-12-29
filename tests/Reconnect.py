@@ -17,7 +17,7 @@ import desktop
 from check_runtime import fixture, ntsc_cycles
 
 
-def run(label, *, axis, overlap, delayed=False, corrected=False):
+def run(label, *, axis, overlap, delayed=False, corrected=False, short=None):
     profile = "racing-triggers" if axis else "classic"
     out = work / f"{label}-{profile}"
     out.mkdir()
@@ -35,7 +35,10 @@ def run(label, *, axis, overlap, delayed=False, corrected=False):
                PS2_NO_LOG_COPY="1", PS2_GS="cpu", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
                PS2_PAD_PROFILE=profile, PS2_PAD_SCRIPT=str(script), PS2_PAD_LOG="1",
                PS2_SDL_RENDERER="1", PS2_FRAME_LOG="frames.txt", PS2_ONE_THREAD="1",
-               PS2_HITCH_LOG="60", PS2_WHEEL_FFB="off", PS2_NO_BEEP="1")
+                PS2_HITCH_LOG="60", PS2_WHEEL_FFB="off", PS2_NO_BEEP="1")
+    if short == "sdl":
+        del env["PS2_HITCH_LOG"]
+        env["PS2_SDL_TIMING"] = "1"
     shutil.copyfile(work/"game"/desktop.PROGRAM, out/desktop.PROGRAM)
     result = subprocess.run([work/"build"/desktop.RUNNER, desktop.PROGRAM, "--window", "--ntsc",
                              "--frames", "84", "--no-record", "--game-dir", out, "--quick-dir", out],
@@ -60,7 +63,14 @@ def run(label, *, axis, overlap, delayed=False, corrected=False):
     changes = {i:wall[i] for i in (12,16,48,52)}
     slow = [i for i in wall if wall[i]>100]
     print(label, profile, "unplug/plug ms", changes, "over 100 ms", slow)
-    if delayed:
+    if short:
+        assert {12,48} <= set(slow), changes
+        for marker in ("handling the event of type 0x654", "SDL_GameControllerClose"):
+            times = re.findall(rf"{marker} took ([\d.]+) ms", log)
+            assert len(times) == (0 if short == "sdl" else 2), times
+            assert all(100 < float(t) < 250 for t in times), times
+        print("120 ms close:",short,changes,"logging threshold verified")
+    elif delayed:
         times = re.findall(r"handling the event of type 0x654 took ([\d.]+) ms",log)
         assert len(times)==2 and min(map(float,times))>=225 and {12,48} <= set(slow), times
     else:
@@ -91,17 +101,40 @@ rebuild(close,b"SDL_Delay(240); "+close)
 run("delayed-close",axis=False,overlap=False,delayed=True)
 detach = b"SDL_JoystickClose(v.joystick);"
 rebuild(detach,b"std::erase_if(g_holds, [n](const Hold &h) { return h.pad == n; });\n        "+detach)
+unplug = window.read_bytes()
+assert sha256(unplug).hexdigest()=="21decb0b7f96baea873576e6522cfa1c1331db6d319187cc7937f7cc1fe7ca96"
 for axis in (False,True):
     run("discard",axis=axis,overlap=True,corrected=True)
     run("control",axis=axis,overlap=False,corrected=True)
 print("Virtual SDL only. No timing inference about physical controller enumeration.")
 
+# Apply the actual diff to the exact window.cpp from the unplug candidate.
+# Keep test delays out of the patch. Check the reverse before instrumentation.
+patch = root/"tests/sdl-events.patch"
+apply = ["git","apply","--no-index",patch]
+env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work))
+subprocess.run(apply, cwd=src, env=env, check=True)
+trial_source = window.read_bytes()
+assert trial_source != unplug and b"test_delay" not in trial_source
+subprocess.run([*apply[:3],"--reverse",patch], cwd=src, env=env, check=True)
+assert window.read_bytes() == unplug
+print("SDL timing patch", sha256(patch.read_bytes()).hexdigest(),
+      "window.cpp",sha256(trial_source).hexdigest(),"exact reversal")
+window.write_bytes(trial_source)
+subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+for axis in (False,True):
+    run("timed-overlap",axis=axis,overlap=True,corrected=True)
+    run("timed-control",axis=axis,overlap=False,corrected=True)
+window.write_bytes(trial_source.replace(close,b"SDL_Delay(120); "+close))
+subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+for mode in ("full","sdl"):
+    run("short-"+mode,axis=False,overlap=True,corrected=True,short=mode)
+
 # Use the release source again, without the scripted hold correction. Keep
 # the inputs identical and change only the location of two 620 ms delays.
 # Threads sample the script asynchronously, so use nonoverlapping holds and
 # match the measured stall to the observed frame, not the scheduled instant.
-injected = original
-for before, after in (
+injections = (
     (b"void open_pad(int device) {", b"""
 void test_delay(const char *point) {
     static int next = 0;
@@ -117,9 +150,9 @@ void open_pad(int device) {"""),
     (close, b'test_delay("QA_CLOSE"); ' + close),
     (b"const EventTimer event_timer{e.type};",
      b'const EventTimer event_timer{e.type};\n        if (e.type == SDL_CONTROLLERDEVICEREMOVED) test_delay("QA_HANDLER");'),
-    (b"    poll_port(0);\n    poll_port(1);\n    show_notice();",
-     b'    test_delay("QA_PORT1"); poll_port(0);\n    test_delay("QA_PORT2"); poll_port(1);\n'
-     b'    test_delay("QA_NOTICE"); show_notice();'),
+    (b"poll_port(0);", b'test_delay("QA_PORT1"); poll_port(0);'),
+    (b"poll_port(1);", b'test_delay("QA_PORT2"); poll_port(1);'),
+    (b"show_notice();", b'test_delay("QA_NOTICE"); show_notice();'),
     (b"const auto flip = log ? ps2::hitch::now_ns() : 0;\n    SDL_RenderPresent(g_renderer);",
      b'const auto flip = log ? ps2::hitch::now_ns() : 0;\n    test_delay("QA_PRESENT"); SDL_RenderPresent(g_renderer);'),
     # The sprite ELF has no SPU2 writes. Feed a nonzero test signal to the
@@ -128,14 +161,18 @@ void open_pad(int device) {"""),
         std::int16_t block[64];
         for (int i = 0; i < 64; ++i) block[i] = i < 32 ? 600 : -600;
         for (int i = 0; i < 25; ++i) queue_audio(block, 32);"""),
-):
-    assert injected.count(before) == 1, before
-    injected = injected.replace(before, after)
-# Both the timed and untimed paths have to reach the same delay.
-assert injected.count(b"SDL_PollEvent(&e)") == 2
-injected = injected.replace(b"SDL_PollEvent(&e)", b'(test_delay("QA_POLL"), SDL_PollEvent(&e))')
-window.write_bytes(injected)
-subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+)
+
+
+def inject(source):
+    for before, after in injections:
+        assert source.count(before) == 1, before
+        source = source.replace(before, after)
+    # Both the timed and untimed paths have to reach the same delay.
+    assert source.count(b"SDL_PollEvent(&e)") == 2
+    return source.replace(b"SDL_PollEvent(&e)", b'(test_delay("QA_POLL"), SDL_PollEvent(&e))')
+
+
 patterns = {
     "QA_POLL": r"SDL_PollEvent took ([\d.]+) ms",
     "QA_CLOSE": r"handling the event of type 0x654 took ([\d.]+) ms",
@@ -226,58 +263,10 @@ def threaded(point, trace, *, trial=False):
         assert not gaps and not at and int(audio[0])==0 and silence==0
 
 
-def event_timing(source):
-    """Exercise SDL diagnostics without changing the hitch flag used by GPU submission."""
-    at = source.index(b"// a new controller takes")
-    source = source[:at] + br'''static double event_limit_ms() {
-    return ps2::hitch::on() ? ps2::hitch::threshold_ms() / 3 : sdl_timing_limit();
-}
-
-struct PadCallTimer {
-    const char *name;
-    double limit = event_limit_ms();
-    ps2::hitch::Clock::time_point start = limit > 0 ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
-    ~PadCallTimer() {
-        if (limit <= 0) return;
-        const double ms = ps2::hitch::ms_since(start);
-        if (ms > limit) std::fprintf(stderr, "[hitch] %s took %.1f ms\n", name, ms);
-    }
-};
-
-''' + source[at:]
-    for name in (b"Open", b"Close"):
-        if name == b"Open":
-            line = b'            test_delay("QA_OPEN"); g_pads[port] = SDL_GameControllerOpen(device);'
-        else:
-            line = b'        test_delay("QA_CLOSE"); SDL_GameControllerClose(pad);'
-        assert source.count(line) == 1
-        indent = line[:len(line) - len(line.lstrip())]
-        source = source.replace(line, indent + b'{\n' + indent +
-                                b'    const PadCallTimer timer{"SDL_GameController' + name + b'"};\n    ' +
-                                line + b'\n' + indent + b'}')
-    start = source.index(b"bool timed_poll_event(")
-    end = source.index(b"void poll()", start)
-    section = source[start:end]
-    assert section.count(b"ps2::hitch::on()") == 3 and section.count(b"ps2::hitch::threshold_ms() / 3") == 2
-    section = section.replace(b"ps2::hitch::on()", b"(event_limit_ms() > 0)")
-    section = section.replace(b"ps2::hitch::threshold_ms() / 3", b"event_limit_ms()")
-    source = source[:start] + section + source[end:]
-    for mode, name, call in (
-        ("QA_PORT1", "reading controller port 1", "poll_port(0)"),
-        ("QA_PORT2", "reading controller port 2", "poll_port(1)"),
-        ("QA_NOTICE", "showing the notice", "show_notice()"),
-    ):
-        line = f'test_delay("{mode}"); {call};'.encode()
-        assert source.count(line) == 1
-        source = source.replace(line, b'{ const PadCallTimer timer{"' + name.encode() + b'"}; ' + line + b' }')
-    return source
-
-
 failures = []
 for trial in (False, True):
-    if trial:
-        window.write_bytes(event_timing(injected))
-        subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
+    window.write_bytes(inject(trial_source if trial else original))
+    subprocess.run(["cmake","--build",work/"build","-j","1","--target","ps2run"], check=True)
     for trace in ("full","sdl","off"):
         modes = ("control-before", *patterns, "QA_HANDLER", "control-after")
         for mode in modes:

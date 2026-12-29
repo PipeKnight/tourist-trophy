@@ -2,7 +2,7 @@ name: Double controller reconnect on the released Windows runtime
 on:
   push:
     branches: [qa/virtual-timing]
-    paths: [tests/Reconnect.py, .github/workflows/reconnect.yml]
+    paths: [tests/Reconnect.py, tests/sdl-events.patch, .github/workflows/reconnect.yml]
 permissions:
   contents: read
 jobs:

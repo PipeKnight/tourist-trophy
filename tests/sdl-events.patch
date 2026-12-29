@@ -1,0 +1,83 @@
+Time SDL polling, controller hotplug and reads without enabling full hitch tracing.
+
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -337,3 +337,20 @@
++// Keep the full trace's per-event threshold. SDL-only diagnostics use
++// the same 250 ms limit as readback and presentation.
++static double event_limit_ms() {
++    return ps2::hitch::on() ? ps2::hitch::threshold_ms() / 3 : sdl_timing_limit();
++}
++
++struct PadCallTimer {
++    const char *name;
++    double limit = event_limit_ms();
++    ps2::hitch::Clock::time_point start = limit > 0 ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
++    ~PadCallTimer() {
++        if (limit <= 0) return;
++        const double ms = ps2::hitch::ms_since(start);
++        if (ms > limit) std::fprintf(stderr, "[hitch] %s took %.1f ms\n", name, ms);
++    }
++};
++
+ // a new controller takes the first free port, the second one plugs in player 2
+ void open_pad(int device) {
+     if (wheel::enabled()) return;
+@@ -343,4 +360,7 @@
+     for (int port = 0; port < 2; ++port)
+         if (!g_pads[port]) {
+-            g_pads[port] = SDL_GameControllerOpen(device);
++            {
++                const PadCallTimer timer{"SDL_GameControllerOpen"};
++                g_pads[port] = SDL_GameControllerOpen(device);
++            }
+             if (g_pads[port]) std::fprintf(stderr, "[pad] %s (%s) in port %d\n", or_unknown(SDL_GameControllerName(g_pads[port])), pad_kind(g_pads[port]), port + 1);
+@@ -355,5 +375,8 @@
+         if (!pad || SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) != id) continue;
+         std::fprintf(stderr, "[pad] %s unplugged from port %d\n", or_unknown(SDL_GameControllerName(pad)), port + 1);
+-        SDL_GameControllerClose(pad);
++        {
++            const PadCallTimer timer{"SDL_GameControllerClose"};
++            SDL_GameControllerClose(pad);
++        }
+         pad = nullptr;
+     }
+@@ -1476,9 +1499,10 @@
+ bool timed_poll_event(SDL_Event &e) {
+     window_stage("asking the system for window events (SDL_PollEvent)");
+-    if (!ps2::hitch::on()) return SDL_PollEvent(&e) != 0;
++    const double limit = event_limit_ms();
++    if (limit <= 0) return SDL_PollEvent(&e) != 0;
+     const auto t0 = ps2::hitch::Clock::now();
+     const bool got = SDL_PollEvent(&e) != 0;
+     const double ms = ps2::hitch::ms_since(t0);
+-    if (ms > ps2::hitch::threshold_ms() / 3)
++    if (ms > limit)
+         std::fprintf(stderr, "[hitch] SDL_PollEvent took %.1f ms (it returned %s, event type 0x%x)%s", ms, got ? "an event" : "nothing", got ? e.type : 0u, "\n");
+     return got;
+@@ -1487,9 +1511,10 @@
+ struct EventTimer {
+     Uint32 type;
+-    ps2::hitch::Clock::time_point t0 = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
++    double limit = event_limit_ms();
++    ps2::hitch::Clock::time_point t0 = limit > 0 ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+     ~EventTimer() {
+-        if (!ps2::hitch::on()) return;
++        if (limit <= 0) return;
+         const double ms = ps2::hitch::ms_since(t0);
+-        if (ms > ps2::hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] handling the event of type 0x%x took %.1f ms%s", type, ms, "\n");
++        if (ms > limit) std::fprintf(stderr, "[hitch] handling the event of type 0x%x took %.1f ms%s", type, ms, "\n");
+     }
+ };
+@@ -1556,7 +1581,7 @@
+     window_stage("reading the controllers");
+     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+-    poll_port(0);
+-    poll_port(1);
+-    show_notice();
++    { const PadCallTimer timer{"reading controller port 1"}; poll_port(0); }
++    { const PadCallTimer timer{"reading controller port 2"}; poll_port(1); }
++    { const PadCallTimer timer{"showing the notice"}; show_notice(); }
+     if (g_menu_redraw) menu_show_again();
+     if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
