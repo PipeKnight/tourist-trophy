@@ -52,6 +52,12 @@ def check_windows(work):
         slot, used = app.setup_locked(args)
         assert slot == original and used == compiler
 
+    def compiler_identity():
+        # This is the command used in the slot key before compiler_version was extracted.
+        actual = (app.compiler_version(compiler) if fixed else
+                  subprocess.check_output([compiler, "--version"]))
+        assert actual == version
+
     def translate():
         # Run the actual translator on the sprite in a throwaway directory.
         with tempfile.TemporaryDirectory(dir=work) as folder:
@@ -60,7 +66,7 @@ def check_windows(work):
             assert {p.name: app.fingerprint(p) for p in dest.iterdir()} == inventory["units"]
 
     for name, operation in (("prepare", lambda: launch(True)), ("play", lambda: launch(False)),
-                            ("translate", translate), ("direct", setup)):
+                            ("translate", translate), ("compiler", compiler_identity), ("direct", setup)):
         operation()
         with bad_input():
             try:

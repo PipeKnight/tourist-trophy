@@ -265,6 +265,13 @@ def check(stage):
     def inventory():
         return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("*/ready.json")}
 
+    def translation_files():
+        return {p: (p.stat().st_mtime_ns, app.fingerprint(p))
+                for slot in slots.values()
+                for p in (slot / "game/translation.json", *sorted((slot / "game/generated").iterdir()))}
+
+    translations = {}
+
     def disc_results():
         return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in setup.glob("disc-contents*")}
 
@@ -272,6 +279,8 @@ def check(stage):
         assert inventory() == receipts and all(app.valid(p.parent) for p in receipts)
         assert disc_results() == comparisons
         assert player_hashes(data) == protected
+        if pair:
+            assert translation_files() == translations
 
     def launch(build, program, action, archive=False):
         binaries, _, profile, digest = packages[build]
@@ -335,6 +344,11 @@ def check(stage):
             assert (setup / ("src-" + digest[:12]) / ".tt-backend").read_text() == digest + "-" + sys.platform
             verify_slot(slot, build, program)
             receipts[receipt] = now[receipt]
+            if pair:
+                new_files = {p: stamp for p, stamp in translation_files().items() if p.is_relative_to(slot)}
+                assert slot / "game/translation.json" in new_files and len(new_files) >= 4
+                assert not new_files.keys() & translations.keys()
+                translations.update(new_files)
         else:
             assert not p.returncode and p.stdout.count("Reusing verified EE build and warmed VU cache") == 1, p.stdout[-2500:]
             session, = logs
@@ -457,6 +471,9 @@ def check(stage):
     if os.environ.get("TEST_SETUP_REPORTS") == "true":
         check_setup_reports(stage, data, packages, slots, discs)
         verify()
+    if pair:
+        print(f"Preserved {len(translations)} translation files including modification times, "
+              "both disc comparisons and four receipts")
 
 
 if __name__ == "__main__":
