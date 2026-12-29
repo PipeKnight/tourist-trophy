@@ -12,7 +12,7 @@ import tarfile
 import zipfile
 
 from launcher_zip import open_zip
-from package import PROFILE, ROOT, VERSION, source_bytes
+from package import PROFILE, ROOT, TOOLS, VERSION, source_bytes
 from translate import fingerprint
 
 
@@ -22,6 +22,9 @@ TAR = "TouristTrophy-Linux-x64.tar.gz"
 MAC = "TouristTrophy-macOS-arm64.zip"
 EXPECTED = {"Windows-X64": {EXE, EASY}, "Linux-X64": {TAR, "TouristTrophy-Linux-x64.AppImage"},
             "macOS-ARM64": {"TouristTrophy-macOS-arm64.dmg", MAC}}
+# The support files of all three systems. tests/test_package.py compares them with what package.py packs.
+COMMON = {*TOOLS, "LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runtime.zip",
+          "gt4/scripts/ee_entry_ledger.py", "gt4/scripts/ee_symbols.py", "gt4/scripts/spec2_entry_seeds.py"}
 
 
 def sources(payload):
@@ -83,13 +86,12 @@ def verify(root):
                  if p.isfile() and p.name.startswith(prefix)}
         if archive.extractfile("TouristTrophy/AppRun").read() != (ROOT / "packaging/AppRun").read_bytes():
             raise RuntimeError("Wrong Linux entry point")
-    tools = {f"tools/{name}.py" for name in ("backend", "build", "desktop", "probe", "routes", "translate")}
-    common = tools | {"LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runtime.zip",
-                      "gt4/scripts/ee_entry_ledger.py", "gt4/scripts/ee_symbols.py", "gt4/scripts/spec2_entry_seeds.py"}
-    if set(win) != common | {"portable.ps1", "tt-disc.exe"} or set(linux) != common | {"tt-disc"}:
-        raise RuntimeError("Unexpected package support files")
+    common = COMMON
+    for system, found, expected in (("Windows", set(win), common | {"portable.ps1", "tt-disc.exe"}), ("Linux", set(linux), common | {"tt-disc"})):
+        if found != expected:
+            raise RuntimeError(f"Unexpected package support files for {system}: {sorted(found ^ expected)}")
     for name in common - {"runtime.zip"}:
-        if win[name] != linux[name] or (name in tools and win[name] != source_bytes(ROOT / name)):
+        if win[name] != linux[name] or (name in TOOLS and win[name] != source_bytes(ROOT / name)):
             raise RuntimeError(f"Different package input: {name}")
     if win["VERSION"].decode().strip() != VERSION or b"bypass" in win["portable.ps1"].lower():
         raise RuntimeError("Version or bootstrap mismatch")

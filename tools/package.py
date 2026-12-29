@@ -20,6 +20,9 @@ NAME = "TouristTrophy"
 PROFILE = ROOT / "recomplauncher.json"
 LAUNCH = ROOT / "packaging"
 ART = ROOT / "store-art"
+# The tools that run on the player's computer: desktop.py and everything it imports or starts.
+TOOLS = tuple(f"tools/{name}.py" for name in
+              ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "probe", "translate"))
 
 
 def portable_installer(source):
@@ -132,8 +135,7 @@ def support(dest, work, gt4, tool):
     shutil.copy2(tool, dest / ("tt-disc" + EXE))
     runtime_bundle(dest, work)
     for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE",
-                 *(ROOT / "tools" / (name + ".py") for name in
-                                       ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "probe", "translate"))]:
+                 *(ROOT / name for name in TOOLS)]:
         target = dest / path.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(source_bytes(path))
