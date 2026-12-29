@@ -19,6 +19,7 @@ jobs:
     runs-on: ${{ matrix.host == 'macos-15' && contains(github.event.head_commit.message, '[macos-26]') && 'macos-26' || matrix.host }}
     timeout-minutes: 55
     env:
+      TEST_UNPLUG: ${{ contains(github.event.head_commit.message, '[unplug]') }}
       TEST_BUILD: ${{ contains(github.event.head_commit.message, '[regional]') && 'regional' || contains(github.event.head_commit.message, '[volume]') && 'volume' || contains(github.event.head_commit.message, '[pacing]') && 'pacing' || contains(github.event.head_commit.message, '[progress]') && 'progress' || contains(github.event.head_commit.message, '[accounting]') && 'accounting' || contains(github.event.head_commit.message, '[candidate]') && 'candidate' || 'previous' }}
       CMAKE_BUILD_PARALLEL_LEVEL: '1'
       CARGO_BUILD_JOBS: '1'
@@ -39,7 +40,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$TEST_BUILD-$RUNNER_OS" in
+          variant=$TEST_BUILD
+          if [ "$TEST_UNPLUG" = true ]; then
+            test "$TEST_BUILD" = regional
+            variant=unplug
+          fi
+          case "$variant-$RUNNER_OS" in
             previous-Linux) id=18009777942; digest=2a54240f20dbede404e4cabd226f5566aa60f02a707312ea0d585d7292e3c5fb ;;
             previous-Windows) id=18008684661; digest=6e6cd508e7daf8962dc58993d7193fc6120e248d28b73dcd297450b4f9ee4861 ;;
             previous-macOS) id=18010282951; digest=8480bbdc2941f8f72568f1615fc1f5f73d18ede7c4ad2f5cc619ef72288f6dd6 ;;
@@ -61,9 +67,12 @@ jobs:
             regional-Linux) id=18101217847; digest=1f8666919a6bc0d49e07e790e121f2437e68147af347cdefe6d14b593c369698 ;;
             regional-Windows) id=18102596936; digest=2ce449f71e05a54fb2e666c8bd612cd54a7a9ec1a6cedcae1d0706879e41e1de ;;
             regional-macOS) id=18103072022; digest=b96db1ebdec0a5d0ccb9c456cbabfdffa57c6c1afa1290f02766c0bcf91b6d05 ;;
+            unplug-Linux) id=18103256486; digest=add03b85bc47d2416ef1fa88f10d959526eed463daeaf81874949b183aa4d011 ;;
+            unplug-Windows) id=18103872034; digest=7d95692200013389a31fccc266350d841d7e306bdbb4ef7e2f1249bbdd0be063 ;;
+            unplug-macOS) id=18104297603; digest=f80c5c6f80fc38c6cbce1b078f8ee2c8f7d8861fcb845b946a7fb921fe3329c7 ;;
             *) exit 1 ;;
           esac
-          case "$TEST_BUILD" in
+          case "$variant" in
             previous) source=$'52195210354\t68677cd2c11b312fb7f641f12452f0352f5c650c' ;;
             candidate) source=$'52201088074\t9220804f908c9dfb429906f60333a0106d635d4b' ;;
             accounting) source=$'52232652341\t9a3fffbbd1013ace149d1a70e279e73d439d9ac2' ;;
@@ -71,6 +80,7 @@ jobs:
             pacing) source=$'52243641183\t55c9f296016e9aa469567ad216823b7995f6500a' ;;
             volume) source=$'52303923398\t2ae608578b20c578bc538af73a1c4df1714a2a1f' ;;
             regional) source=$'52417897894\tb725fd2c09cded42c9fae8b334cefe2d2819bb5d' ;;
+            unplug) source=$'52420564133\t7846c3dc067607d39f9cf36078cd7d3b42231b93' ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq '.workflow_run | [.id,.head_sha] | @tsv' |
             grep -Fx "$source"

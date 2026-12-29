@@ -1,5 +1,6 @@
 """Use the packaged POSIX launchers with a synthetic disc reader, EE and erased cards."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -19,6 +20,10 @@ revisions = {**builds, "accounting":"f7491aae1178", "progress":"60a1a3fec34d", "
 volume_revision = "01ed8e8c03548f6dc349e92e3c5699a6657a9deb6cb6505e315e8cbedd10fe06"
 revisions["volume"] = volume_revision[:12]
 regional_revision = "6e4eff3a25d879f598bbb79441dd5f80e189bb1fdd9779445fabf12c41fc549c"
+unplug = os.environ.get("TEST_UNPLUG") == "true"
+if unplug:
+    assert os.environ["TEST_BUILD"] == "regional"
+    regional_revision = "73d5c11de60f7204b046ee3f5c08247201d89ebd4d602e90b459a5b947928ee9"
 revisions["regional"] = regional_revision[:12]
 cards = {app.USA:"TouristTrophy.ps2",app.EUROPE:"TouristTrophy-PAL.ps2"}
 
@@ -39,6 +44,10 @@ def verify_slot(slot, build, program):
         expected = regional_revision if build == "regional" else volume_revision
         assert marker.read_text() == expected + "-" + sys.platform
         if build == "regional":
+            expected_window = ("21decb0b7f96baea873576e6522cfa1c1331db6d319187cc7937f7cc1fe7ca96" if unplug else
+                               "6f1a3646554e50cfb38dc579f48e527d989d00c09a2ed02ff5208d0768868cb5")
+            assert app.fingerprint(marker.parent/"host/window.cpp") == expected_window
+            print(program, "verified installed window.cpp", expected_window)
             assert (marker.parent/"runtime/src/gs/gpu/slow_uploads.hpp").is_file()
             assert (marker.parent/"tests/slow_uploads.cpp").is_file()
         assert all((marker.parent/name).is_file() for name in (
