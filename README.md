@@ -14,8 +14,8 @@ Download the [Windows x64 EXE](https://github.com/PipeKnight/tourist-trophy/rele
 or choose a [package for another platform](https://github.com/PipeKnight/tourist-trophy/releases/latest).
 The Windows EXE opens a disc picker. Easy Setup contains that same program
 and its RecompLauncher profile. First setup downloads build tools and graphics
-dependencies, compiles the game and prepares two race tracks. Allow time for this
-step. Subsequent launches verify the selected disc and reuse a compatible build.
+dependencies, compiles the game and prepares its vector programs. Allow time for
+this step. Subsequent launches verify the selected disc and reuse a compatible build.
 
 ```powershell
 .\TouristTrophy-Windows-x64.exe --prepare --disc "D:\Games\TouristTrophy.ISO"
@@ -33,9 +33,10 @@ vector program. In that case close other CPU-intensive applications and retry.
 Setup checks the compiled programs again before marking the installation complete.
 It also compares the game data on the disc image with the known disc, once per
 image. A warning there means that the image is probably damaged or was changed.
-On Windows, a second launch waits up to 30 minutes for the first to finish.
-If the preparation logs show progress, it can wait up to three hours in
-total. Close any running session before starting another one.
+While the game runs, a second start is refused. While a setup runs, a second
+start waits for it and says so.
+Closing the program during a setup also ends the compilers and the hidden game.
+Setup then goes on from there with the next `--prepare`.
 
 Linux x64: run the AppImage or the extracted `TouristTrophy/AppRun`. On macOS
 arm64, copy the app from the DMG to Applications. Use the same arguments with
@@ -59,8 +60,9 @@ Keep your cards, their backups, `keys.ini` and
 directory is for tools, generated code and warmed programs.
 Both editions can use the same profile. After a runtime update, run
 `--prepare` once with each disc you use.
-Setup runs the opening course and Motegi without a memory card, then checks
-that a fresh process can load the compiled programs before enabling play.
+Setup runs the opening course and Motegi without a memory card, compiles the
+vector programs of the other tracks, then checks that a fresh process can load
+them all before enabling play.
 The [installation checks](docs/ACCEPTANCE.md#package-and-apple-silicon-checks)
 use disposable copies of both regional saves and verify the card opened
 and the compiled vector libraries after each test launch.
@@ -84,8 +86,8 @@ and the compiled vector libraries after each test launch.
   card for progress across builds.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
-- **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (guest 16:9
-  request), `--scale 1` or `--scale 2`, `--vsync on|off`. `--scale auto` can
+- **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (the
+  game draws 16:9), `--scale 1` or `--scale 2`, `--vsync on|off`. `--scale auto` can
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.
@@ -106,10 +108,11 @@ and the compiled vector libraries after each test launch.
   PC this ran the short Laguna Seca section near 60 FPS, versus about 48
   with standard DX12 presentation. SDL can skip displaying some pictures.
   See [timing results and limitations](docs/ACCEPTANCE.md#sdl-copy-queue).
-- **16:9**: pair `--widescreen` with **Options → Screen → Aspect Ratio → 16:9**
-  inside Tourist Trophy. Confirm with **OK**, exit Options and choose **Save
-  Game** from the main menu. An existing card can keep its own 4:3 setting
-  even in a widescreen window. For 4:3, change both settings back.
+- **16:9**: choose 16:9 in the launcher or start with `--widescreen`. The game
+  then draws the wide picture itself, with more to see on both sides. Its own
+  option and your memory card stay as they are. Without the choice the window
+  follows **Options → Screen → Aspect Ratio** in the game. A race loaded from a
+  quick save keeps the format it was saved in until you are back in a menu.
 - **Quick start**: `--quick-start` skips advance preparation of unused 1×–4×
   shaders. The first manual change to another scale may pause while the
   driver compiles it. Initial game setup is still required.
@@ -182,6 +185,9 @@ The repository and host-tools workflow contain no game data.
 
 ## Credits
 
+- [GT4Recomp](https://github.com/moesuito/gt4-staticrecomp) by João Alano and the
+  GT4Recomp contributors (MIT): its study of wide pictures describes the record
+  that holds the picture format. I found the places in Tourist Trophy with it.
 - [GT4Recomp, Tourist Trophy target](https://github.com/AlexWooz/gt4-staticrecomp/tree/fa4ce44e6083b317110bb82a3e63d9c3d023953c)
   by AlexWooz, based on the work of moesuito and contributors: disc preparation,
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).

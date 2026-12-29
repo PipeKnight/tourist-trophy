@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -5,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -72,16 +75,16 @@ class Installation(unittest.TestCase):
                 (self.slot / "game" / app.USA).rename(self.slot / "game" / program)
             calls = []
 
-            def guest(slot, cmd, log, requested, env, cwd, preparing):
+            def guest(slot, cmd, log, requested, env, cwd, look):
                 frames = int(cmd[cmd.index("--frames") + 1])
-                calls.append((frames, preparing))
+                calls.append(frames)
                 log.write_text(f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
                 return subprocess.CompletedProcess(cmd, 0)
 
             with (patch.object(app, "run_guest", guest),
-                  patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (0, None)])):
+                  patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (5, None), (0, None)])):
                 app.warm(self.slot, "test.iso", "clang++", "software")
-            self.assertEqual(calls, [(5100 if program == app.EUROPE else 4500, True), (6900, True), (1, True)])
+            self.assertEqual(calls, [5100 if program == app.EUROPE else 4500, 6900, 1, 1])
             self.assertFalse((self.slot / "ready.json").exists())
 
     def test_preparation_stops_only_without_progress(self):
@@ -92,11 +95,15 @@ class Installation(unittest.TestCase):
         def launch(active, finish):
             """Two-minute steps: progress until minute `active`, exit at minute `finish`."""
             clock = [0]
-            with patch.object(app.subprocess, "Popen") as popen, patch.object(app, "time") as time:
+            with patch.object(app.subprocess, "Popen") as popen, patch.object(app, "time") as time, \
+                    patch.object(app.together, "end") as end:
                 time.monotonic.side_effect = lambda: clock[0]
-                child = popen.return_value.__enter__.return_value
+                child = popen.return_value
+                child.poll.side_effect = lambda: 0 if finish is not None and clock[0] >= finish * 60 else None
 
-                def wait(timeout):
+                def wait(timeout=None):
+                    if timeout is None:
+                        return 0  # the part was ended
                     clock[0] += 120
                     if finish is not None and clock[0] >= finish * 60:
                         return 0
@@ -109,7 +116,7 @@ class Installation(unittest.TestCase):
 
                 child.wait.side_effect = wait
                 try:
-                    return app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, preparing=True), clock[0]
+                    return app.run_guest(self.slot, ["runner"], log, "software", {}, self.slot, look=lambda: None), clock[0]
                 finally:
                     popen.assert_called_once()
                     self.assertEqual(child.kill.call_count, int(finish is None))
@@ -205,10 +212,10 @@ class Installation(unittest.TestCase):
         sdk.write_bytes(b"partial")
         expected = app.fingerprint(self.unit)
 
-        def download(command, check):
+        def download(command):
             Path(command[command.index("-o") + 1]).write_bytes(payload)
 
-        with patch.object(app.backend.subprocess, "run", side_effect=download) as curl:
+        with patch.object(app.backend.together, "run", side_effect=download) as curl:
             payload = b"bad response"
             with self.assertRaisesRegex(RuntimeError, "SHA-256"):
                 app.backend.fetch(self.slot, sdk.name, "test", expected)
@@ -218,60 +225,107 @@ class Installation(unittest.TestCase):
                 self.assertEqual(app.backend.fetch(self.slot, sdk.name, "test", expected).read_bytes(), payload)
             self.assertEqual(curl.call_count, 2)
 
-    def test_second_process_waits_and_abandoned_lock_recovers(self):
-        code = ("from tools.desktop import locked, Path, sys\n"
-                "print('ready', flush=True)\n"
-                "with locked(Path(sys.argv[1])): print('entered', flush=True)")
-        def child():
-            return subprocess.Popen([sys.executable, "-B", "-c", code, str(self.slot)],
-                                    stdout=subprocess.PIPE, text=True)
-        with app.locked(self.slot):
-            with child() as proc:
-                try:
-                    self.assertEqual(proc.stdout.readline().strip(), "ready")
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        proc.wait(timeout=0.25)
-                finally:
-                    proc.kill()
-        with child() as proc:
-            self.assertEqual(proc.communicate(timeout=90)[0], "ready\nentered\n")
+    def test_second_start_waits_for_a_setup_but_not_for_a_game(self):
+        hold = ("from tools.desktop import locked, Path, sys\n"
+                "with locked(Path(sys.argv[1])) as playing:\n"
+                " playing() if sys.argv[2] == 'game' else None\n"
+                " print('up', flush=True)\n sys.stdin.read()")
+        def child(kind):
+            return subprocess.Popen([sys.executable, "-B", "-c", hold, str(self.slot), kind],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        with child("game") as game:
+            self.assertEqual(game.stdout.readline(), "up\n")
+            with self.assertRaisesRegex(app.AlreadyRunning, "already running"), app.locked(self.slot):
+                pass
+            game.kill()
+        # The killed one leaves its note behind. That must not refuse the next start, and a setup is waited for.
+        self.assertEqual((self.slot / "holder.txt").read_text(), "game")
+        with child("setup") as other:
+            self.assertEqual(other.stdout.readline(), "up\n")
+            with child("setup") as second:
+                self.assertRegex(second.stdout.readline(), "^progress 0.00 Another .* waiting for it\n$")
+                other.stdin.close()
+                self.assertEqual(second.stdout.readline(), "up\n")
+                second.stdin.close()
+        self.assertFalse((self.slot / "holder.txt").exists())
 
-        # Simulate the long Windows wait on all platforms. The owner
-        # finishes Laguna after 1,204 s, then needs 2,100 s for Motegi.
-        slot = self.slot / ("a" * 20)
-        slot.mkdir()
-        (slot / "warm.log").write_bytes(b"old")
+    def test_picture_format_changes_only_the_known_programs(self):
+        fmt = app.picture_format
+        for name in (app.USA, app.EUROPE):
+            places = {address - fmt.LOADED + fmt.IN_FILE: change for address, change in fmt.PLACES[name].items()}
+            game = bytearray(max(places) + 4)
+            self.assertEqual(fmt.changed(name, bytes(game)), game)  # another program under the same name
+            self.assertEqual(fmt.changed(name, bytes(800)), bytes(800))
+            for place, (old, _) in places.items():
+                struct.pack_into("<I", game, place, old)
+            result = fmt.changed(name, bytes(game))
+            self.assertEqual({place: struct.unpack_from("<I", result, place)[0] for place in places}, {place: new for place, (_, new) in places.items()})
+            struct.pack_into("<I", game, max(places), 0)
+            with self.assertRaisesRegex(RuntimeError, "not the program I know"):
+                fmt.changed(name, bytes(game))
+        self.assertEqual(fmt.changed("other", b"x"), b"x")
 
-        def compete(events, release):
-            elapsed = 0
+    def test_second_start_ends_with_a_message(self):
+        with patch.object(app, "main", side_effect=app.AlreadyRunning):
+            source = Path(app.__file__).read_text(encoding="utf-8")
+            tail = compile(source[source.index('if __name__ == "__main__"'):], "tail", "exec")
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as said:
+                exec(tail, dict(vars(app), __name__="__main__"))
+        self.assertEqual((stop.exception.code, said.getvalue()),
+                         (3, "Tourist Trophy: The game is already running. Close it before you start it again.\n"))
 
-            def acquire():
-                if elapsed < release:
-                    raise PermissionError
+    def test_a_game_without_its_start_program_keeps_its_card(self):
+        card = self.slot / "TouristTrophy.ps2"
+        self.assertFalse(app.card_in_use(card))
+        Path(f"{card}.lock").touch()  # a crash left it behind
+        self.assertFalse(app.card_in_use(card))
+        if os.name == "nt":  # what Windows says while the game holds the file
+            with patch("builtins.open", side_effect=PermissionError(13, "Permission denied")):
+                self.assertTrue(app.card_in_use(card))
+        else:
+            import fcntl
+            with open(f"{card}.lock", "w") as game:
+                fcntl.flock(game, fcntl.LOCK_EX)
+                self.assertTrue(app.card_in_use(card))
+            self.assertFalse(app.card_in_use(card))
 
-            def advance(delay):
-                nonlocal elapsed
-                self.assertEqual(delay, 0.5)
-                self.assertTrue(events, "wait continued past the last deadline")
-                elapsed, name = events.pop(0)
-                if name:
-                    with (slot / name).open("ab") as log:
-                        log.write(b"batch\n")
+    def test_the_build_shows_its_steps(self):
+        lines = ("[0/2] Re-checking globbed directories...", "[1/300] a", "[2/300] b", "[3/300] c", "a warning", "[300/300] d")
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            app.follow([sys.executable, "-c", f"print(*{lines!r}, sep='\\n')"], 0.06, 0.52, "Compiling the game")
+        self.assertEqual(said.getvalue().splitlines(), [
+            lines[0], "progress 0.07 Compiling the game, 3 of 300", "a warning", "progress 0.58 Compiling the game, 300 of 300"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            app.follow([sys.executable, "-c", "raise SystemExit(1)"], 0, 1, "Compiling the game")
 
-            with patch.object(app, "time") as clock:
-                clock.monotonic.side_effect = lambda: elapsed
-                clock.sleep.side_effect = advance
-                app.wait_windows(self.slot, acquire)
-            self.assertEqual(elapsed, release)
+    def test_vector_programs_and_pictures_are_counted(self):
+        work = self.slot / "vu/work-1/src"
+        work.mkdir(parents=True)
+        code = "static void helper(Vu0Regs &r, std::uint8_t *mem) {\nvoid p1(Vu0Regs &r, std::uint8_t *mem) {\n}\n"
+        for name in ("vu1_0", "vu1_1"):
+            (work / f"{name}.cpp").write_text(code)
+        (work / "vu1_0.o").touch()
+        known, log = {}, "[vu-live] 12 new vector programs compiled in 3.1 s\n"
+        self.assertEqual(app.programs_made(self.slot / "vu", log, known), 13)
+        (work / "vu1_0.cpp").unlink()  # each file is read once
+        self.assertEqual(app.programs_made(self.slot / "vu", log, known), 13)
+        for number in (100, 200, 300):
+            (work / f"frame_{number:05d}.ppm").touch()
+        self.assertEqual(app.picture_reached(work), 300)
+        self.assertEqual([p.name for p in work.glob("*.ppm")], ["frame_00300.ppm"])
 
-        compete([(1204, "motegi.log"), (1800, None), (3304, "reload.log"), (3305, None)], 3305)
-        with self.assertRaises(TimeoutError):
-            compete([(1800, "play.log")], 1801)
-        with self.assertRaises(TimeoutError):
-            compete([(1800, "warm.log"), (5400, None)], 5401)
-        with self.assertRaises(TimeoutError):
-            compete([(1800, "warm.log"), (5400, "motegi.log"), (9000, "reload.log"),
-                     (10800, "reload.log")], 10801)
+    def test_a_closed_setup_leaves_nothing_behind(self):
+        part = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],"
+                f"start_new_session={os.name != 'nt'},stdout=subprocess.DEVNULL)\n"
+                "while True: print('line',flush=True);time.sleep(0.01)")  # as Ninja with a compiler of its own process group
+        setup = (f"import subprocess,sys;sys.path.insert(0,{str(Path(app.__file__).parent)!r});import together\n"
+                 f"with together.started([sys.executable,'-c',{part!r}],stdout=subprocess.PIPE) as p:\n for line in p.stdout: print('up',flush=True)")
+        with subprocess.Popen([sys.executable, "-c", setup], stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as process:
+            self.assertEqual(process.stdout.readline().strip(), b"up")
+            process.kill()
+            start = time.monotonic()
+            process.stderr.read()  # ends when the last program that holds the pipe is gone
+            self.assertLess(time.monotonic() - start, 20)
 
     def test_auto_recovery_and_manual_override(self):
         log = self.slot / "warm.log"

@@ -14,7 +14,7 @@ import zipfile
 
 from check_runtime import profile_arguments
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
-from probe import check_compiler, check_load, compiled_batches
+from probe import PROGRAMS, check_compiler, check_load, compiled_batches
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
@@ -55,7 +55,7 @@ def verify_preparation(slot):
     program = program_in(slot / "game")
     if program == EUROPE:
         first = (5100, 30081093167, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
-        motegi, reload_cycles, count, total = (6900, 40697980254, 6895), 5898243, 68, 76
+        motegi, reload_cycles, count, total = (6900, 40697980254, 6895), 5898243, 68, 76  # before the programs of the other tracks
     else:
         first = (4500, 22118473697, 4494, LAGUNA)
         motegi, reload_cycles, count, total = (6900, 33914983086, 6894), 4915201, 69, 75
@@ -72,20 +72,24 @@ def verify_preparation(slot):
 
     start = boot("warm.log", *first)
     second = boot("motegi.log", *motegi, cardless_motegi(program))
+    later = boot("programs.log", 1, reload_cycles, 0, ())
     reload = boot("reload.log", 1, reload_cycles, 0, ())
     check_setup_logs(start, second, reload)
     initial = [int(n) for _, n in compiled_batches(start)]
     added = [int(n) for _, n in compiled_batches(second)]
+    rest = [int(n) for _, n in compiled_batches(later)]
     check_load(start, slot / "vu", 0)
     check_load(second, slot / "vu", len(initial), count)
-    if (sum(initial) != count or sum(added) != total - count or
+    check_load(later, slot / "vu", len(initial) + len(added), total)
+    if (sum(initial) != count or sum(added) != total - count or sum(rest) != PROGRAMS - total or
             start.count("new vector programs compiled") != len(initial) or
             second.count("new vector programs compiled") != len(added) or
-            len(initial) + len(added) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
+            later.count("new vector programs compiled") != len(rest) or
+            len(initial) + len(added) + len(rest) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
             list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
-    check_compiler(reload, slot / "vu", False, total)
-    print(f"{program}: {count} + {total-count} VU programs, {total} reloaded without a card")
+    check_compiler(reload, slot / "vu", False, PROGRAMS)
+    print(f"{program}: {count} + {total-count} + {PROGRAMS-total} VU programs, {PROGRAMS} reloaded without a card")
 
 
 def check_launch_cache(log, slot, program, count):
@@ -188,9 +192,9 @@ def simultaneous_bootstrap(programs, root, data, prepare):
 
 
 def check_concurrent_logs(logs, program):
-    wait = "Waiting for another Tourist Trophy setup or session to finish."
+    wait = "Another Tourist Trophy setup is still running; waiting for it"
     reuse = "Reusing verified EE build and warmed VU cache"
-    expected = "76" if program == EUROPE else "75"
+    expected = str(PROGRAMS)
     roles = []
     for text in logs:
         verified = re.findall(r"^Verified reuse of (\d+) compiled vector programs$", text, re.M)
@@ -283,7 +287,7 @@ def main():
             if not before_logs < after_logs or len(after_logs) != len(before_logs) + 1:
                 raise RuntimeError(f"Expected exactly one new session during {name}")
             session, = after_logs - before_logs
-            boot = check_launch_cache(session, slot, program, 76 if args.pal else 75)
+            boot = check_launch_cache(session, slot, program, PROGRAMS)
             if "--quick-start" in options and (
                     "PS2_PREWARM_STANDARD=0" not in boot or "[gpu] prepared 2x programs" in boot):
                 raise RuntimeError("The installed player ignored --quick-start")

@@ -7,14 +7,15 @@ import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
 from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
-from probe import check_compiler
+from probe import PROGRAMS, check_compiler
 
 
 def verify_launch(log, slot, program):
     """A read-only boot can succeed with the wrong card or a partially loaded cache."""
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
-    count = 76 if pal else 75
+    # Up to 1.0.1 the setup compiled only the programs of its two races.
+    count = PROGRAMS if (slot / "programs.log").is_file() else 76 if pal else 75
     motegi = (slot / "motegi.log").is_file()
     reload = (slot / "reload.log").is_file()
     if not pal and not motegi and not reload:

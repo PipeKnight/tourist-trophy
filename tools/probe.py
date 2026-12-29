@@ -39,6 +39,10 @@ def check_load(log, cache, files, programs=None):
             raise RuntimeError(f"Different vector load and compilation directories: {cache}")
 
 
+# The vector programs of a finished setup: both discs hold the same vector code, and the setup compiles every program in it.
+PROGRAMS = 216
+
+
 def check_compiler(log, cache, cold, expected_programs=None, *, expanding_from=None):
     """Compare completed VU builds with the files on disk and the next process's load report."""
     libraries = set(cache.glob(f"????????-*{LIB}"))

@@ -55,6 +55,7 @@ def ntsc_cycles(fields):
 
 
 PAL_FIELD = 5898242
+SYNTHETIC = 4  # vector programs after the setup: the fixture starts two, and the setup finds two more in its code
 
 
 def check_picture(runner, stage, program, env, mode, height, auto=False):
@@ -282,7 +283,7 @@ def check_entries(stage, disc, jobs, entries):
                 text = (slot / name).read_text(errors="replace")
                 if f"{fields} frames, {fields * PAL_FIELD} cycles:" not in text or " --pal " not in text:
                     raise RuntimeError(f"Unexpected PAL setup progress: {name}")
-            check_compiler((slot / "reload.log").read_text(errors="replace"), slot / "vu", False, 2)
+            check_compiler((slot / "reload.log").read_text(errors="replace"), slot / "vu", False, SYNTHETIC)
         receipts[receipt] = receipt.read_bytes()
         launches[program] = (slot, start)
 
@@ -293,7 +294,7 @@ def check_entries(stage, disc, jobs, entries):
                                          env=env, timeout=120, text=True)
         session, = set((data / "logs").glob("*.log")) - before
         log = session.read_text(errors="replace")
-        check_compiler(log, slot / "vu", False, 2)
+        check_compiler(log, slot / "vu", False, SYNTHETIC)
         cycles = 10 * PAL_FIELD if program == desktop.EUROPE else ntsc_cycles(10)
         # The runner quotes basenames containing spaces on the [run] line.
         quick = program if program == desktop.EUROPE else f'"{data.name}"'
@@ -329,7 +330,7 @@ def check_setup(work, stage, jobs, entries):
     if (game / "entries.txt").read_bytes():
         raise RuntimeError("The synthetic program should be fully covered without extra seeds")
     reload = (slot / "reload.log").read_text(errors="replace")
-    check_compiler(reload, slot / "vu", False, 2)
+    check_compiler(reload, slot / "vu", False, SYNTHETIC)
     if f"4500 frames, {ntsc_cycles(4500)} cycles:" not in (slot / "warm.log").read_text(errors="replace"):
         raise RuntimeError("Unexpected synthetic setup progress")
     if f"6900 frames, {ntsc_cycles(6900)} cycles:" not in (slot / "motegi.log").read_text(errors="replace"):
@@ -363,7 +364,7 @@ def check(work, jobs, entries=None):
         run("cmake", "--build", build, "-j", str(jobs), "--target",
             "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest",
-            "ps2uploadtest", "ps2frameclocktest", "ps2startsdltest")
+            "ps2uploadtest", "ps2formattest", "ps2frameclocktest", "ps2startsdltest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
         env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
@@ -398,7 +399,7 @@ def check(work, jobs, entries=None):
             Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
             source / "host/stretch.cpp", "-o", resume)
         subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
-        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest", "ps2frameclocktest", "ps2startsdltest"):
+        for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest", "ps2formattest", "ps2frameclocktest", "ps2startsdltest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)

@@ -104,9 +104,9 @@ def check(root):
     command = [sys.executable, "-I", "-B", __file__, support, root]
     profile = profile_commands(root, support.parent / "packages")
     owner_log, waiter_log = root / "owner.log", root / "waiter.log"
-    waiting = b"Waiting for another Tourist Trophy setup or session to finish."
+    waiting = b"Another Tourist Trophy setup is still running; waiting for it"
     reuse = b"Reusing verified EE build and warmed VU cache"
-    verified = b"Verified reuse of 2 compiled vector programs"
+    verified = b"Verified reuse of 4 compiled vector programs"
     with owner_log.open("wb") as first, waiter_log.open("wb") as second:
         with subprocess.Popen([*command, "owner", *profile["prepare"]], env=env, stdin=subprocess.PIPE,
                               stdout=first, stderr=subprocess.STDOUT) as owner:
@@ -143,12 +143,12 @@ def check(root):
         if (f"{frames} frames, {frames * PAL_FIELD} cycles:" not in text or
                 f" {desktop.EUROPE} --disc blank.iso --pal " not in cardless_command(text)):
             raise RuntimeError(f"Unexpected synthetic PAL route: {name}")
-    check_compiler((slot / "reload.log").read_text(errors="replace"), slot / "vu", False, 2)
+    check_compiler((slot / "reload.log").read_text(errors="replace"), slot / "vu", False, 4)
     before = receipt.read_bytes(), receipt.stat().st_mtime_ns
     result = subprocess.check_output([*command, "direct", *profile["start"]], env=env, timeout=120)
     session, = (data / "logs").glob("*.log")
     log = session.read_text(errors="replace")
-    check_compiler(log, slot / "vu", False, 2)
+    check_compiler(log, slot / "vu", False, 4)
     boot = cardless_command(log)
     if (result.count(reuse) != 1 or waiting in result or verified in result or
             f" {desktop.EUROPE} --disc blank.iso --pal " not in boot or
@@ -159,7 +159,7 @@ def check(root):
             list(data.rglob("*.ps2")) or keys.read_bytes() != b"cross = P, Space\n"):
         raise RuntimeError(f"Unexpected PAL direct launch: {result!r}\n{log[-2000:]}")
     print("Portable Python: two simultaneous PAL preparations, one build, one waiter, "
-          "two VU programs reloaded, ten SDL refreshes, unchanged receipt and bindings; "
+          "four VU programs reloaded, ten SDL refreshes, unchanged receipt and bindings; "
           "prepare and start arguments from the Easy Setup ZIP")
 
 

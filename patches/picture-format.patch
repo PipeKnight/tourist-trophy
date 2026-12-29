@@ -1,0 +1,351 @@
+16:9 in one step: the game reads its picture format from a copy that the runner fills before every picture
+
+Tourist Trophy has an option for 16:9. --widescreen alone only stretched the picture, and the option alone was shown squeezed at 4:3. Now
+--widescreen makes the game draw 16:9, and without it the window follows the option in the game. The option in memory and the memory
+card are never written. tools/picture_format.py makes the game's code read the copy. A program without that change is left alone.
+A race loaded from a quick save keeps the format it was saved with until the player is back in a menu.
+
+A window that nobody has resized takes the new shape at the same height (from my WRC 3 port, game-format.patch).
+Test: ps2formattest, made-up memory, no game data.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -706,6 +706,9 @@
+     endif()
+     # when uploads have become too slow for the usual way, no game data and no card: ninja ps2uploadtest
+     add_executable(ps2uploadtest EXCLUDE_FROM_ALL tests/slow_uploads.cpp)
++    # the picture format chosen in the game or for the start (runtime/include/ps2/format.hpp), no game data: ninja ps2formattest
++    add_executable(ps2formattest EXCLUDE_FROM_ALL tests/picture_format.cpp)
++    target_include_directories(ps2formattest PRIVATE runtime/include)
+     # QFSRV (mmi.hpp) equals the byte-buffer form it replaced for every shift amount, also written over its inputs, no game needed: ninja ps2mmitest
+     add_executable(ps2mmitest EXCLUDE_FROM_ALL tests/mmi_qfsrv.cpp)
+     target_link_libraries(ps2mmitest PRIVATE ps2runtime)
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -48,6 +48,7 @@
+ #include <vector>
+ 
+ #include "full_screen.hpp"
++#include "ps2/format.hpp"
+ #include "keymap.hpp"
+ #include "quickmenu.hpp"
+ #include "ps2/mix_headroom.hpp"
+@@ -1493,7 +1494,36 @@
+     }
+ };
+ 
++// A window that still has the size it was opened with takes the shape of the picture when the game's own option changes it: the same
++// height, wider or narrower around the same middle, as far as the screen allows. A size chosen by the player stays.
++int g_own_width = 0, g_own_height = 0;  // the size this program gave the window; 0: chosen by the player
++
++void follow_shape() {
++    static bool was = false;
++    const bool wide = ps2::format::wide.load(std::memory_order_relaxed);
++    if (wide == was || !g_window || !g_own_width) return;
++    if (fullscreen::is_on(g_window) || (SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) return;  // look again afterwards
++    was = wide;
++    int w = 0, h = 0, x = 0, y = 0;
++    SDL_GetWindowSize(g_window, &w, &h);
++    if (w != g_own_width || h != g_own_height) {
++        g_own_width = 0;
++        return;
++    }
++    SDL_GetWindowPosition(g_window, &x, &y);
++    int shaped = wide ? h * 16 / 9 : h * 4 / 3, left = x + (w - shaped) / 2;
++    SDL_Rect screen;
++    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(g_window), &screen) == 0) {
++        shaped = std::min(shaped, screen.w);
++        left = std::clamp(x + (w - shaped) / 2, screen.x, screen.x + screen.w - shaped);
++    }
++    g_own_width = shaped;
++    SDL_SetWindowSize(g_window, shaped, h);
++    SDL_SetWindowPosition(g_window, left, y);
++}
++
+ void poll() {
++    follow_shape();
+     window_stage("window thread: starting a pass of poll()");
+     if (!g_script.empty()) play_pad_script();
+     ps2::quick_watchdog();
+@@ -1565,10 +1595,16 @@
+     if (w != g_tex_w || h != g_tex_h) {
+         if (g_texture) SDL_DestroyTexture(g_texture);
+         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+-        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (ps2::g_options.widescreen ? 9 : 3) / (ps2::g_options.widescreen ? 16 : 4));
+         g_tex_w = w;
+         g_tex_h = h;
+     }
++    {  // 4:3 or 16:9; the game's own option may change it at any time
++        const bool wide = ps2::format::wide_picture(ps2::g_options.widescreen);
++        const int lw = static_cast<int>(w), lh = lw * (wide ? 9 : 3) / (wide ? 16 : 4);
++        int now_w = 0, now_h = 0;
++        SDL_RenderGetLogicalSize(g_renderer, &now_w, &now_h);
++        if (now_w != lw || now_h != lh) SDL_RenderSetLogicalSize(g_renderer, lw, lh);
++    }
+     const double limit = sdl_timing_limit();
+     const bool log = limit > 0.0;
+     const auto upload = log ? ps2::hitch::now_ns() : 0;
+@@ -2270,6 +2306,10 @@
+     // Window dimensions and the guest's aspect ratio are independent.
+     int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
+     const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
++    if (requested.empty() && !ps2::g_options.widescreen) {
++        g_own_width = width;
++        g_own_height = height;
++    }
+     if (!requested.empty()) {
+         int w = 0, h = 0;
+         char tail = 0;
+--- a/runtime/include/ps2/format.hpp
++++ b/runtime/include/ps2/format.hpp
+@@ -0,0 +1,94 @@
++// The picture format of Tourist Trophy, 4:3 or 16:9. The game's code reads it from a copy (tools/picture_format.py), which is filled here before
++// every picture: from the player's own option, or with 16:9 when that was asked for. The option in the game's memory is only read.
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++
++namespace ps2::format {
++struct Edition {
++    std::uint32_t probe, instruction;           // a changed instruction: this edition, prepared with the change
++    std::uint32_t data;                         // points to the game's data; the options are at +680
++    std::uint32_t copy;                         // flag, then the record of 11 words
++    std::uint32_t screen, lettering, asked, menu;  // what the game derives from the record: for the picture, for the menus' lettering (once it is set up)
++    std::uint32_t menus;                        // 1 in the menus, 0 in a race, also while it is paused
++};
++inline constexpr Edition editions[] = {
++    {0x3FFBCC, 0x24658CD4, 0x5857DC, 0x578CD0, 0x579518, 0x586EE8, 0x586EEC, 0x586EF0, 0x579738},  // SCUS-97502
++    {0x301D34, 0x2465C5CC, 0x5818D4, 0x57C5C8, 0x581FA0, 0x581BB0, 0x581BB4, 0x581BB8, 0x57CDA0},  // SCES-53372
++};
++inline constexpr std::uint32_t kFlag = 0x694, kRecord = 0x6A4, kWords = 11;
++// The game's own two records: flag, zoom, distance, width, height, aspect, overscan, four borders.
++inline constexpr std::uint32_t kNormal[kWords] = {0, 0x3F800000, 0x436E2831, 0x43898000, 0x434D0000, 0x3F7851EC, 0x3F800000, 0, 0, 0, 0};
++inline constexpr std::uint32_t kWide[kWords] = {0, 0x3F800000, 0x438A05E3, 0x43D48000, 0x43700000, 0x3F7AE147, 0x3F800000, 0, 0, 0, 0};
++
++inline std::atomic<bool> wide{false};   // what the game draws now; the window takes its shape from it
++inline std::atomic<bool> known_format{false};
++
++inline bool wide_picture(bool asked) { return known_format.load(std::memory_order_relaxed) ? wide.load(std::memory_order_relaxed) : asked; }
++
++inline std::uint32_t get(const std::uint8_t *ram, std::uint32_t a) { std::uint32_t v; std::memcpy(&v, ram + a, 4); return v; }
++inline void put(std::uint8_t *ram, std::uint32_t a, std::uint32_t v) { std::memcpy(ram + a, &v, 4); }
++inline float number(std::uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
++
++// Width and height are filled in.
++inline bool filled(const std::uint32_t *record) {
++    const float width = number(record[3]), height = number(record[4]);
++    return width > 1.f && width < 1e5f && height > 1.f && height < 1e5f;
++}
++
++inline const Edition *known(const std::uint8_t *ram, std::uint32_t size) {
++    for (const Edition &e : editions)
++        if (e.probe + 4 <= size && get(ram, e.probe) == e.instruction) return &e;
++    return nullptr;
++}
++
++// The edition is recognised in the program as it was started and then kept: a quick save made before this change brings the old
++// instructions back into memory, but the prepared code runs on and reads the copy.
++inline const Edition *g_edition = nullptr;
++
++// A race sets up its view once, when it begins, but its display follows the copy at every picture. So a race from a quick save keeps the
++// format it was saved with until the player is back in a menu. A load shows in the copy: it is not what was written last.
++struct Held {
++    bool any = false;           // the memory has been filled before
++    bool on = false;            // a loaded race keeps its format
++    std::uint32_t last[1 + kWords] = {}, format[1 + kWords] = {};
++};
++inline Held g_held;
++
++// Returns whether the picture format is known: only then does the window follow it.
++inline bool tick(std::uint8_t *ram, std::uint32_t size, bool ask_wide) {
++    if (!g_edition) g_edition = known(ram, size);
++    const Edition *e = g_edition;
++    if (!e) return false;
++    std::uint32_t format[1 + kWords], own[1 + kWords], now_there[1 + kWords];  // flag and record
++    format[0] = ask_wide ? 1u : 0u;
++    std::memcpy(format + 1, ask_wide ? kWide : kNormal, sizeof kWide);
++    const std::uint32_t data = get(ram, e->data);
++    bool have_own = false;  // before the game has set its options: 4:3
++    if (data >= 0x100000 && data < size - 0x1000 && !(data & 3u)) {
++        own[0] = get(ram, data + kFlag);
++        std::memcpy(own + 1, ram + data + kRecord, 4 * kWords);
++        have_own = filled(own + 1);
++    }
++    if (!ask_wide && have_own) std::memcpy(format, own, sizeof format);
++    std::memcpy(now_there, ram + e->copy, sizeof now_there);
++    if (g_held.any && std::memcmp(now_there, g_held.last, sizeof now_there)) {
++        g_held.on = filled(now_there + 1) || have_own;  // a quick save from before this change has an empty copy: its race followed the option
++        if (g_held.on) std::memcpy(g_held.format, filled(now_there + 1) ? now_there : own, sizeof own);
++    }
++    if (get(ram, e->menus)) g_held.on = false;
++    if (g_held.on) std::memcpy(format, g_held.format, sizeof format);
++    std::memcpy(ram + e->copy, format, sizeof format);
++    std::memcpy(g_held.last, format, sizeof format);
++    g_held.any = true;
++    const bool now = number(format[4]) / number(format[5]) >= 1.5f;  // the game's own rule
++    // The game derives these when the options take effect. A quick save made with the other format has the other values.
++    put(ram, e->screen, now ? 1u : 0u);
++    put(ram, e->asked, now ? 1u : 0u);
++    if (get(ram, e->lettering)) put(ram, e->menu, now ? 1u : 0u);
++    wide.store(now, std::memory_order_relaxed);
++    known_format.store(true, std::memory_order_relaxed);
++    return true;
++}
++}  // namespace ps2::format
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -3,6 +3,7 @@
+ #include "overlay.hpp"
+ #include "setup.hpp"
+ #include "tiles.hpp"
++#include "ps2/format.hpp"
+ #include "ps2/first_present.hpp"
+ #include "ps2/hitch.hpp"
+ #include "slow_uploads.hpp"
+@@ -3715,14 +3716,14 @@
+     rd.timestampWrites = timestamps;
+     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = ps2::format::wide_picture(g_options.widescreen) ? 16.0f / 9.0f : 4.0f / 3.0f;
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+     // Log the viewport actually submitted, including changes after resizing.
+     static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
+     if (last_w != w || last_h != h || last_aspect != aspect) {
+         std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
+-                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, ps2::format::wide_picture(g_options.widescreen) ? "16:9" : "4:3");
+         last_w = w;
+         last_h = h;
+         last_aspect = aspect;
+@@ -6957,7 +6958,7 @@
+         const std::uint32_t param = display_params(g_last_src, current);
+         push_display(g_last_src, current, param);
+         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = ps2::format::wide_picture(g_options.widescreen) ? 16.0f / 9.0f : 4.0f / 3.0f;
+         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+         const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
+@@ -6999,7 +7000,7 @@
+     const DisplayOverlay &o = src.overlay;
+     const std::uint32_t words[29] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
+                                      static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
+-                                     g_options.widescreen ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch};
++                                     ps2::format::wide_picture(g_options.widescreen) ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch};
+     std::memcpy(key, words, sizeof words);
+ }
+ 
+@@ -7055,7 +7056,7 @@
+     const std::uint32_t param = display_params(src, current);
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = ps2::format::wide_picture(g_options.widescreen) ? 16.0f / 9.0f : 4.0f / 3.0f;
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend ? 1u : 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), look};
+     post::drain();  // the last picture is presented before this one's acquire
+@@ -7264,7 +7265,7 @@
+     // the same picture as the last present (its fields are still in the scratch buffer: the game draws nothing while it waits), with the
+     // window's size and the picture look of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = ps2::format::wide_picture(g_options.widescreen) ? 16.0f / 9.0f : 4.0f / 3.0f;
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[3] = {static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+     wgpuQueueWriteBuffer(g_queue, g_blit_params, 20, tail, sizeof tail);
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -12,6 +12,7 @@
+ #include "iop/sio2.hpp"
+ #include "iop/spu2.hpp"
+ #include "ipu/ipu.hpp"
++#include "ps2/format.hpp"
+ #include "ps2/crash.hpp"
+ #include "ps2/disc.hpp"
+ #include "ps2/ee_live.hpp"
+@@ -275,6 +276,7 @@
+ 
+ void apply_patches(bool boot) {
+     if (g_other_program) return;   // the patches are for the boot program's memory
++    format::tick(g_ram, kRamSize, g_options.widescreen);
+     for (const Patch &p : g_options.patches) {
+         if (boot ? p.place == 1 : p.place == 0) continue;
+         switch (p.bytes) {
+--- a/tests/picture_format.cpp
++++ b/tests/picture_format.cpp
+@@ -0,0 +1,72 @@
++// ps2/format.hpp with made-up memory, no game data: ninja ps2formattest
++#include "ps2/format.hpp"
++#include <cstdio>
++#include <vector>
++using namespace ps2::format;
++static int failed = 0;
++static void check(bool ok, const char *what) { if (!ok) { ++failed; std::printf("FAILED: %s\n", what); } }
++int main() {
++    for (const Edition &e : editions) {
++        std::vector<std::uint8_t> m(32u << 20);
++        std::uint8_t *ram = m.data();
++        g_edition = nullptr;
++        g_held = Held{};
++        known_format = false;
++        check(wide_picture(true) && !wide_picture(false), "before anything is known the switch decides");
++        check(!tick(ram, 32u << 20, true) && m == std::vector<std::uint8_t>(32u << 20), "another program stays untouched");
++        put(ram, e.probe, e.instruction);
++        check(tick(ram, 32u << 20, false) && !wide && get(ram, e.copy) == 0 && get(ram, e.copy + 16) == kNormal[3], "4:3 before the options exist");
++        const std::uint32_t data = 0x8274B0;
++        put(ram, e.data, data);
++        std::memcpy(ram + data + kRecord, kNormal, sizeof kNormal);
++        put(ram, e.lettering, 1);
++        const std::vector<std::uint8_t> options(ram + data, ram + data + 0x800);
++        tick(ram, 32u << 20, true);
++        check(wide && get(ram, e.copy) == 1 && !std::memcmp(ram + e.copy + 4, kWide, sizeof kWide), "16:9 asked for");
++        check(get(ram, e.screen) == 1 && get(ram, e.asked) == 1 && get(ram, e.menu) == 1, "16:9 in the menus");
++        check(std::vector<std::uint8_t>(ram + data, ram + data + 0x800) == options, "the player's option is not changed");
++        tick(ram, 32u << 20, false);
++        check(!wide && get(ram, e.copy) == 0 && !get(ram, e.menu), "back to the player's 4:3");
++        put(ram, data + kFlag, 1);
++        std::memcpy(ram + data + kRecord, kWide, sizeof kWide);
++        put(ram, e.lettering, 0);
++        tick(ram, 32u << 20, false);
++        check(wide && get(ram, e.copy) == 1 && get(ram, e.screen) == 1 && !get(ram, e.menu), "the player's 16:9; the lettering in a race stays");
++        put(ram, e.probe, 0x244506A4);
++        std::memset(ram + e.copy, 0, 48);
++        check(tick(ram, 32u << 20, false) && wide && get(ram, e.copy) == 1, "a quick save from before this change");
++        // a race that 1.0.1 saved in 4:3, loaded with 16:9 asked for: as it was saved, until the player is back in a menu
++        std::memcpy(ram + data + kRecord, kNormal, sizeof kNormal);
++        put(ram, data + kFlag, 0);
++        put(ram, e.menus, 1);
++        put(ram, e.lettering, 1);
++        tick(ram, 32u << 20, true);
++        std::memset(ram + e.copy, 0, 48);
++        put(ram, e.menus, 0);
++        tick(ram, 32u << 20, true);
++        tick(ram, 32u << 20, true);
++        check(!wide && !wide_picture(true) && get(ram, e.copy) == 0 && get(ram, e.copy + 16) == kNormal[3], "a loaded 4:3 race stays 4:3");
++        put(ram, e.menus, 1);
++        tick(ram, 32u << 20, true);
++        check(wide && get(ram, e.copy) == 1, "16:9 again in the menu");
++        // a race saved in 16:9 by the switch, loaded without it
++        put(ram, e.menus, 0);
++        tick(ram, 32u << 20, true);
++        check(wide, "a race begun in 16:9");
++        const std::vector<std::uint8_t> saved = m;
++        put(ram, e.menus, 1);
++        tick(ram, 32u << 20, false);
++        check(!wide, "4:3 without the switch");
++        std::memcpy(ram, saved.data(), saved.size());
++        tick(ram, 32u << 20, false);
++        tick(ram, 32u << 20, false);
++        check(wide && wide_picture(false), "a loaded 16:9 race stays 16:9");
++        put(ram, e.menus, 1);
++        tick(ram, 32u << 20, false);
++        check(!wide, "4:3 again in the menu");
++        put(ram, e.data, 0xFFFFFFFC);
++        check(tick(ram, 32u << 20, false) && !wide, "a pointer outside the memory");
++    }
++    std::printf("picture format: %d failed\n", failed);
++    return failed != 0;
++}

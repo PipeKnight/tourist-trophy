@@ -80,5 +80,9 @@ spu2-start-level.patch
 ee-last-bits.patch
 fullscreen-guard.patch
 host-uploads.patch
+picture-format.patch
+vu1-prepare-programs.patch
+programs-later.patch
+test-skip-draw.patch
 sound-driver.patch
 silent-clock.patch

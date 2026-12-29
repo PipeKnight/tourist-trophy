@@ -56,8 +56,8 @@ class StaleInput(unittest.TestCase):
             subprocess.run(HELLO, stdout=subprocess.PIPE)
 
     def test_game_and_preparation(self):
-        for preparing in (False, True):
-            result = desktop.run_guest(self.log.parent, HELLO, self.log, "vulkan", dict(os.environ), self.log.parent, preparing)
+        for look in (None, lambda: None):
+            result = desktop.run_guest(self.log.parent, HELLO, self.log, "vulkan", dict(os.environ), self.log.parent, look)
             self.assertEqual(result.returncode, 0)
             self.assertIn(b"hello", self.log.read_bytes())
 

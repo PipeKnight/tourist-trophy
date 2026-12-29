@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
+from probe import PROGRAMS
 from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
 from desktop import EUROPE, USA, fingerprint, program_in, valid
 
@@ -81,7 +82,7 @@ def main():
                 session, = added
                 if "Reusing verified EE build" not in text:
                     raise RuntimeError(f"Missing cache reuse: {session}")
-                check_launch_cache(session, slots[edition], edition, 76 if edition == EUROPE else 75)
+                check_launch_cache(session, slots[edition], edition, PROGRAMS)
                 verify_session(session, edition)
         if (set(setup.glob("*/ready.json")) != {slot / "ready.json" for slot in slots.values()} or
                 any(not valid(slot) or program_in(slot / "game") != key for key, slot in slots.items())):

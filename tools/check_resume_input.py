@@ -10,7 +10,7 @@ import tempfile
 from check_quick_saves import pcm
 from check_timing import check_adapter, checkpoint_version
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid, video_mode
-from probe import check_compiler, verify
+from probe import PROGRAMS, check_compiler, verify
 
 
 def main():
@@ -63,7 +63,7 @@ def main():
         log = (out / "boot.log").read_text(errors="replace")
         if args.adapter:
             check_adapter(log, args.api, args.adapter)
-        check_compiler(log, stage / "vu", False, 76 if pal else 75)
+        check_compiler(log, stage / "vu", False, PROGRAMS)
         frames = end - save + (load - start if rewind else 0)
         audio = pcm(out)
         if (len(audio) != frames * samples * 4 or f"[pace] {frames} new pictures in {frames} refreshes" not in log or

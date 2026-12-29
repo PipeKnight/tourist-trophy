@@ -12,6 +12,7 @@ from unittest.mock import patch
 from tools import desktop  # make the standalone tool imports available
 from tools.check_install import check_concurrent_logs, check_setup_logs, easy_setup, verify_session
 from tools.check_runtime import launcher_arguments
+from tools.probe import PROGRAMS
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
 from tools.routes import audio_gaps, diagnostic_frames, presentation, timing
@@ -123,20 +124,24 @@ class PackageEntries(unittest.TestCase):
             for program, count, card, quick in (
                     (desktop.USA, 69, "TouristTrophy.ps2", "player"),
                     (desktop.USA, 75, "TouristTrophy.ps2", "player"),
-                    (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
-                if count > 69:
+                    (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE),
+                    (desktop.USA, PROGRAMS, "TouristTrophy.ps2", "player"),
+                    (desktop.EUROPE, PROGRAMS, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
+                if count == PROGRAMS:
                     owner = f"Verified reuse of {count} compiled vector programs\n"
-                    wait = "Waiting for another Tourist Trophy setup or session to finish.\n"
+                    wait = "progress 0.00 Another Tourist Trophy setup is still running; waiting for it\n"
                     reuse = "Reusing verified EE build and warmed VU cache\n"
                     check_concurrent_logs([owner, wait + reuse], program)
                     check_concurrent_logs([wait + reuse, owner], program)
                     for pair in ([owner, owner], [owner, reuse], [owner, reuse + wait],
                                  [owner, wait + reuse * 2], [owner, wait + owner + reuse],
-                                 [owner.replace(str(count), "75" if count == 76 else "76"), wait + reuse]):
+                                 [owner.replace(str(count), "75"), wait + reuse]):
                         with self.subTest(logs=pair), self.assertRaises(RuntimeError):
                             check_concurrent_logs(pair, program)
-                    (slot / "motegi.log").touch()
-                    (slot / "reload.log").touch()
+                    (slot / "programs.log").touch()
+                if count > 69:
+                    for name in ("motegi.log", "reload.log"):
+                        (slot / name).touch()
                 command = (f"[run] started with: ps2run {program} --game-dir player "
                            f"--memcard {card} --quick-dir {quick}\n")
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"

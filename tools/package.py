@@ -74,6 +74,25 @@ function Is-Installed($tool) {
         raise RuntimeError("Unexpected portable integrity checks")
     script = "\n".join(line for line in script.splitlines() if not line.strip().startswith(
         ("Write-EnvFiles", "Show-Version 'bash'", "Show-Version 'busybox'", "Say 'Next:", "Say '  bash ")))
+    # Progress for the launcher: Python is not there yet, and the download takes minutes on a slow line. As in my Initial D port.
+    report = script[script.index("                if ($ForApp -and"):script.index("                if ($total -gt 5MB")]
+    script = script.replace(report, """                if ($done -ge $lastBytes + 5000000 -or $done -eq $total) {
+                    $lastBytes = $done
+                    Show-Progress $tool $done 'Downloading'
+                }
+""")
+    script = script.replace("            $lastBytes = -1000\n", "            $lastBytes = $done\n")
+    script = script.replace("        Say '  unpacking'\n", "        Say '  unpacking'\n        Show-Progress $tool $tool.Size 'Unpacking'\n")
+    script = script.replace("function Marker(", """function Show-Progress($tool, [int64]$bytes, [string]$what) {
+    $before = [int64]0; $all = [int64]0
+    foreach ($one in $tools) { if ($one.Name -eq $tool.Name) { $before = $all }; $all += $one.Size }
+    Say ([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'progress {0:0.00} {1} build tools, {2} of {3} MB',
+        0.02 * ($before + $bytes) / $all, $what, [Math]::Floor(($before + $bytes) / 1000000), [Math]::Floor($all / 1000000)))
+}
+
+function Marker(""", 1)
+    if script.count("Show-Progress $tool") != 2:
+        raise RuntimeError("Unexpected portable download report")
     if "bypass" in script.lower() or script.count("    @{ Name = '") != 4:
         raise RuntimeError("Unexpected portable bootstrap")
     return script + "\n"
@@ -114,7 +133,7 @@ def support(dest, work, gt4, tool):
     runtime_bundle(dest, work)
     for path in [ROOT / "LICENSE", backend.PATCH / "LICENSE",
                  *(ROOT / "tools" / (name + ".py") for name in
-                                       ("desktop", "backend", "build", "routes", "probe", "translate"))]:
+                                       ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "probe", "translate"))]:
         target = dest / path.relative_to(ROOT)
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(source_bytes(path))

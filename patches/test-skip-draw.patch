@@ -1,0 +1,40 @@
+Draw only every n-th picture in long runs that nobody watches
+
+From my Wangan Midnight port. PS2_TEST_DRAW_EVERY=<n> is for the setup on a computer without a usable graphics card and for tests. New here:
+a line in the log at every n-th picture, by which the setup sees that the game goes on.
+
+diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
+index 8427284..94b0b48 100644
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -796,6 +796,21 @@ void transfer(const State &s, std::uint64_t dir) {
+ 
+ }
+ 
++// PS2_TEST_DRAW_EVERY=<n>: the software renderer draws only from three frames before to one frame after each multiple of n. For long
++// headless test runs: guest time does not depend on drawing, and captures taken at those multiples stay close to a full run.
++static bool test_draws_now() {
++    static const std::uint64_t every = [] {
++        const char *v = std::getenv("PS2_TEST_DRAW_EVERY");
++        return v ? std::strtoull(v, nullptr, 10) : 0ull;
++    }();
++    if (!every) return true;
++    // A sign of life: in a race nothing else is written for a long time, and the setup must tell a slow computer from a game that hangs.
++    static std::atomic<std::uint64_t> said{0};
++    const std::uint64_t frame = ps2::frame_count(), part = frame / every;
++    if (said.exchange(part, std::memory_order_relaxed) != part) std::fprintf(stderr, "[gs] picture %llu\n", static_cast<unsigned long long>(frame));
++    return (frame + 3) % every < 5;
++}
++
+ // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
+ [[gnu::always_inline]] static inline void kick(bool draw) {
+     State &s = g_state;
+@@ -804,7 +819,7 @@ void transfer(const State &s, std::uint64_t dir) {
+     if (s.count < needed) return;
+     if (draw) {
+         if (!trace::any() || trace::draw(s, needed)) {
+-            if (cpu_raster()) raster::draw(s, s.queue, needed);
++            if (cpu_raster() && test_draws_now()) raster::draw(s, s.queue, needed);
+ #ifdef PS2_GPU
+             if (gpu_on()) gpu::draw(s, s.queue, needed);
+ #endif

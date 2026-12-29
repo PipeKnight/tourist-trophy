@@ -9,6 +9,9 @@ import sys
 import tempfile
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import together
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "patches"
@@ -32,7 +35,7 @@ def fetch(cache, name, url, expected):
             return target
         # A truncated SDK cache must not poison every subsequent --prepare.
         source = Path(tmp) / name
-        subprocess.run(["curl", "-fLsS", "--retry", "3", "-o", source, url], check=True)
+        together.run(["curl", "-fLsS", "--retry", "3", "-o", source, url])
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise RuntimeError(f"Incorrect SHA-256 for {source}")
         source.replace(target)

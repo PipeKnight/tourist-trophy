@@ -6,6 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import together
+
 
 ROOT = Path(__file__).resolve().parents[1]
 GT4 = "fa4ce44e6083b317110bb82a3e63d9c3d023953c"
@@ -14,7 +17,7 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def run(*command):
-    subprocess.run(command, check=True)
+    together.run(command)
 
 
 def dependency(path, repo, revision):

@@ -1,6 +1,6 @@
 """Prepare and run Tourist Trophy locally with SDL2, WebGPU and a private card."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -19,6 +19,9 @@ import backend
 from build import EXE, GT4, ROOT, build_disc_tool, dependency, run
 from probe import LIB, check_compiler, verify
 from routes import LAGUNA, LOW_SPEC, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi, presses, set_scale, set_vsync
+import picture_format
+import together
+import vectors
 from translate import EUROPE, USA, fingerprint, program_in, video_mode
 
 
@@ -27,6 +30,7 @@ RUNNER = "ps2run" + EXE
 TOOL = "tt-disc" + EXE
 DEPENDENCIES = "dependencies.sha256"
 IDLE_LIMIT = 3600
+QUIET = 5  # seconds without news before the setup reports a smaller step
 # SHA-256 of TT.VOL. It holds the tracks, bikes, films and sounds; the disc tool checks the program and the drivers.
 VOLUMES = {USA: "2d9db9e5b1547148ae0ffba4ff12984238e804f6fb22ad988abd4640e861d871",
            EUROPE: "d87fedd2912c247a763da8a2ba4fa634561edf55da63cfa923ae41338aa0bb72"}
@@ -35,62 +39,66 @@ DAMAGED = ("WARNING: The game data on this disc image is not the data of the kno
            "a new image of your disc and run --prepare again.")
 
 
-def preparation_logs(directory):
-    """Only warm-up activity can extend a competing Windows launch."""
-    snapshot = {}
-    for slot in directory.iterdir():
-        if not re.fullmatch(r"[0-9a-f]{20}", slot.name) or not slot.is_dir():
-            continue
-        for name in ("warm.log", "motegi.log", "reload.log"):
-            path = slot / name
-            try:
-                info = path.stat()
-            except FileNotFoundError:
-                continue
-            snapshot[path] = info.st_size, info.st_mtime_ns
-    return snapshot
+def progress(part, text):
+    """RecompLauncher shows these lines during its setup step."""
+    print(f"progress {part:.2f} {text}", flush=True)
 
 
-def wait_windows(directory, acquire):
-    # The same lock protects gameplay. Keep the 30-minute limit for an
-    # idle owner, but allow a full route after evidence of setup progress.
-    start = time.monotonic()
-    deadline = start + 1800
-    previous = None
-    while True:
-        try:
-            acquire()
-            return
-        except PermissionError:
-            pass
-        if previous is None:
-            print("Waiting for another Tourist Trophy setup or session to finish.", flush=True)
-            previous = preparation_logs(directory)
-        now = time.monotonic()
-        if now >= deadline:
-            current = preparation_logs(directory)
-            if now >= start + 10800 or not any(previous.get(p) != value for p, value in current.items()):
-                raise TimeoutError("Another setup or game session is still running")
-            previous = current
-            deadline = min(start + 10800, now + 3600)
-            print("Preparation is progressing. Still waiting for the setup lock.", flush=True)
-        time.sleep(0.5)
+class AlreadyRunning(RuntimeError):
+    """The game is open; a second one would have no memory card."""
+
+    def __init__(self):
+        super().__init__("The game is already running. Close it before you start it again.")
+
+
+def take(handle):
+    """Lock an open file until the program that holds it ends; False while another one has it."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
 
 
 @contextmanager
 def locked(directory):
+    """One start at a time. The holder writes down whether it sets the game up or plays: a second start waits for a setup, which gives up by
+    itself after an hour without progress, but not for a game. As in my Enthusia Professional Racing port."""
     directory.mkdir(parents=True, exist_ok=True)
+    note, waiting = directory / "holder.txt", False
     with (directory / "setup.lock").open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-            def acquire():
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            wait_windows(directory, acquire)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        yield
+        while not take(handle):
+            with suppress(OSError):
+                if note.read_text() == "game":
+                    raise AlreadyRunning
+            if not waiting:
+                progress(0, "Another Tourist Trophy setup is still running; waiting for it")
+            waiting = True
+            time.sleep(0.5)
+        try:
+            note.write_text("setup")
+            yield lambda: note.write_text("game")
+        finally:
+            with suppress(OSError):
+                note.unlink()
+
+
+def card_in_use(card):
+    """Whether a game still runs whose start program is gone. It holds a lock beside its memory card, and a second game would get no card and
+    could not save. As in my TOCA ports."""
+    try:
+        with open(f"{card}.lock", "r+b") as file:  # one that a crash left behind can be opened and locked
+            return os.name != "nt" and not take(file)
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return os.name == "nt"
 
 
 def valid(slot):
@@ -177,10 +185,51 @@ def known_disc(base, image, program, prepare):
             done += len(block)
             if done * 10 // size > shown:
                 shown = done * 10 // size
-                print(f"Checking the game data on the disc image: {shown * 10} %", flush=True)
+                progress(0.94 + 0.006 * shown, f"Checking the game data on the disc image, {shown * 10} %")
     known = digest.hexdigest() == VOLUMES[program]
     memory.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
     return known
+
+
+def follow(command, begin, share, text):
+    """Run a part of the build. The steps that Ninja counts become progress, everything else is passed on."""
+    shown, news = 0.0, time.monotonic()
+    with together.started(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as part, part.stdout:
+        for line in part.stdout:
+            step = re.match(r"\[(\d+)/(\d+)\] ", line)
+            if not step or step[1] == "0":  # Ninja counts its own check from 0
+                print(line, end="", flush=True)
+                continue
+            done, count = map(int, step.groups())
+            if done == count or done / count >= shown + 0.01 or time.monotonic() - news >= QUIET:
+                shown, news = done / count, time.monotonic()
+                progress(begin + share * shown, f"{text}, {done} of {count}")
+        part.wait()
+    if part.returncode:
+        raise subprocess.CalledProcessError(part.returncode, command[0])
+
+
+def programs_made(vu, text, known):
+    """Vector programs finished so far: those of the finished libraries, which the log names, and those in the files compiled for the next one.
+    known keeps what was counted: each file is opened once only, because Windows cannot delete a file that somebody reads."""
+    made = sum(int(n) for n in re.findall(r"\] (\d+) new vector programs compiled in ", text))
+    for file in vu.glob("work-*/src/vu1_*.o"):
+        try:
+            if file not in known:
+                known[file] = len(re.findall(r"^void \w+\(Vu0Regs &r, std::uint8_t \*mem\) \{$", file.with_suffix(".cpp").read_text(errors="replace"), re.M))
+            made += known[file]
+        except OSError:  # the library is finished and its folder just goes away
+            pass
+    return made
+
+
+def picture_reached(folder):
+    """How far an unseen race is: the number of the last picture that the game wrote. The ones before it are deleted."""
+    done = sorted((int(re.sub(r"\D", "", file.stem)), file) for file in folder.glob("*.ppm"))
+    for _, file in done[:-1]:  # the last one can still be open
+        with suppress(OSError):
+            file.unlink()
+    return done[-1][0] if done else 0
 
 
 def compile_runner(src, gt4, slot, compiler, jobs):
@@ -194,7 +243,7 @@ def compile_runner(src, gt4, slot, compiler, jobs):
         # A failed compiler probe leaves an empty compiler ID cached.
         (build / "CMakeCache.txt").unlink()
     run(*configure, "-DPS2_GENERATED=")
-    run(*make, "eerecomp")
+    follow([*make, "eerecomp"], 0.04, 0.01, "Building the translator")
     translator = build / ("eerecomp" + EXE)
     # Validate in a fresh directory, then replace only changed generated inputs.
     # Ninja can reuse all unaffected objects after a partial checkout or repair.
@@ -202,6 +251,7 @@ def compile_runner(src, gt4, slot, compiler, jobs):
         stage = Path(temp)
         program = program_in(game)
         shutil.copyfile(game / program, stage / program)
+        progress(0.05, "Translating the game")
         run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, translator, stage, "--desktop")
         generated = game / "generated"
         generated.mkdir(exist_ok=True)
@@ -217,7 +267,7 @@ def compile_runner(src, gt4, slot, compiler, jobs):
     run(*configure, f"-DPS2_GENERATED={generated}")
     # Ninja cannot detect a truncated output with a newer modification time.
     (build / RUNNER).unlink(missing_ok=True)
-    run(*make, "ps2run")
+    follow([*make, "ps2run"], 0.06, 0.52, "Compiling the game")
     if os.name == "nt":
         for dll in (compiler.parent / "libwinpthread-1.dll", src / "third_party/sdl2/bin/SDL2.dll",
                     *sorted((src / "third_party/dxc").glob("*.dll"))):
@@ -257,7 +307,7 @@ def nvidia_dx12_fault(text, exit_code):
             b"PS2_GPU_BACKEND=vulkan" not in text and b"PS2_GS=cpu" not in text)
 
 
-def progress(log, cache):
+def written(log, cache):
     """What a preparation run has written so far: its log, compiler output and vector programs."""
     seen = {}
     for path in [log, *(Path(folder) / name for folder, _, names in os.walk(cache) for name in names)]:
@@ -269,7 +319,7 @@ def progress(log, cache):
     return seen
 
 
-def wait_preparation(child, log, cache):
+def wait_preparation(child, log, cache, look):
     """A slow PC may take as long as it needs. Give up only after an hour without any progress."""
     previous, since = None, time.monotonic()
     while True:
@@ -277,7 +327,8 @@ def wait_preparation(child, log, cache):
             return child.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
-        current = progress(log, cache)
+        look()
+        current = written(log, cache)
         if current != previous:
             previous, since = current, time.monotonic()
         elif time.monotonic() - since >= IDLE_LIMIT:
@@ -288,7 +339,7 @@ def compiler_version(compiler):
     return subprocess.check_output([compiler, "--version"], stdin=subprocess.DEVNULL)
 
 
-def run_guest(slot, command, log, requested, env, cwd, preparing=False, note=""):
+def run_guest(slot, command, log, requested, env, cwd, look=None, note=""):
     """Allow one automatic Vulkan launch only before the game and card have started."""
     # A launcher without a console can leave an unusable number as our standard input. Windows then refuses every start
     # that redirects its output (WinError 50 or 6), so every start here names its input.
@@ -296,13 +347,9 @@ def run_guest(slot, command, log, requested, env, cwd, preparing=False, note="")
         with log.open("wb") as stream:
             stream.write(note.encode())
             stream.flush()
-            if preparing:
-                with subprocess.Popen(command, cwd=cwd, env=settings, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT) as child:
-                    try:
-                        return subprocess.CompletedProcess(command, wait_preparation(child, log, slot / "vu"))
-                    except BaseException:
-                        child.kill()
-                        raise
+            if look:  # a part of the setup: it ends with the setup, and look() tells how far it is
+                with together.started(command, cwd=cwd, env=settings, stdout=stream, stderr=subprocess.STDOUT) as child:
+                    return subprocess.CompletedProcess(command, wait_preparation(child, log, slot / "vu", look))
             return subprocess.run(command, cwd=cwd, env=settings, stdin=subprocess.DEVNULL, stdout=stream,
                                   stderr=subprocess.STDOUT)
 
@@ -366,7 +413,7 @@ def remember_api(slot, log, requested):
         preference.write_text("dx12")
 
 
-def warm(slot, disc, compiler, api):
+def warm(slot, disc, compiler, api, jobs=2):
     with tempfile.TemporaryDirectory(dir=slot) as temp:
         stage = Path(temp)
         program = program_in(slot / "game")
@@ -374,16 +421,39 @@ def warm(slot, disc, compiler, api):
         command = [slot / "build" / RUNNER, program, "--disc", disc, video_mode(program), "--game-dir", stage,
                    "--quick-dir", stage, "--no-record", "--misses", "misses.txt"]
 
-        def boot(name, frames, inputs=()):
+        def boot(name, frames, begin, share, inputs=(), **extra):
+            log, seen, known, shown = slot / name, stage / f"seen-{name}", {}, 0
+
+            def look():  # minutes pass here on a slow computer; without a sign of life they look like a hang
+                nonlocal shown
+                if inputs:
+                    now, total, text = picture_reached(seen), frames, "Playing the start of a race unseen, picture"
+                else:
+                    said = log.read_text(errors="replace")
+                    asked = re.search(r"^\[vu\] (\d+) vector programs to prepare", said, re.M)
+                    total, text = int(asked[1]) if asked else 0, "Preparing the vector programs,"
+                    now = min(programs_made(slot / "vu", said, known), total)
+                if now > shown:
+                    shown = now
+                    progress(begin + share * now / total, f"{text} {now} of {total}")
+
+            if inputs:
+                seen.mkdir()
+                extra_arguments = ["--frames-dir", seen, "--frame-every", "100", *presses(inputs)]
+            else:
+                extra_arguments = []
             # Use any successful fallback from the previous route. VU registration
             # occurs before frame one, so the final reload needs no GPU startup.
             requested = api if inputs else "software"
             settings = environment(slot, compiler, requested)
-            settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS="2", PS2_PREWARM_STANDARD="0")
-            log = slot / name
+            settings.update(PS2_VU_LIVE_PRIORITY="normal", PS2_VU_LIVE_JOBS=str(jobs), PS2_VU_LIVE_CHUNK=str(16 * jobs), PS2_PREWARM_STANDARD="0")
+            settings.update(extra)
+            if settings.get("PS2_GS") == "cpu":
+                # Nobody looks. Drawing every picture with the processor takes hours. As in my Wangan Midnight port.
+                settings["PS2_TEST_DRAW_EVERY"] = "500"
             try:
-                result = run_guest(slot, [*command, "--frames", str(frames), *presses(inputs)],
-                                   log, requested, settings, stage, preparing=True)
+                result = run_guest(slot, [*command, "--frames", str(frames), *extra_arguments],
+                                   log, requested, settings, stage, look=look)
             except subprocess.TimeoutExpired as error:
                 raise RuntimeError(f"Setup made no progress for {error.timeout // 60} minutes during {name}. "
                                    f"Close other heavy applications and run --prepare again. See {log}") from error
@@ -398,16 +468,31 @@ def warm(slot, disc, compiler, api):
             return log
 
         first, route = (5100, (*PAL_TSUKUBA, *PAL_DRIVE)) if program == EUROPE else (4500, LAGUNA)
-        log = boot("warm.log", first, route)
+        # The first race records the game's vector code.
+        recorded, prepared = stage / "recorded", stage / "prepared"
+        recorded.mkdir()
+        prepared.mkdir()
+        progress(0.58, "Playing the start of a race unseen")
+        log = boot("warm.log", first, 0.58, 0.13, route, PS2_VU_RECORD=str(recorded))
         programs, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", True)
         # Each region's first track and Motegi use different vector programs.
         previous = set((slot / "vu").glob(f"????????-*{LIB}"))
-        print("Preparing Twin Ring Motegi", flush=True)
-        log = boot("motegi.log", 6900, cardless_motegi(program))
+        progress(0.71, "Playing the start of a race at Twin Ring Motegi unseen")
+        # The graphics driver keeps the shaders of every resolution from this run. The game itself builds only the chosen one before its first picture.
+        log = boot("motegi.log", 6900, 0.71, 0.1, cardless_motegi(program), PS2_PREWARM_STANDARD="1")
         extra, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", False, programs,
                                   expanding_from=previous)
         programs += extra
-        reload_log = boot("reload.log", 1)
+        # Other tracks, cameras and pages start the same code at other places. Compile them all now, without the graphics card.
+        previous = set((slot / "vu").glob(f"????????-*{LIB}"))
+        for name, block in vectors.programs(recorded):
+            (prepared / name).write_bytes(block)
+        progress(0.81, "Preparing the vector programs of the other tracks")
+        log = boot("programs.log", 1, 0.81, 0.12, PS2_VU_PREPARE=str(prepared))
+        extra, _ = check_compiler(log.read_text(errors="replace"), slot / "vu", False, programs, expanding_from=previous)
+        programs += extra
+        progress(0.93, "Checking the vector programs")
+        reload_log = boot("reload.log", 1, 0.93, 0)
         check_compiler(reload_log.read_text(errors="replace"), slot / "vu", False, programs)
         print(f"Verified reuse of {programs} compiled vector programs", flush=True)
 
@@ -427,12 +512,14 @@ def setup_locked(args):
         if not compiler:
             raise RuntimeError("Clang++ is missing; on Windows use LLVM-MinGW")
         compiler = Path(compiler).absolute()
+        progress(0.02, "Reading the disc image")
         run(tool, args.disc, temp)
         program = program_in(Path(temp))
         elf = Path(temp) / program
         deps = Path(temp) / DEPENDENCIES
         if not deps.is_file():
             raise RuntimeError("Rebuild tt-disc with dependency tracking before setup")
+        elf.write_bytes(picture_format.changed(program, elf.read_bytes()))
         key = hashlib.sha256()
         key.update(elf.read_bytes())
         key.update(deps.read_bytes())
@@ -456,12 +543,13 @@ def setup_locked(args):
         deps.replace(game / DEPENDENCIES)
         src = base / ("src-" + backend.revision()[:12])
         downloads = base / "downloads"
+        progress(0.03, "Preparing the runtime")
         backend.prepare(src, downloads)
         compile_runner(src, gt4, slot, compiler, args.jobs)
         # Never load partially written or corrupt libraries while repairing.
         if (slot / "vu").exists():
             (slot / "vu").rename(slot / ("vu-incomplete-" + uuid.uuid4().hex))
-        warm(slot, args.disc, compiler, args.api)
+        warm(slot, args.disc, compiler, args.api, args.jobs)
         publish(slot)
         return slot, compiler
 
@@ -490,6 +578,8 @@ def play(args, slot, compiler):
         command.append("--widescreen")
     if not args.no_card:
         card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
+        if card_in_use(data / card):
+            raise AlreadyRunning
         command.extend(["--memcard", data / card])
     if args.frames:
         command.extend(["--frames", str(args.frames), "--no-record"])
@@ -498,6 +588,7 @@ def play(args, slot, compiler):
     contents = {None: "not compared yet", True: "as on the known disc", False: "differ from the known disc"}
     result = run_guest(slot, command, log, args.api, env, slot / "game",
                        note=f"[setup] disc contents: {contents[args.known_disc]}\n")
+    together.let_go()
     if result.returncode:
         message = device_loss(slot, log, args.api, result.returncode)
         if message:
@@ -549,7 +640,7 @@ def main():
         args.disc_tool = args.disc_tool.resolve()
     # The VU worker removes interrupted work directories on startup. A second
     # launch must not remove the first one's pending jobs or relink its runner.
-    with locked(args.setup_dir):
+    with locked(args.setup_dir) as playing:
         slot, compiler = setup_locked(args)
         args.known_disc = known_disc(args.setup_dir, args.disc, program_in(slot / "game"), not args.direct)
         if args.known_disc is False:
@@ -557,11 +648,15 @@ def main():
         elif args.known_disc:
             print("The game data on the disc image is complete and unchanged", flush=True)
         if not args.prepare:
+            playing()
             play(args, slot, compiler)
 
 
 if __name__ == "__main__":
     try:
         main()
+    except AlreadyRunning as error:
+        print(f"Tourist Trophy: {error}", file=sys.stderr)
+        sys.exit(3)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         sys.exit(f"Tourist Trophy: {error}")

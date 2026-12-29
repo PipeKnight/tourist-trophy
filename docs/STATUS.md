@@ -1,5 +1,41 @@
 # Tourist Trophy — development status
 
+## 2026-12-30 · After 1.0.1, not in a release yet
+
+**16:9 in one step.** `--widescreen`, or the new launcher setting "Picture format", makes the game itself draw 16:9, with more to see on both sides. Until now the option only
+stretched the picture, and the game's own option was shown squeezed at 4:3. [picture_format.py](../tools/picture_format.py) changes the game's code during the setup so that it
+reads its picture format from a copy, and [picture-format.patch](../patches/picture-format.patch) fills that copy before every picture. The option in the game and the memory card
+stay as they are. Without `--widescreen` the window follows the game's option. In a time trial the pictures equal those with 16:9 set in the game (45 of 45), also on another
+bike with mirrors (53 of 53). Without the option they equal those of 1.0.1 on both discs. Two players and the menus have only been looked at.
+
+A race sets up its view when it begins, but lays out its display at every picture. A 4:3 race from an older quick save, loaded with `--widescreen`, therefore lost the edges of its
+display. A loaded race now keeps the format it was saved in until the player is back in a menu, on both discs. The word that tells menus from races was found by
+comparing the memory of eight menus and eight races.
+
+**No vector programs compiled during play.** The setup played two races and compiled the 75 (American) or 76 (European) programs that they start.
+Other tracks, cameras and pages start more, and each was interpreted until the compiler had finished. The setup now finds every place in the game's vector code where a program can
+start ([vectors.py](../tools/vectors.py), the method of my Kaido Racer port) and compiles all of them, 216 on each disc. None had to be compiled in 18 drives and menu tours
+afterwards. This takes several minutes more. On a computer without a usable graphics card the hidden races draw only every 500th picture
+([test-skip-draw.patch](../patches/test-skip-draw.patch), from my Wangan Midnight port).
+
+**Faster first start.** [programs-later.patch](../patches/programs-later.patch) prepares only the graphics programs of the chosen resolution before the first picture; the others follow while the game runs.
+With an empty cache of the graphics driver, picture 120 is reached after 12 to 13 seconds instead of 29 to 34 (three starts each by turns, Linux, NVIDIA, a busy server).
+
+**A second start is refused.** The start program holds the setup's lock while the game runs. A second start waited for it without a word, on Windows for up to 30 minutes. It now ends at
+once with "The game is already running. Close it before you start it again." During a setup it waits and says so. As in my Enthusia and TOCA ports.
+
+**The setup shows how far it is, and leaves nothing behind.** Every long step reports its progress to the launcher: the download of the build tools on Windows, the translator, the
+compiler, the hidden races, the vector programs and the check of the disc image. [together.py](../tools/together.py) (from my WRC and Battle Gear 3 ports) and the Windows EXE end the
+compilers and the hidden game when the setup is closed. An editor that was opened from the game stays open after the game ends. `tests/test_windows_end.py` checks this on Windows with made-up programs.
+
+**One whole setup** with the American disc, over an installation of 1.0.1, on a busy server and without the graphics card. Its start program was ended by force twice, while compiling and
+in the first hidden race: four seconds later nothing was running any more, and the next start went on from there. The longest silence was 90 seconds, among the vector programs. Card, keys and
+quick saves did not change. Beside the running game a second start and a second setup were refused in under two seconds, also after the start program alone had been ended; once the game was closed, the next
+start had its card. The setup of an earlier build with the same vector programs ran with both discs. `check_runtime.py` passes with the package. This setup still counted 209 vector programs in its progress
+instead of 141, because it included those of the hidden races; that is corrected and was checked with the test program of `check_runtime.py` only.
+
+Not tried: a real setup on Windows or a Mac, RecompLauncher, the window following the game's own option on a real screen.
+
 ## 2026-12-29 · Version 1.0.1
 
 **The game did not start on Windows: "[WinError 50] The request is not supported".** RecompLauncher starts the finished game with `--direct`. The EXE then closes

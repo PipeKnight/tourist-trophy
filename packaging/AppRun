@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+plain=
+[ "$#" != 0 ] || plain=1
 case "$(uname -s)" in
     Darwin)
         root="$dir"
@@ -31,4 +33,17 @@ if [ "${1:-}" = --inspect-disc ] && [ "${2:-}" = --disc ]; then
     "$root/tt-disc" "$3" "$tmp"
     exit 0
 fi
-exec python3 -I -B "$root/tools/desktop.py" --gt4 "$root/gt4" --disc-tool "$root/tt-disc" "$@"
+if [ -z "$plain" ]; then
+    exec python3 -I -B "$root/tools/desktop.py" --gt4 "$root/gt4" --disc-tool "$root/tt-disc" "$@"
+fi
+code=0
+python3 -I -B "$root/tools/desktop.py" --gt4 "$root/gt4" --disc-tool "$root/tt-disc" "$@" || code=$?
+if [ "$code" = 3 ]; then  # nobody may see the terminal
+    text="The game is already running. Close it before you start it again."
+    if [ "$(uname -s)" = Darwin ]; then
+        osascript -e "display dialog \"$text\" with title \"Tourist Trophy\" buttons {\"OK\"}" >/dev/null || true
+    elif command -v zenity >/dev/null; then
+        zenity --error --no-markup --text="$text" || true
+    fi
+fi
+exit "$code"
