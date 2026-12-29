@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -216,6 +217,42 @@ def check_resume_input(runner, stage, program, env):
             sample("changed", 5, *load, "--press", "4:square+lright:5") != (1, 0x8000, 128, 128, 255, 128)):
         raise RuntimeError("SIO2 did not follow live buttons and steering after load")
     print("SIO2: released throttle, centered steering and new brake input after load")
+
+
+def check_reconnect(runner, stage, program, env):
+    """Unplug a virtual pad twice, reusing its number before each old hold expires."""
+    for profile, control, pressure in (("classic", "button 0 a", 0),
+                                       ("racing-triggers", "axis 0 righttrigger 32767", 255)):
+        out = stage / profile
+        out.mkdir()
+        script = out / "pad.txt"
+        commands = ["1 plug 0", "2 plug 1", "6 button 1 a 60"]
+        expected = []
+        for frame in (8, 44):
+            commands.extend([f"{frame} {control} 16", f"{frame+4} unplug 0", f"{frame+8} plug 0",
+                             f"{frame+10} {control} 18"])
+            expected.extend([(frame, "4000", pressure), (frame+4, "0000", 0),
+                             (frame+10, "4000", pressure), (frame+28, "0000", 0)])
+        script.write_text("\n".join(commands) + "\n", encoding="ascii")
+        window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+                      PS2_SDL_RENDERER="1", PS2_PAD_SCRIPT=str(script), PS2_PAD_LOG="1", PS2_NO_BEEP="1",
+                      PS2_PAD_PROFILE=profile, PS2_ONE_THREAD="1")
+        result = subprocess.run([runner, program.name, "--window", "--ntsc", "--frames", "84",
+                                 "--no-record", "--game-dir", out, "--quick-dir", out],
+                                cwd=stage, env=window, timeout=40, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace")
+        log = result.stdout
+        plugs = re.findall(r"^\[pad\] ps2run virtual controller 0 (.*?) port 1$", log, re.M)
+        events = re.findall(r"^\[pad\] frame (\d+) port ([12]) buttons (\w+) .*, lt 0 rt (\d+)$", log, re.M)
+        # Port two must still release on schedule. Clearing all pending
+        # holds on either disconnect would leave its Cross button down.
+        def changes(port):
+            return [(int(t), buttons, int(rt)) for t, p, buttons, rt in events if p == port and int(t) >= 6]
+        if (result.returncode or f"84 frames, {ntsc_cycles(84)} cycles: frame limit reached" not in log or
+                plugs != ["(virtual) in", "unplugged from"] * 2 + ["(virtual) in"] or
+                changes("1") != expected or changes("2") != [(6, "4000", pressure), (66, "0000", 0)]):
+            raise RuntimeError(f"SDL reconnect failed for {profile}: {events}\n{log[-4000:]}")
+        print(f"SDL {profile}: two reconnects, eight transitions and independent port two release")
 
 
 def check_menu_audio(runner, stage, program, env):
@@ -463,6 +500,7 @@ def check(work, jobs, entries=None, x11=None):
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env)
         check_resume_input(runner, stage, program, env)
+        check_reconnect(runner, stage, program, env)
         check_menu_audio(runner, stage, program, env)
         resume = stage / ("audio-resume" + EXE)
         run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",

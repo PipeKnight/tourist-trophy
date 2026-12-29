@@ -80,3 +80,4 @@ spu2-start-level.patch
 ee-last-bits.patch
 fullscreen-guard.patch
 host-uploads.patch
+virtual-unplug.patch

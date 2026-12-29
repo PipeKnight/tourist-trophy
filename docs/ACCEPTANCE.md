@@ -22,8 +22,8 @@ original checklist link. Results below identify the build tested.
   An [independent download check](https://github.com/PipeKnight/tourist-trophy/actions/runs/52418406047/job/162147812977)
   compared all six downloads byte for byte with that run and checked all
   six entries in `SHA256SUMS`. It also rebuilt the later runtime from
-  82 patches and matched all 249 files to the three `9b699e4` packages.
-  The only changes to the runtime archive were `CMakeLists.txt`,
+  the 82 patches at `b725fd2` and matched all 249 files to the three `9b699e4` packages.
+  The only changes to the runtime archive between those two main builds were `CMakeLists.txt`,
   `gpu.cpp`, the new `slow_uploads.hpp` and its test `slow_uploads.cpp`.
   The separate [tag build](https://github.com/PipeKnight/tourist-trophy/actions/runs/52339399026)
   received no Mac runner and skipped combined verification. None of its
@@ -506,6 +506,25 @@ fails both ways. Suzuki mirrors show blurred bands; Circle gives a clear
 rear view. Wheel testing used virtual devices; physical motor output is
 disabled. The [PCSX2 comparison](#pcsx2-comparison-loading-the-same-result)
 establishes BIOS-free startup, not a speed advantage.
+
+### Double controller reconnect
+
+On December 29 a [Windows test of the v1.0.0 runtime](https://github.com/PipeKnight/tourist-trophy/actions/runs/52419498842/job/162151522448)
+ran a synthetic program with virtual SDL pads. The two unplug and two
+plug frames took 16.50–16.67 ms with Classic and 16.50 ms each with
+Racing Triggers. No frame exceeded 100 ms. Injecting 240 ms before
+closing each controller produced 246.19 and 245.93 ms frames. The event
+log attributed 240.5 and 240.3 ms to removal. This test uses dummy
+video and audio. It does not explain a physical Xbox disconnect or
+establish real device continuity.
+
+A separate test reattached a virtual pad before the previous scripted
+hold expired. On both layouts the old release cut short the new press at
+frames 24 and 60. Cancelling just that pad's pending releases on detach
+restored the intended frames 36 and 72 and preserved both controls
+without overlapping holds. `virtual-unplug.patch` applies to scripts
+only. The existing wheel test releases the new brake at 4563, before
+the old hold would expire at 4575.
 
 ## Required checks by area
 

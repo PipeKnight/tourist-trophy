@@ -1,0 +1,13 @@
+Cancel scheduled releases belonging to a detached scripted SDL device.
+
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -461,6 +461,7 @@ void plug_virtual(int n, bool on) {
+     if (on == (v.joystick != nullptr)) return;
+     if (!on) {
+         const SDL_JoystickID id = SDL_JoystickInstanceID(v.joystick);
++        std::erase_if(g_holds, [n](const Hold &h) { return h.pad == n; });
+         SDL_JoystickClose(v.joystick);
+         v.joystick = nullptr;
+         for (int i = 0; i < SDL_NumJoysticks(); ++i)
