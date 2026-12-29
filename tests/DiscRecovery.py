@@ -63,8 +63,8 @@ def check(stage, program):
         cycles = 600*PAL_FIELD if pal else ntsc_cycles(600)
         assert re.findall(r"^\[ee\] stopped after (.+)$",text,re.M)==[
             f"600 frames, {cycles} cycles: frame limit reached"]
-        mounts = re.findall(r"^\[mc\] card in slot 1: (.+)$",text,re.M)
-        assert mounts==[str(log.parent.parent/cards[program])]
+        mounts = re.findall(r"^\[mc\] card in slot (.+)$",text,re.M)
+        assert mounts==[f"1: {log.parent.parent/cards[program]}"]
         assert "[mc] card use so far:" not in text and "[mc] card file written:" not in text
         assert "[window] presenting through SDL" in text
         if build in ("volume","regional"):

@@ -251,7 +251,7 @@ def check(stage, build):
             note = "differ from the known disc" if cached else "not compared yet"
             assert re.findall(r"^\[setup\] disc contents: (.+)$",log,re.M)==[note]
             print(program,"direct:",note)
-        assert re.findall(r"^\[mc\] card in slot 1: (.*)$",log,re.M)==[str(data/cards[program])]
+        assert re.findall(r"^\[mc\] card in slot (.*)$",log,re.M)==[f"1: {data/cards[program]}"]
         assert "[mc] card file written:" not in log and "[mc] card use so far:" not in log
         cycles = 10*PAL_FIELD if program==app.EUROPE else ntsc_cycles(10)
         assert re.findall(r"^\[ee\] stopped after (.+)$",log,re.M)==[
