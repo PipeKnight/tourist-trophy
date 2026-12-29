@@ -643,15 +643,44 @@ class ReplayCard(unittest.TestCase):
     def test_motegi_capture_set_includes_boot_and_excludes_partial_last_interval(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
+            image = b"P6\n640 448\n255\n" + bytes(640 * 448 * 3)
+            digest = hashlib.sha256(image).hexdigest()
+            manifest = folder / "SHA256SUMS"
+            original = []
             for frame in range(120, 5221, 120):
-                (folder / f"frame_{frame:05d}.ppm").touch()
-            check_motegi.check_captures(folder, 5220)
+                name = f"frame_{frame:05d}.ppm"
+                (folder / name).write_bytes(image)
+                original.append(f"{digest}  {name}\n")
+            manifest.write_bytes("".join(original).encode("ascii"))
+            check_motegi.check_captures(folder, 5220, desktop.USA)
             (folder / "frame_05220.ppm").touch()
-            with self.assertRaises(RuntimeError):
-                check_motegi.check_captures(folder, 5220)
+            with self.assertRaisesRegex(RuntimeError, "unexpected Motegi pictures"):
+                check_motegi.check_captures(folder, 5220, desktop.USA)
             (folder / "frame_00120.ppm").unlink()
-            with self.assertRaises(RuntimeError):
-                check_motegi.check_captures(folder, 5220)
+            with self.assertRaisesRegex(RuntimeError, "unexpected Motegi pictures"):
+                check_motegi.check_captures(folder, 5220, desktop.USA)
+
+    def test_motegi_review_preserves_the_original_manifest_on_success_and_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            picture = folder / "frame_00120.ppm"
+            manifest = folder / "SHA256SUMS"
+            image = b"P6\n640 512\n255\n" + bytes(640 * 512 * 3)
+            picture.write_bytes(image)
+            with self.assertRaisesRegex(RuntimeError, "manifest"):
+                check_motegi.check_captures(folder, 120, desktop.EUROPE)
+            self.assertFalse(manifest.exists())
+            expected = f"{hashlib.sha256(image).hexdigest()}  {picture.name}\n".encode()
+            manifest.write_bytes(expected)
+            stamp = manifest.stat().st_mtime_ns
+            check_motegi.check_captures(folder, 120, desktop.EUROPE)
+            with self.assertRaisesRegex(RuntimeError, "native Motegi picture"):
+                check_motegi.check_captures(folder, 120, desktop.USA)
+            for bad, reason in ((image[:-1], "native Motegi picture"), (image[:-1]+b"x", "manifest")):
+                picture.write_bytes(bad)
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    check_motegi.check_captures(folder, 120, desktop.EUROPE)
+            self.assertEqual((manifest.stat().st_mtime_ns, manifest.read_bytes()), (stamp, expected))
 
     def test_masked_dates_and_ecc_must_be_valid_before_comparison(self):
         page = bytearray(528)

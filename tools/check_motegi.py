@@ -100,10 +100,22 @@ def check_boot(log, program, route, frames, cycles, *, captures):
         raise RuntimeError("Unexpected Motegi stop, clock or picture count")
 
 
-def check_captures(folder, frames):
+def check_captures(folder, frames, program):
+    """Recheck the original capture manifest without replacing it during review."""
     names = [f"frame_{n:05d}.ppm" for n in range(120, frames + 1, 120)]
     if sorted(p.name for p in folder.glob("frame_*.ppm")) != names:
         raise RuntimeError(f"Incomplete or unexpected Motegi pictures: {folder}")
+    height = 512 if program == EUROPE else 448
+    header = f"P6\n640 {height}\n255\n".encode("ascii")
+    manifest = []
+    for name in names:
+        image = (folder / name).read_bytes()
+        if not image.startswith(header) or len(image) != len(header) + 640 * height * 3:
+            raise RuntimeError(f"Invalid native Motegi picture: {name}")
+        manifest.append(f"{hashlib.sha256(image).hexdigest()}  {name}\n")
+    path = folder / "SHA256SUMS"
+    if not path.is_file() or path.read_bytes() != "".join(manifest).encode("ascii"):
+        raise RuntimeError(f"Missing or different Motegi capture manifest: {path}")
 
 
 def check_playback(folder, playback):
@@ -119,8 +131,8 @@ def check_playback(folder, playback):
         pcm_hash = "805fcc5c2dc3a788669464abaa917960ddd3dc0f714dc9f83173fb00628fa67a"
     log = (playback / "boot.log").read_text(errors="replace")
     check_boot(log, program, PLAY_REPLAY, 5220, cycles, captures=True)
-    check_captures(playback, 5220)
-    verify(playback, 5220)
+    verify(playback, 5220, captures=False)
+    check_captures(playback, 5220, program)
     verify_route_card(log, expected=(reads, 0, 0))
     if (program_in(playback) != program or
             (playback / "qa.ps2").read_bytes() != (folder / "qa.ps2").read_bytes()):
@@ -152,9 +164,9 @@ def check(folder, warm=False, playback=None, captures=False):
         gs_hash = "53c2143b5989b5b2147ab5fb80be32d2fd05168afdce0c0e1028d5d173310508"
         pcm_hash = "0af6c9a01907752a8fe4444f462643b2b23bcf810c81f13a09a703695045cdc3"
     check_boot(log, program, route, frames, cycles, captures=captures)
+    verify(folder, frames, captures=False)
     if captures:
-        check_captures(folder, frames)
-    verify(folder, frames, captures=captures)
+        check_captures(folder, frames, program)
     verify_route_card(log, saving=True, expected=(reads, 1526, 133))
     check_card(folder, log)
     if playback:

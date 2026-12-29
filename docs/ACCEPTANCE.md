@@ -106,6 +106,9 @@ original checklist link. Results below identify the build tested.
   patches reproduced the 249 runtime files in both archives. All six
   bundled Python tools matched `82afb4b` in its package. The main package
   differed from it in `desktop.py`, `probe.py` and `routes.py`.
+  The `7846c3d` AppImage and AppRun also identified both retail discs.
+  Their 249 source files, six tools, profile and reader matched the
+  independently verified package. Installation is a separate check.
 - [ ] **Linux retail setup, `82afb4b`:** the interrupted US setup
   completed the disc comparison once. Direct launch refused the partial
   installation. Resuming with one compiler worker produced 289 matching
@@ -157,7 +160,7 @@ original checklist link. Results below identify the build tested.
   timing and checkpoint checksums; they omit local paths and recording dates.
   The [69-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52438072499/job/162213991608)
   checked all six recordings and kept the v11 and both v12 references separate.
-- [ ] **Synthetic installation and update checks on `7846c3d`:**
+- [x] **Synthetic installation and repair on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177431917)
   and [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162177430798)
   passed both readers, four relocated volumes, twelve rejected inspections,
@@ -166,6 +169,17 @@ original checklist link. Results below identify the build tested.
   running and stopped both trees of 275 processes. Each region had one
   owner, one waiter and two verified player sessions. Three macOS 15
   attempts received no runner, including [attempt 3](https://github.com/PipeKnight/tourist-trophy/actions/runs/52427168112/job/162207636436).
+  The [Apple-only retry](https://github.com/PipeKnight/tourist-trophy/actions/runs/52438847446/job/162216572390)
+  ran on macOS 26.7.3 arm64, despite the matrix label `macos-15`.
+  The DMG and ZIP contained identical apps and both passed strict signature
+  verification. Both readers passed the same four positive and twelve
+  negative inspections. Both regions passed interruption, refusal, cold
+  install, PADMAN-only rejection and EE, runner and VU repair. All six
+  launches used the expected card, loaded two VU programs and completed
+  ten SDL refreshes. The app metadata and both executables specify macOS
+  15.0. An [independent inspection](https://github.com/PipeKnight/tourist-trophy/actions/runs/52441045554/job/162223904001)
+  confirmed this minimum, arm64 and system-only library dependencies for
+  the launcher and reader in `9ab1e10`, `9b699e4`, `b725fd2` and `7846c3d`.
 - [x] **Synthetic v1.0.0 update and rollback on `7846c3d`:**
   [Windows](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434575),
   [Linux](https://github.com/PipeKnight/tourist-trophy/actions/runs/52426563900/job/162175434340)
@@ -755,7 +769,7 @@ from the published packages.
 | Wheels | Three CI platforms: 22/22 protocol checks. Windows: eight virtual SDL layouts, 185 checks. Laguna: 11/11 transitions including both locks, gas, braking, unplug and reconnect. | Physical F6 calibration unverified. Combined axes cannot report independent simultaneous pressure. |
 | Feedback | Windows: 42 USB protocol and 38 mock motor checks. Driving Force connection logged during wheel route through pause; no signed racing commands. Motor disabled. | Input-only fallback. No physical force claim. |
 | Saves | Three CI platforms: 87/87 card checks. N-1 gold, two-lap Motegi result, replay and photo saved with matching backups; see STATUS. Update and rollback preserved settings, card, backup and mod. Both regional quick states reloaded with exact PCM after the reverb fix. | Replay exchange with PCSX2 fails both ways. |
-| Distribution | [Actions 51566694805](https://github.com/PipeKnight/tourist-trophy/actions/runs/51566694805) on `451f705`: six published files with verified checksums and provenance. Local Windows and Linux qualification below. | macOS real-disc preparation and gameplay untested. |
+| Distribution | [v1.0.0](https://github.com/PipeKnight/tourist-trophy/actions/runs/52418406047/job/162147812977) on `9ab1e10`: all six downloads matched the attested build. Synthetic installation and recovery on `7846c3d` passed on all three platforms. | macOS real-disc preparation and gameplay untested. |
 | RecompLauncher | 2026-12-29: v1.0.0 live on all three platforms. Developer Hub shows 4 of 4, including Straight to Game. | No listed features missing. The former 5/6 threshold cannot be verified from this display. Client integration remains open. |
 
 ## Europe, SCES-53372 v1.00
@@ -909,6 +923,10 @@ For archived Motegi runs, check the exact power-on command, a single
 frame-limit stop and the complete picture cadence on both sides of the
 restart. Captured runs require every 120th picture from boot, including
 43 captures for playback. The scene digest covers the ride separately.
+The [72-test run](https://github.com/PipeKnight/tourist-trophy/actions/runs/52440191833/job/162221081058)
+checked both power-on sequences and the capture list. During review,
+`check_motegi.py` checks each native picture against the original
+`SHA256SUMS` without rewriting it, including pictures outside the race.
 The times and checksums here refer to the pre-1.0.0 runner.
 
 **Paced PAL Motegi, Windows, RTX 4070 DX12 Fifo, 1×, quick startup.**
