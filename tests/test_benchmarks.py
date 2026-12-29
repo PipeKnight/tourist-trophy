@@ -19,7 +19,7 @@ from tools.check_install import (check_concurrent_logs, check_play_settings, che
 from tools.check_runtime import launcher_arguments
 from tools import check_motegi, check_movie, check_quick_saves, check_race_audio, check_resume_input, check_upgrade
 from tools.check_timing import (check_geometry, check_race_display, check_restored_ride, checkpoint_version, laguna_recording,
-                                native_captures, race_dispatches, race_reference, speed_fault)
+                                native_captures, race_dispatches, race_reference, shader_startup, speed_fault)
 from tools.check_regions import expected_records
 from tools.routes import (LAGUNA, PAL_DRIVE, PAL_TSUKUBA, audio_gaps, cardless_motegi, diagnostic_frames,
                           presentation, timing, verify_route_card, verify_save)
@@ -43,10 +43,31 @@ class PackageEntries(unittest.TestCase):
             with self.subTest(intervals=intervals, wall=wall):
                 self.assertEqual(speed_fault(intervals, wall, hz) is None, ok)
 
+    def test_fxc_default_changed_independently_of_the_guest_clock(self):
+        fxc = "[gpu] Direct3D 12 shader compiler: FXC (PS2_DX12_COMPILER=fxc|dxc picks)\n"
+        dxc = fxc.replace("FXC", "DXC")
+        two = "[gpu] prepared 2x programs\n"
+        for old in (False, True):
+            for quick in (False, True):
+                for report, compiler in ((fxc, "fxc"), (dxc, "dxc")):
+                    prewarm = not quick and (old or compiler == "dxc")
+                    text = report + (two if prewarm else "")
+                    expected = compiler.upper(), ["2x"] if prewarm else []
+                    self.assertEqual(shader_startup(text, "dx12", quick, old_fxc=old), expected)
+                    for bad in (text + report, text.replace(report, ""), text + dxc, text + two,
+                                text.replace(report, dxc if report == fxc else fxc),
+                                report + ("" if prewarm else two), text + "[gpu] prepared bad\n"):
+                        with self.assertRaises(RuntimeError):
+                            shader_startup(bad, "dx12", quick, compiler=compiler, old_fxc=old)
+                    with self.assertRaises(RuntimeError):
+                        shader_startup(text, "vulkan", quick)
+
     def test_timed_display_requires_one_matching_mode_and_frame_cap(self):
         for api, name in (("vulkan", "Vulkan"), ("dx12", "Direct3D 12"), ("metal", "Metal")):
             adapter = f"[gpu] Device One on {name}\n"
             gpu = adapter if api == "metal" else adapter + f"[gpu] graphics API: {name} (forced)\n"
+            if api == "dx12":
+                gpu += "[gpu] Direct3D 12 shader compiler: DXC (PS2_DX12_COMPILER=fxc|dxc picks)\n"
             for mode in ("fifo", "immediate"):
                 env = ("[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_NO_LIMIT=0 PS2_SCALE=1 "
                        f"PS2_PRESENT_MODE={mode}")
@@ -79,6 +100,14 @@ class PackageEntries(unittest.TestCase):
                         text += "[gpu] prepared 2x programs\n"
                     args = api, "Device", presenter, mode, latency
                     self.assertEqual(check_race_display(text, *args, **opts), "Device One")
+                    if api == "dx12":
+                        fxc = text.replace(": DXC (", ": FXC (").replace("[gpu] prepared 2x programs\n", "")
+                        fxc = fxc.replace("PS2_SCALE=1", "PS2_SCALE=1 PS2_DX12_COMPILER=fxc")
+                        self.assertEqual(check_race_display(fxc, *args, **opts, compiler="fxc"), "Device One")
+                        with self.assertRaises(RuntimeError):
+                            check_race_display(fxc, *args, **opts)
+                        with self.assertRaises(RuntimeError):
+                            check_race_display(fxc.replace(": FXC (", ": DXC ("), *args, **opts, compiler="fxc")
                     if not quick:
                         full = text + "[gpu] prepared 3x programs\n[gpu] prepared 4x programs\n"
                         self.assertEqual(check_race_display(full, *args, **opts), "Device One")

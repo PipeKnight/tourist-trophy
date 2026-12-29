@@ -260,8 +260,30 @@ def check_adapter(log, api, expected=None, *, automatic=False):
     return name
 
 
-def check_race_display(log, api, adapter, presenter, mode, latency, *, height, sampling, quick, timer, hitch_ms,
-                       low_power):
+def shader_startup(log, api, quick, *, compiler=None, old_fxc=False):
+    """Validate the selected compiler and return the scales actually prepared before play."""
+    reports = re.findall(r"^\[gpu\] Direct3D 12 shader compiler:(.*)$", log, re.M)
+    if api == "dx12":
+        match = re.fullmatch(r" (DXC|FXC) \(PS2_DX12_COMPILER=fxc\|dxc picks\)", reports[0]) if len(reports) == 1 else None
+        if not match or (compiler and compiler != match[1].lower()):
+            raise RuntimeError(f"Unexpected Direct3D 12 shader compiler: {reports}")
+        selected = match[1]
+    elif reports or compiler:
+        raise RuntimeError(f"Unexpected Direct3D 12 shader compiler on {api}")
+    else:
+        selected = None
+    prepared = re.findall(r"^\[gpu\] prepared (.*)$", log, re.M)
+    # FXC skips inactive scales by default from 1.0.1. On the other paths
+    # GPU buffer limits can exclude the top one or two scales.
+    skip = quick or (selected == "FXC" and not old_fxc)
+    scales = ["2x programs", "3x programs", "4x programs"]
+    if prepared != scales[:len(prepared)] or (not prepared) != skip:
+        raise RuntimeError(f"Unexpected shader preparation: {selected}, {prepared}")
+    return selected, [entry.split()[0] for entry in prepared]
+
+
+def race_display(log, api, adapter, presenter, mode, latency, *, height, sampling, quick, timer, hitch_ms,
+                 low_power, compiler=None, old_fxc=False):
     """Match the selected GPU, presenter and VSync to a single timed ride."""
     name = check_adapter(log, api, adapter)
     # Metal is selected through Auto and may omit the forced API report.
@@ -282,6 +304,8 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
         requested.append(f"PS2_HITCH_LOG={hitch_ms}")
     if api != "metal":
         requested.append(f"PS2_GPU_BACKEND={api}")
+    if compiler:
+        requested.append(f"PS2_DX12_COMPILER={compiler}")
     if presenter == "sdl":
         requested.append("PS2_SDL_RENDERER=1")
     elif latency:
@@ -289,16 +313,14 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
     keys = ("PS2_EE_LIVE=", "PS2_NO_LIMIT=", "PS2_PRESENT_MODE=", "PS2_SCALE=", "PS2_GPU_BACKEND=",
             "PS2_GS=", "PS2_SDL_RENDERER=", "PS2_FRAME_LATENCY=", "PS2_WINDOW_SIZE=", "PS2_FRAME_TIMER=",
             "PS2_DECODE=", "PS2_PREWARM_STANDARD=", "PS2_HITCH_LOG=", "PS2_GPU_SUBMIT_THREAD=", "PS2_AUTO_SCALE=",
-            "PS2_GPU_LOW_POWER=", "PS2_PREWARM_ULTRA=", "PS2_PACE=", "PS2_QA_FIRST_PRESENT_STALL=")
+            "PS2_GPU_LOW_POWER=", "PS2_PREWARM_ULTRA=", "PS2_PACE=", "PS2_QA_FIRST_PRESENT_STALL=",
+            "PS2_DX12_COMPILER=")
     if sorted(f for f in flags if f.startswith(keys)) != sorted(requested):
         raise RuntimeError("Unexpected race renderer, frame cap, scale or presentation request")
     if (re.findall(r"^\[video\] requested (.*)$", log, re.M) != ["1280x720, SDL 1280x720, windowed"] or
             re.findall(r"^\[video\] render (.*)$", log, re.M) != [f"1x 640x{height}"]):
         raise RuntimeError("Unexpected race window or render size")
-    prepared = re.findall(r"^\[gpu\] prepared (.*) programs$", log, re.M)
-    # Limits on the size of GPU buffers can rule out the higher scales.
-    if prepared not in ([[]] if quick else [["2x"], ["2x", "3x"], ["2x", "3x", "4x"]]):
-        raise RuntimeError("Unexpected shader preparation")
+    selected, scales = shader_startup(log, api, quick, compiler=compiler, old_fxc=old_fxc)
     actual = re.findall(r"^\[window\] presenting through (.*)$", log, re.M)
     first = re.findall(r"^\[startup\] first (\w+) guest present returned [\d.]+ ms after main$", log, re.M)
     if first != actual:
@@ -313,7 +335,12 @@ def check_race_display(log, api, adapter, presenter, mode, latency, *, height, s
           not re.fullmatch(rf"{mode.title()} \(the surface offers .+\), frame latency {latency or 'default'}",
                            surfaces[0])):
         raise RuntimeError("Unexpected WebGPU presenter, VSync or frame latency")
-    return name
+    return name, selected, scales
+
+
+def check_race_display(*args, **kwargs):
+    """Keep the adapter-only result for archived run reviews."""
+    return race_display(*args, **kwargs)[0]
 
 
 def speed_fault(intervals, wall_s, hz):
@@ -362,6 +389,8 @@ def main():
     devices.add_argument("--adapter", help="require this substring in the selected GPU name")
     p.add_argument("--low-power", action="store_true", help="request the low-power GPU with --adapter")
     p.add_argument("--apis", nargs="+", choices=("dx12", "vulkan", "metal"), default=["dx12", "vulkan"])
+    p.add_argument("--dx12-compiler", choices=("dxc", "fxc"), help="require this compiler on Direct3D 12")
+    p.add_argument("--old-fxc", action="store_true", help="expect the pre-1.0.1 FXC startup policy")
     p.add_argument("--cold", action="store_true", help="also pair an empty VU cache with its next run")
     p.add_argument("--timer-off", action="store_true")
     p.add_argument("--hitch-ms", type=int, help="diagnostic only: trace slow frames and disable async submission")
@@ -381,6 +410,8 @@ def main():
         p.error("--low-power requires --adapter")
     if "metal" in args.apis and sys.platform != "darwin":
         p.error("Metal requires macOS")
+    if (args.dx12_compiler or args.old_fxc) and "dx12" not in args.apis:
+        p.error("Direct3D 12 compiler options require dx12 in --apis")
     pal = args.input == "tsukuba"
     program = EUROPE if pal else USA
     if program_in(args.game) != program:
@@ -445,8 +476,11 @@ def main():
             env.pop("PS2_GPU_BACKEND")
         for key in ("PS2_GS", "PS2_GPU_LOW_POWER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
                     "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_PACE", "PS2_AUDIO_WAIT_VIDEO",
-                    "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET"):
+                    "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET", "PS2_DX12_COMPILER"):
             env.pop(key, None)
+        shader = args.dx12_compiler if api == "dx12" else None
+        if shader:
+            env["PS2_DX12_COMPILER"] = shader
         if args.latency and presenter == "standard":
             env["PS2_FRAME_LATENCY"] = str(args.latency)
         if quick:
@@ -473,9 +507,11 @@ def main():
         out = Path(result.stdout.splitlines()[0].removeprefix("Route: "))
         log = (out / "boot.log").read_text(errors="replace")
         check_timed_outputs(log, hitch_ms=args.hitch_ms)
-        adapter = check_race_display(log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
-                                     presenter, mode, args.latency, height=height, sampling=sampling, quick=quick,
-                                     timer=not args.timer_off, hitch_ms=args.hitch_ms, low_power=device == "low")
+        adapter, selected, scales = race_display(
+            log, api, args.adapter or ("Intel" if device == "low" else "NVIDIA"),
+            presenter, mode, args.latency, height=height, sampling=sampling, quick=quick,
+            timer=not args.timer_off, hitch_ms=args.hitch_ms, low_power=device == "low",
+            compiler=shader, old_fxc=args.old_fxc or args.legacy)
         primitives = check_geometry(log, out, reference)
         actual_raster, actual_decode = race_dispatches(log)
         if (actual_raster, actual_decode) != (reference.raster, reference.decode if sampling == "predecode" else 0):
@@ -514,7 +550,8 @@ def main():
         if speed:
             speed_failures.append(f"{run} ({out.name}): {speed}")
         report = stage / "results.csv"
-        record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=not quick,
+        record = dict(run=run, path=out.name, input=args.input, adapter=adapter, prewarm=bool(scales),
+                      shader_compiler=selected, prepared_scales=" ".join(scales), single_scale_requested=quick,
                       checkpoint_version=version, legacy=args.legacy, cycles=reference.cycles,
                       route_s=round(elapsed, 3), sampling=sampling, primitives=primitives,
                       raster=actual_raster, decode=actual_decode,
