@@ -2,6 +2,16 @@ An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) a
 
 Each region has its own memory card and quick states. Keep an in-game card save before updating: an older version cannot read new quick states. On Windows the program checks the installed build tools before use. If it finds damage, run setup again to restore them from verified archives.
 
+## ps2nr SDK build
+
+Keep a local checkout of `PipeKnight/ps2nr` beside this repository or set
+`PIPEKNIGHT_PS2_SOURCE` to its path. Git and Python 3.10+ are required to export the SDK.
+Run `python tools/ps2nr_sdk.py local/backend.zip` to create and check the archive for this game.
+The helper pins `4814ac0986bfa44f2387a50639f03c59c9d61b11` and verifies SHA-256. The SDK includes the game profile;
+skip the historical patch series. Original PS2 runtime by exoteric33 and contributors,
+adapted for this game by PipeKnight. Earlier release and gameplay notes refer to their
+respective builds.
+
 Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
@@ -143,8 +153,9 @@ Building the Linux distribution requires `rsvg-convert` (`librsvg2-bin` on Ubunt
 ### Headless reference
 
 Use Python 3.10+, Git, Rust 1.92+ with Cargo, CMake 3.24+, Ninja and a Clang
-C++20 toolchain with `std::format`. On Windows use the Visual Studio x64 developer
-prompt with `clang-cl` on PATH. On Linux, set `CXX=clang++-18` if Clang is versioned.
+C++20 toolchain with `std::format`. On Windows use LLVM-MinGW `clang++` for
+the runner and the Rust MSVC toolchain for the disc utility. On Linux, set
+`CXX=clang++-18` if Clang is versioned.
 Use a separate checkout or `--work` directory for each host.
 For WSL, sync the checkout and required local inputs to the Linux filesystem
 under `$HOME` first. Keep generated code, Cargo and CMake outputs there too.
@@ -160,13 +171,14 @@ builds the host tools and runtime library without a disc.
 
 ## Run a boot check
 
-From the project directory on Windows:
+From the project directory in PowerShell:
 
-```sh
-python tools/probe.py local/win/ps2run.exe "../Disc-Images/tourist-trophy/TouristTrophy.ISO" local/game --reference tests/boot-ntsc.sha256
+```powershell
+$rev = py -B -c "from tools.ps2nr_sdk import REV; print(REV)"
+py tools/probe.py "local/$rev/win/ps2run.exe" "../Disc-Images/tourist-trophy/TouristTrophy.ISO" local/game --reference tests/boot-ntsc.sha256
 ```
 
-Use `local/linux/ps2run` or `local/darwin/ps2run` for the other hosts.
+Use `local/<revision>/linux/ps2run` or `local/<revision>/darwin/ps2run` for the other hosts.
 This check stops at 600 vertical blanks, without a memory card. It writes
 the log, PPM frames and their SHA-256 list to a new `local/game/probe-*` folder.
 The reference checks every sampled image against the Linux software renderer.
@@ -192,16 +204,16 @@ The repository and host-tools workflow contain no game data.
   by AlexWooz, based on the work of moesuito and contributors: disc preparation,
   entry recovery and the original [TT study](https://github.com/AlexWooz/gt4-staticrecomp/blob/fa4ce44e6083b317110bb82a3e63d9c3d023953c/docs/TT-STUDY.md).
 - [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp/tree/1b4808793a12c45125262fd2d5f50a9ec9f7c020)
-  by Samir Nuri: offline EE translator, runtime, software renderer and native host.
-- [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/tree/157e1781de61c1b338986a8f6350024838c048f1):
-  desktop backend. [Local patches](patches/order.txt) include shared PS2 racing
-  improvements and Tourist Trophy fixes. The port keeps audio
+  by Samir Nuri: original offline EE translator, runtime, software renderer and native host.
+- [PipeKnight/ps2nr](https://github.com/PipeKnight/ps2nr):
+  desktop backend and boot probe. The game profile incorporates adaptations
+  from the [local patches](patches/order.txt). The port keeps audio
   paused through quick menu saves and loads, and refreshes both controllers
   after loading so a released button or stick cannot stay held from a save.
   The optional readback log now separates GPU waits from writing screenshots.
   The Motegi save test also checks directory timestamps and implements the
   memory card parity rules documented in Samir Nuri and exoteric33's
-  [mcformat.py](https://github.com/exoteric33/ps2-native-recomp/blob/157e1781de61c1b338986a8f6350024838c048f1/scripts/mcformat.py)
+  [mcformat.py](https://github.com/PipeKnight/ps2nr/blob/7349ee8a71aecd87d2d889a4670c3dee7cf4c423/scripts/mcformat.py)
   ([MIT licence](patches/LICENSE)).
 - [PCSX2](https://github.com/PCSX2/pcsx2) and TellowKrinkle: how the PS2's floating-point multiplier and
   divider get their last bit. Only the finding is used, no code.

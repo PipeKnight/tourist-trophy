@@ -158,7 +158,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
     env.update(PS2_VU_INTERPRET="1", PS2_VU_COUNT="1")
     with (folder / "boot.log").open("wb") as log:
-        subprocess.run(command, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(command, stdin=subprocess.DEVNULL, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
     verify(folder, args.frames, args.reference)
 

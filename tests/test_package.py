@@ -29,9 +29,11 @@ class Package(unittest.TestCase):
 
     def test_every_tool_that_the_setup_uses_is_packed(self):
         """A new tool that desktop.py imports would otherwise be missing only on the player's computer."""
-        needed, more = set(), {"desktop", "translate"}  # desktop.py starts translate.py as a program
-        while more:
-            name = more.pop()
+        # desktop.py starts translate.py as a program. ps2nr_sdk.py works from a checkout only: the package brings runtime.zip instead.
+        needed, more = set(), {"desktop", "translate"}
+        while more - {"ps2nr_sdk"}:
+            name = (more - {"ps2nr_sdk"}).pop()
+            more.remove(name)
             needed.add(name)
             for node in ast.walk(ast.parse((ROOT / f"tools/{name}.py").read_text(encoding="utf-8"))):
                 names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) else []
