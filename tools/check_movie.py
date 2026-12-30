@@ -1,20 +1,19 @@
 """Measure audio drift during an untouched 46-second NTSC or PAL boot."""
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 import re
 import wave
 
-from check_timing import interruptions, presentation_fault
-from field_audio import movie_positions
+from check_timing import (capture_flags, check_timed_outputs, interruptions, native_captures,
+                          presentation_fault, speed_fault)
+from field_audio import movie_positions, stopped
 from probe import verify
+from retail_clocks import RELEASED
 from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
-
-
-# Add a digest only after separate retail captures of the ps2nr build agree.
-V13_MOVIES = {}
 
 
 def check_presenter(log, stats, pictures, software):
@@ -124,24 +123,87 @@ def marker_drift(path, anchors, frames, hz, *, samples=None):
     return drift_metrics(timed, hz)
 
 
-def movie(folder, *, software=False, legacy=False):
+def check_boot(log, *, release=None, folder=None):
+    """The EE correction changes the final cycle count even with identical decoded video and PCM."""
+    verify_route_card(log, expected=(391, 0, 0), folder=folder)
+    # Archived timing traces can be checked without retaining a copy of the ELF.
+    command = re.search(r"^\[run\] started with: (.*)$", log, re.M)[1].split()
+    program = command[1]
+    if program == EUROPE:
+        hz, skipped, decoded = 50, 5, 1158801
+    elif program == USA:
+        hz, skipped, decoded = 60, 6, 1166973
+    else:
+        raise RuntimeError(f"Unknown movie program: {program}")
+    frames = hz * 46
+    pictures = frames - skipped
+    cycles = stopped(log, frames)
+    ipu = re.findall(r"^\[ipu\] commands: (.*)$", log, re.M)
+    cadence = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes.*)$", log, re.M)
+    if (command[1:3] != [program, "--disc"] or command.count("--disc") != 1 or
+            [arg for arg in command if arg in ("--pal", "--ntsc")] != [video_mode(program)] or
+            command.count("--frames") != 1 or command[-1] == "--frames" or
+            command[command.index("--frames")+1] != str(frames) or
+            command.count("--no-record") != 1 or
+            {"--press", "--load-state", "--save-state", "--replay", "--record"}.intersection(command) or
+            any(marker in log for marker in ("[state] loaded", "[state] saved", "[state] quick ",
+                                             "PS2_TEST_KEYS=", "PS2_PAD_SCRIPT=")) or
+            (release and cycles != RELEASED[release][program, "movie", frames]) or
+            len(ipu) != 1 or (re.findall(r"(?:^| )2:(\d+)\b", ipu[0]) != [str(decoded)] if release else
+                              not re.search(r"(?:^| )2:\d{7,}\b", ipu[0])) or
+            "[ipu] bad code" in log or len(cadence) != 1 or
+            not cadence[0].startswith(f"{pictures} new pictures in {frames} refreshes ") or
+            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in cadence[0]):
+        raise RuntimeError(f"Expected uninterrupted {program} opening movie, {frames} frames at {cycles} cycles")
+    return program, hz, skipped
+
+
+CHIP = {EUROPE: "8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0",
+        USA: "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de"}
+
+
+# Add a digest only after separate retail captures of the ps2nr build agree.
+V13_MOVIES = {}
+
+
+def check_capture_settings(log, step):
+    """Require the explicit CPU path, the chip tap and exactly ten capture intervals."""
+    args, flags = capture_flags(log, step)
+    selected = sorted(f for f in flags if f.startswith(("PS2_DUMP_AUDIO=", "PS2_EE_LIVE=", "PS2_GS=")))
+    if (selected != ["PS2_DUMP_AUDIO=chip.wav", "PS2_EE_LIVE=0", "PS2_GS=cpu"] or
+            "[gpu] graphics API:" in log or "[gs] WebGPU unavailable" in log or
+            {"--window", "--fullscreen"}.intersection(args)):
+        raise RuntimeError("Expected headless CPU GS captures with static EE and chip audio")
+
+
+def captures(folder, *, release):
+    """Check ten CPU GS captures and chip audio separately from the timed benchmark. No ps2nr references yet."""
     log = (folder / "boot.log").read_text(errors="replace")
-    pal = f" {EUROPE} --disc " in log
-    program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
+    program, hz, _ = check_boot(log, release=release, folder=folder)
+    frames = hz * 46
+    verify(folder, frames, captures=False)
+    check_capture_settings(log, frames // 10)
+    images = ("a841745178a99deac26fde4c43c2ee99b5a2fae98d0b35af7f6c378360805c45" if program == EUROPE else
+              "625687c6d81d0bfccd212bbbe533fc54007bf126e30d34ea3b9c83274e5cfd17")
+    native_captures(folder, program, 0, frames, frames // 10, "CPU movie", expected_manifest=images)
+    with wave.open(str(folder / "chip.wav")) as audio:
+        samples = 2201472 if program == EUROPE else 2201152
+        if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth(), audio.getnframes()) !=
+                (48000, 2, 2, samples) or hashlib.sha256(audio.readframes(samples)).hexdigest() != CHIP[program]):
+            raise RuntimeError("Different movie PCM")
+    print(f"{program}: 10 CPU captures and {samples} stereo frames matched; no timing verdict")
+
+
+def movie(folder, *, software=False, release=None):
+    log = (folder / "boot.log").read_text(errors="replace")
+    program, hz, skipped = check_boot(log, release=release)
+    pal = program == EUROPE
+    check_timed_outputs(log)
     frames = hz * 46
     pictures = frames - skipped
     verify(folder, frames, captures=False)
-    verify_route_card(log)
-    expected = ("8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0" if pal else
-                "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de")
-    if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or
-            "--press " in log or "--load-state" in log or "[ipu] bad code" in log or
-            not re.search(r"\[ipu\] commands: .* 2:\d{7,}", log)):
-        raise RuntimeError("Expected uninterrupted opening movie decoding")
     stats = timing(folder)
-    if ((stats["frames"], stats["intervals"], stats["pictures"]) != (frames, frames - 1, pictures) or
-            f"[pace] {pictures} new pictures in {frames} refreshes" not in log or
-            f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;" not in log):
+    if (stats["frames"], stats["intervals"], stats["pictures"]) != (frames, frames - 1, pictures):
         raise RuntimeError(f"Expected the {frames}-frame timed boot with a formatted card")
     check_presenter(log, stats, pictures, software)
     with (folder / "frames.txt").open() as stream:
@@ -155,12 +217,12 @@ def movie(folder, *, software=False, legacy=False):
         with wave.open(str(folder / f"{tap}.wav")) as wav:
             taps.append(wav.readframes(wav.getnframes()))
     chip, mixed, heard = taps
-    if legacy:
+    expected = CHIP[program] if release else V13_MOVIES.get(program)
+    if release:
         positions = {n: len(chip) - (frames-n)*(48000//hz)*4 for n in range(10*hz, frames, hz)}
     else:
         with (folder / "pushes.txt").open() as events:
             positions = movie_positions(events, chip, pal=pal)
-        expected = V13_MOVIES.get(program)
     anchors = []
     for frame, offset in positions.items():
         snippet = chip[offset:offset+512*4]
@@ -176,14 +238,14 @@ def movie(folder, *, software=False, legacy=False):
     span, drift = drift_metrics(anchors, hz)
     print(f"{len(anchors)} exact PCM anchors, frame {anchors[0][0]} to {anchors[-1][0]}, "
           f"device vs frame-clock drift range {span:.3f} ms")
-    alignment = audio_alignment(chip, mixed, anchors, hz, positions=None if legacy else positions)
+    alignment = audio_alignment(chip, mixed, anchors, hz, positions=None if release else positions)
     if stats["underruns"] == 1 and not stats["shutdown_s"]:
         silence = device_silence(mixed, heard)
         if silence:
             alignment["device_silence"] = silence
             print("Single silent interval in device output (zero-based stereo frames):", silence)
     report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats,
-              "field_rate": hz if legacy or pal else 60000/1001, "chip_offset_bytes": positions,
+              "field_rate": hz if release or pal else 60000/1001, "chip_offset_bytes": positions,
               "expected_chip_sha256": expected, "audio_alignment": alignment}
     print(f"Chip/mix identical prefix: {alignment['matching_prefix_frames']} of "
           f"{alignment['compared_frames']} shared stereo frames; "
@@ -193,7 +255,7 @@ def movie(folder, *, software=False, legacy=False):
     # The two observations need not coincide, especially during a stall.
     if (folder / "pushes.txt").is_file():
         marker_span, crossing = marker_drift(folder / "pushes.txt", anchors, frames, hz,
-                                             samples=len(chip)//4 if legacy else None)
+                                             samples=len(chip)//4 if release else None)
         report["marker_range_ms"] = marker_span
         if crossing:
             report["marker_first_drift"] = crossing
@@ -217,18 +279,30 @@ def movie(folder, *, software=False, legacy=False):
                    for frame, _, _, heard_ms in anchors]
         report["present_range_ms"] = round((max(offsets) - min(offsets)) / 3_000_000, 3)
         print(f"Device vs presentation return drift range {report['present_range_ms']:.3f} ms")
+    speed = speed_fault(stats["intervals"], stats["wall_s"], hz)
+    if speed:
+        report["speed_fault"] = speed
+        print("Outside original speed:", speed)
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
     if expected is None:
         raise RuntimeError(f"Unverified v13 opening movie for {program}: {stats['chip_sha256']}; see movie.json")
-    if not legacy and len(anchors) != 36:
+    if not release and len(anchors) != 36:
         raise RuntimeError("Missing one or more v13 movie landmarks; see movie.json")
-    if drift or interruptions(stats) or stats["chip_sha256"] != expected:
+    if speed or drift or interruptions(stats) or stats["chip_sha256"] != expected:
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--software", action="store_true", help="require CPU GS and one SDL return per picture")
-    parser.add_argument("--legacy", action="store_true", help="check an archived capture of a version with the old engine")
-    movie(**vars(parser.parse_args()))
+    parser.add_argument("--release", choices=RELEASED, help="archived capture of this released version")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--software", action="store_true", help="require CPU GS and one SDL return per picture")
+    mode.add_argument("--captures", action="store_true", help="untimed CPU GS, --every 276 (US) or 230 (PAL)")
+    args = parser.parse_args()
+    if args.captures:
+        if not args.release:
+            parser.error("--captures needs --release: there are no verified ps2nr captures yet")
+        captures(args.folder, release=args.release)
+    else:
+        movie(args.folder, software=args.software, release=args.release)

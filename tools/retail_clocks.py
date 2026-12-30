@@ -11,17 +11,20 @@ from translate import EUROPE, USA
 V13_CYCLES = {}
 
 # The same routes in the versions with the old engine (quick saves up to v12). 1.0.0 corrected the rounding of the EE.
+# "movie" is the untouched opening film. A quick save keeps the clock of the build that made it.
 RELEASED = {
     "0.1": {(USA, "warm.log", 4500): 22118473697, (EUROPE, "warm.log", 5100): 30081093167,
             (USA, "motegi.log", 6900): 33914983086, (EUROPE, "motegi.log", 6900): 40697980254,
             (USA, "reload.log", 1): 4915201, (EUROPE, "reload.log", 1): 5898243,
             (USA, "card", 600): 2949134438, (EUROPE, "card", 600): 3538960588,
+            (USA, "movie", 2760): 13565977489, (EUROPE, "movie", 2300): 13565979382,
             (USA, "resume-input", 4290): 21086281697, (EUROPE, "resume-input", 4530): 26719096367},
     "1.0": {(USA, "warm.log", 4500): 22118474075, (EUROPE, "warm.log", 5100): 30081093938,
             (USA, "motegi.log", 6900): 33914983671, (EUROPE, "motegi.log", 6900): 40697981110,
             (USA, "programs.log", 1): 4915201, (EUROPE, "programs.log", 1): 5898243,
             (USA, "reload.log", 1): 4915201, (EUROPE, "reload.log", 1): 5898243,
             (USA, "card", 600): 2949134780, (EUROPE, "card", 600): 3538960546,
+            (USA, "movie", 2760): 13565977831, (EUROPE, "movie", 2300): 13565979340,
             (USA, "resume-input", 4290): 21086282075, (EUROPE, "resume-input", 4530): 26719097138},
 }
 

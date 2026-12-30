@@ -4,6 +4,8 @@ import array
 import math
 from pathlib import Path
 import re
+
+from check_timing import LAGUNA_CYCLES
 from field_audio import chip, measured_audio, stopped
 
 
@@ -11,21 +13,29 @@ RATE = 48000
 V13_LAGUNA_CYCLES = None  # Requires independent retail measurements.
 
 
-def capture(folder, presses, *, legacy):
+def capture(folder, presses, *, release=None):
+    """Samples, byte offset of every field and stop. release: archived rides of a released version, exactly 60 Hz without a push log."""
     log = (folder / "boot.log").read_text(errors="replace")
-    if (re.findall(r"^\[state\] loaded frame (.+)$", log, re.M) != ["4050"] or
+    commands = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
+    args = commands[0].split() if len(commands) == 1 else []
+    if (args[1:2] != ["SCUS_975.02"] or args.count("--ntsc") != 1 or "--pal" in args or
+            args.count("--load-state") != 1 or args.count("--no-record") != 1 or
+            any(opt in args for opt in ("--memcard", "--replay", "--record")) or
+            args.count("--press") != len(presses) or re.findall(r"--press (\S+)", commands[0]) != presses or
+            "[mc] card" in log or "PS2_PAD_SCRIPT=" in log or (folder / "misses.txt").exists() or
+            re.findall(r"^\[state\] loaded frame (.*)$", log, re.M) != ["4050"] or
             "[state] quick load" in log or
-            re.findall(r"--press (\S+)", log) != presses):
+            re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", log, re.M)
+            != ["540 new pictures in 540 refreshes"]):
         raise RuntimeError(f"Unexpected route in {folder}")
-    cycles = stopped(log,4590)
-    if legacy:
-        data = chip(folder)
-        # 0.1.x and 1.0.x. The caller requires the same count in all four rides.
-        if cycles not in (22560841697, 22560842075) or len(data) != 9 * RATE * 4:
-            raise RuntimeError("Unexpected legacy Laguna duration")
-        offsets = {n: (n-4050)*800*4 for n in range(4050,4591)}
-    else:
+    cycles = stopped(log, 4590)
+    if release is None:
         data, offsets = measured_audio(folder, first=4050, last=4590, pal=False)
+    else:
+        data = chip(folder)
+        if cycles != LAGUNA_CYCLES[release] or len(data) != 9 * RATE * 4:
+            raise RuntimeError("Unexpected Laguna duration of a released version")
+        offsets = {n: (n-4050)*800*4 for n in range(4050, 4591)}
     return array.array("h", data), offsets, cycles
 
 
@@ -44,10 +54,10 @@ def tone(samples, second, hz):
     return abs(value) / RATE
 
 
-def check(coast, throttle, brake, pause, *, legacy=False):
+def check(coast, throttle, brake, pause, *, release=None):
     controls = ([], ["4100:cross:480"], ["4100:square:480"],
                 ["4100:start:12", "4220:down:12", "4340:up:12", "4460:cross:12"])
-    captures = [capture(path, buttons, legacy=legacy) for path, buttons in
+    captures = [capture(path, buttons, release=release) for path, buttons in
                 zip((coast, throttle, brake, pause), controls, strict=True)]
     _, offsets, cycles = captures[0]
     if any((o,c) != (offsets,cycles) for _,o,c in captures[1:]):
@@ -68,14 +78,14 @@ def check(coast, throttle, brake, pause, *, legacy=False):
     if (rms(down) < 300 or rms([a - b for a, b in zip(down, up)]) > 5 or
             rms(menu[offsets[4314]//2:offsets[4338]//2]) > 10 or rms(menu[-2 * RATE:]) < 2000):
         raise RuntimeError("Pause, navigation effects or resume failed")
-    if not legacy and cycles != V13_LAGUNA_CYCLES:
+    if release is None and cycles != V13_LAGUNA_CYCLES:
         raise RuntimeError(f"Unverified v13 Laguna cycle count: {cycles}")
     print("Matched start, throttle pitch and upshift, idle, pause, two navigation effects and resume")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--legacy", action="store_true", help="archived 60 Hz runs without push logs")
+    parser.add_argument("--release", choices=LAGUNA_CYCLES, help="archived 60 Hz rides of this released version, without push logs")
     for role in ("coast", "throttle", "brake", "pause"):
         parser.add_argument(role, type=Path)
     check(**vars(parser.parse_args()))

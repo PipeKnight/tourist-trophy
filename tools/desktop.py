@@ -147,47 +147,83 @@ def publish(slot):
 
 
 def volume(image):
-    """Position and size of TT.VOL in an image that the disc tool has accepted; an image without it gives an empty one."""
+    """Position and size of TT.VOL in an image that the disc tool has accepted."""
+    def extent(record):
+        return int.from_bytes(record[2:6], "little") * 2048, int.from_bytes(record[10:14], "little")
+
     with image.open("rb") as disc:
         disc.seek(16 * 2048 + 156)
         root = disc.read(34)
-        disc.seek(int.from_bytes(root[2:6], "little") * 2048)
-        directory = disc.read(int.from_bytes(root[10:14], "little"))
-    name = directory.find(b"TT.VOL;1")
-    if name < 33:
-        return 0, 0
-    record = name - 33
-    return tuple(int.from_bytes(directory[record + at:record + at + 4], "little") * unit for at, unit in ((2, 2048), (10, 1)))
+        if len(root) != 34:
+            raise RuntimeError("Truncated ISO root directory record")
+        start, remaining = extent(root)
+        remaining = min(remaining, 1 << 20)  # same search limit as tt-disc
+        disc.seek(start)
+        # A longer name can contain TT.VOL;1. Compare complete identifiers,
+        # skipping the padding at the end of each directory sector.
+        while remaining > 0:
+            length = min(remaining, 2048)
+            block = disc.read(length)
+            if len(block) != length:
+                raise RuntimeError("Truncated ISO root directory")
+            remaining -= len(block)
+            at = 0
+            while at < len(block) and block[at]:
+                record = block[at:at + block[at]]
+                if len(record) < 34 or len(record) != record[0] or 33 + record[32] > len(record):
+                    raise RuntimeError("Invalid ISO root directory record")
+                if record[33:33 + record[32]].upper() == b"TT.VOL;1":
+                    if record[25] & 2:
+                        raise RuntimeError("TT.VOL is a directory")
+                    return extent(record)
+                at += len(record)
+    raise RuntimeError("No TT.VOL file in the ISO root directory")
 
 
 def known_disc(base, image, program, prepare):
     """Compare TT.VOL with the known disc once per image. None means that nobody has compared it yet."""
-    memory = base / "disc-contents.json"
+    # Keep both regional results available when the player switches discs.
+    memory = base / f"disc-contents-{program}.json"
     info = image.stat()
     key = [str(image), info.st_size, info.st_mtime_ns, VOLUMES[program]]
     try:
         seen = json.loads(memory.read_text(encoding="utf-8"))
-        if seen["image"] == key:
-            return seen["known"] is True
+        if seen["image"] == key and isinstance(seen["known"], bool):
+            return seen["known"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
     if not prepare:
         return None
     start, size = volume(image)
+    if not size or start + size > info.st_size:
+        raise RuntimeError("TT.VOL is empty or truncated")
     digest, done, shown = hashlib.sha256(), 0, -1
     with image.open("rb") as disc:
         disc.seek(start)
         while done < size:
             block = disc.read(min(size - done, 1 << 24))
             if not block:
-                break
+                raise RuntimeError("Incomplete read of TT.VOL")
             digest.update(block)
             done += len(block)
             if done * 10 // size > shown:
                 shown = done * 10 // size
-                progress(0.94 + 0.006 * shown, f"Checking the game data on the disc image, {shown * 10} %")
+                progress(0.02 + 0.001 * shown, f"Checking the game data on the disc image, {shown * 10} %")
+    after = image.stat()
+    if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns) or not os.path.samestat(info, after):
+        raise RuntimeError("The disc image changed while checking TT.VOL. Run --prepare again.")
     known = digest.hexdigest() == VOLUMES[program]
-    memory.write_text(json.dumps({"image": key, "known": known}), encoding="utf-8")
+    # Never reuse a previous writer's scratch path. Close before replacing
+    # on Windows and remove only this attempt's file if publication fails.
+    stream = tempfile.NamedTemporaryFile(dir=base, prefix=memory.stem + "-", suffix=".tmp",
+                                         mode="w", encoding="utf-8", delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            json.dump({"image": key, "known": known}, stream)
+        temp.replace(memory)
+    finally:
+        temp.unlink(missing_ok=True)
     return known
 
 
@@ -519,6 +555,10 @@ def setup_locked(args):
         deps = Path(temp) / DEPENDENCIES
         if not deps.is_file():
             raise RuntimeError("Rebuild tt-disc with dependency tracking before setup")
+        # A failed comparison (I/O error, malformed directory or unwritable
+        # cache) must never leave a newly published installation. A readable
+        # volume with different contents is still allowed.
+        args.known_disc = known_disc(base, args.disc, program, not args.direct)
         elf.write_bytes(picture_format.changed(program, elf.read_bytes()))
         key = hashlib.sha256()
         key.update(elf.read_bytes())
@@ -558,6 +598,27 @@ def quick_directory(data, program):
     # Public v12 and ps2nr v12 have incompatible SIO2 and SPU2 layouts.
     # F8 and the 20-save pruning pass both select files across all versions.
     return data / ("quick-ps2nr-v13-" + program)
+
+
+def check_game_exit(log, frames):
+    """The runner can return zero after a fatal EE halt, even in an unlimited session."""
+    normal = {b"window closed", b"quit from the quick menu", b"Exit"}
+    if frames is not None:
+        normal = {b"frame limit reached"}
+    stopped = False
+    with log.open("rb") as stream:
+        for line in stream:
+            if line.startswith(b"[ee] halted: "):
+                if line.removeprefix(b"[ee] halted: ").rstrip(b"\r\n") not in normal:
+                    raise RuntimeError(f"The game stopped unexpectedly. See {log}")
+            elif line.startswith(b"[ee] stopped after "):
+                stop = re.fullmatch(rb"\[ee\] stopped after (\d+) frames, \d+ cycles: (.+)", line.rstrip(b"\r\n"))
+                if (stopped or not stop or stop[2] not in normal or
+                        (frames is not None and stop[1] != str(frames).encode())):
+                    raise RuntimeError(f"The game stopped unexpectedly. See {log}")
+                stopped = True
+    if not stopped:
+        raise RuntimeError(f"The game did not report a complete shutdown. See {log}")
 
 
 def play(args, slot, compiler):
@@ -600,9 +661,7 @@ def play(args, slot, compiler):
         if message:
             raise RuntimeError(f"{message} See {log}")
         result.check_returncode()
-    if args.frames and not re.search(rb"\[ee\] stopped after %d frames, \d+ cycles: frame limit reached" %
-                                     args.frames, log.read_bytes()):
-        raise RuntimeError(f"Unexpected stop; see {log}")
+    check_game_exit(log, args.frames)
     remember_api(slot, log, args.api)
 
 
@@ -648,7 +707,6 @@ def main():
     # launch must not remove the first one's pending jobs or relink its runner.
     with locked(args.setup_dir) as playing:
         slot, compiler = setup_locked(args)
-        args.known_disc = known_disc(args.setup_dir, args.disc, program_in(slot / "game"), not args.direct)
         if args.known_disc is False:
             print(DAMAGED, flush=True)
         elif args.known_disc:

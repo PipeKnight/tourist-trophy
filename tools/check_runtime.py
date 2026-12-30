@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -13,6 +14,35 @@ import backend
 import desktop
 from build import EXE, run
 from probe import check_capture_times, check_compiler, verify
+
+
+def fixture_disc(payload=b"Synthetic volume"):
+    """Minimal ISO root and data extent for the launcher's TT.VOL comparison."""
+    block = 2048
+    blocks = 19 + (len(payload) + block - 1) // block
+    image = bytearray(blocks * block)
+
+    def record(name, sector, size, flags):
+        length = (34 + len(name)) & ~1
+        entry = bytearray(length)
+        entry[0] = length
+        for offset, value in ((2, sector), (10, size)):
+            struct.pack_into("<I", entry, offset, value)
+            struct.pack_into(">I", entry, offset + 4, value)
+        entry[25] = flags
+        entry[28:32] = b"\1\0\0\1"
+        entry[32] = len(name)
+        entry[33:33 + len(name)] = name
+        return entry
+
+    root = record(b"\0", 18, block, 2)
+    directory = root + record(b"\1", 18, block, 2) + record(b"TT.VOL;1", 19, len(payload), 0)
+    image[16 * block:16 * block + 7] = b"\1CD001\1"
+    image[16 * block + 156:16 * block + 190] = root
+    image[17 * block:17 * block + 7] = b"\xffCD001\1"
+    image[18 * block:18 * block + len(directory)] = directory
+    image[19 * block:19 * block + len(payload)] = payload
+    return bytes(image)
 
 
 def fixture(height=448):
@@ -204,6 +234,42 @@ def check_resume_input(runner, stage, program, env):
     print("SIO2: released throttle, centered steering and new brake input after load")
 
 
+def check_reconnect(runner, stage, program, env):
+    """Unplug a virtual pad twice, reusing its number before each old hold expires."""
+    for profile, control, pressure in (("classic", "button 0 a", 0),
+                                       ("racing-triggers", "axis 0 righttrigger 32767", 255)):
+        out = stage / profile
+        out.mkdir()
+        script = out / "pad.txt"
+        commands = ["1 plug 0", "2 plug 1", "6 button 1 a 60"]
+        expected = []
+        for frame in (8, 44):
+            commands.extend([f"{frame} {control} 16", f"{frame+4} unplug 0", f"{frame+8} plug 0",
+                             f"{frame+10} {control} 18"])
+            expected.extend([(frame, "4000", pressure), (frame+4, "0000", 0),
+                             (frame+10, "4000", pressure), (frame+28, "0000", 0)])
+        script.write_text("\n".join(commands) + "\n", encoding="ascii")
+        window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
+                      PS2_SDL_RENDERER="1", PS2_PAD_SCRIPT=str(script), PS2_PAD_LOG="1", PS2_NO_BEEP="1",
+                      PS2_PAD_PROFILE=profile, PS2_ONE_THREAD="1")
+        result = subprocess.run([runner, program.name, "--window", "--ntsc", "--frames", "84",
+                                 "--no-record", "--game-dir", out, "--quick-dir", out],
+                                cwd=stage, env=window, timeout=40, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace")
+        log = result.stdout
+        plugs = re.findall(r"^\[pad\] ps2run virtual controller 0 (.*?) port 1$", log, re.M)
+        events = re.findall(r"^\[pad\] frame (\d+) port ([12]) buttons (\w+) .*, lt 0 rt (\d+)$", log, re.M)
+        # Port two must still release on schedule. Clearing all pending
+        # holds on either disconnect would leave its Cross button down.
+        def changes(port):
+            return [(int(t), buttons, int(rt)) for t, p, buttons, rt in events if p == port and int(t) >= 6]
+        if (result.returncode or f"84 frames, {ntsc_cycles(84)} cycles: frame limit reached" not in log or
+                plugs != ["(virtual) in", "unplugged from"] * 2 + ["(virtual) in"] or
+                changes("1") != expected or changes("2") != [(6, "4000", pressure), (66, "0000", 0)]):
+            raise RuntimeError(f"SDL reconnect failed for {profile}: {events}\n{log[-4000:]}")
+        print(f"SDL {profile}: two reconnects, eight transitions and independent port two release")
+
+
 def check_menu_audio(runner, stage, program, env):
     """Keep the device held from the virtual Guide menu through the state request."""
     for action, downs in (("save", 1), ("load", 2)):
@@ -287,7 +353,10 @@ def check_entries(stage, disc, jobs, entries):
             if (not missing.returncode or "Setup missing or incomplete" not in missing.stdout or
                     {p: p.read_bytes() for p in setup.glob("*/ready.json")} != receipts):
                 raise RuntimeError(f"Direct launch accepted an unprepared region: {missing.stdout}")
-        subprocess.run([entries[0], *prepare, *args], cwd=stage, env=env, check=True, timeout=1800)
+        output = subprocess.check_output([entries[0], *prepare, *args], cwd=stage, env=env,
+                                         timeout=1800, text=True)
+        if output.count(desktop.DAMAGED) != 1 or output.count("Checking the game data on the disc image, 100 %") != 1:
+            raise RuntimeError(f"Expected a single warning for the synthetic volume: {output[-2000:]}")
         receipt, = set(setup.glob("*/ready.json")) - receipts.keys()
         slot = receipt.parent
         if (data / "logs").exists() or not desktop.valid(slot) or desktop.program_in(slot / "game") != program:
@@ -312,6 +381,8 @@ def check_entries(stage, disc, jobs, entries):
         cycles = 10 * PAL_FIELD if program == desktop.EUROPE else ntsc_cycles(10)
         quick = "quick-ps2nr-v13-" + program
         if ("Reusing verified EE build and warmed VU cache" not in result or
+                result.count(desktop.DAMAGED) != 1 or "Checking the game data" in result or
+                log.count("[setup] disc contents: differ from the known disc") != 1 or
                 f" {program} --disc " not in log or f" --quick-dir {quick} " not in log or
                 not (data / quick).is_dir() or f' --game-dir "{data.name}" ' not in log or
                 f" files in {slot / 'vu'}\n" not in log or
@@ -327,7 +398,7 @@ def check_entries(stage, disc, jobs, entries):
 def check_setup(work, stage, jobs, entries):
     """Run the packaged installer from its post-extraction boundary, without a game."""
     disc = stage / "blank [test].iso"
-    disc.write_bytes(bytes(17 * 2048))  # Sector 16 is blank; this program performs no disc reads.
+    disc.write_bytes(fixture_disc())
     if entries:
         source, slot = check_entries(stage, disc, jobs, entries)
     else:
@@ -338,7 +409,7 @@ def check_setup(work, stage, jobs, entries):
         (slot / "game" / desktop.PROGRAM).write_bytes(fixture())
         (slot / "game" / desktop.DEPENDENCIES).write_text("Synthetic EE fixture; no IOP dependencies\n")
         desktop.compile_runner(source, backend.ROOT / "gt4", slot, compiler, jobs)
-        desktop.warm(slot, disc, compiler, "software")
+        desktop.warm(slot, disc, compiler, "software", jobs)
         desktop.publish(slot)
     game = slot / "game"
     if (game / "entries.txt").read_bytes():
@@ -358,7 +429,41 @@ def check_setup(work, stage, jobs, entries):
     return source, slot / "build"
 
 
-def check(work, jobs, entries=None):
+def check_linux_display(build, stage, program, env, script):
+    """Verify X11 geometry and the no-hardware notice on a software-only Vulkan driver."""
+    run("cmake", "--build", build, "-j", "1", "--target", "ps2fullscreentest")
+    for mode in ("bare", "managed"):
+        subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1200x24 -nolisten tcp -noreset",
+                        "bash", script, (build / "ps2fullscreentest").resolve(),
+                        (stage / f"geometry-{mode}.log").resolve(), mode],
+                       timeout=60, check=True)
+    icd, = Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")
+    for api in ("auto", "vulkan", "cpu"):
+        settings = dict(env, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software", SDL_AUDIODRIVER="dummy",
+                        PS2_SDL_RENDERER="1", PS2_PREWARM_STANDARD="0", VK_DRIVER_FILES=str(icd),
+                        VK_ICD_FILENAMES=str(icd))
+        if api != "cpu":
+            settings.pop("PS2_GS")
+        if api == "vulkan":
+            settings["PS2_GPU_BACKEND"] = api
+        result = subprocess.run([build / "ps2run", program.name, "--window", "--ntsc", "--no-record",
+                                 "--frames", "90", "--game-dir", stage, "--quick-dir", stage],
+                                cwd=stage, env=settings, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace", timeout=60)
+        log = result.stdout
+        fallback = api != "cpu"
+        if (result.returncode or f"[ee] stopped after 90 frames, {ntsc_cycles(90)} cycles:" not in log or
+                "[window] presenting through SDL" not in log or
+                ("has only a software adapter" in log) != fallback or
+                ("not used (PS2_GPU_SOFTWARE_ADAPTER=1 allows it)" in log) != fallback or
+                ("[gs] WebGPU unavailable, using the software renderer" in log) != fallback or
+                log.count("[window] the player is told that no graphics card could be used") != int(fallback) or
+                log.count("[window] the player is told: F1: menu and quit") != int(not fallback)):
+            raise RuntimeError(f"Unexpected {api} software display or notices: {log[-5000:]}")
+        print(f"Linux {api}: software display, no-card warning={fallback}, F1 hint={not fallback}")
+
+
+def check(work, jobs, entries=None, x11=None):
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="no disc [test] ", dir=work) as tmp:
         stage = Path(tmp)
@@ -380,7 +485,8 @@ def check(work, jobs, entries=None):
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest",
             "ps2uploadtest", "ps2formattest", "ps2frameclocktest", "ps2startsdltest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
-        env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_GS="cpu", PS2_NO_LOG_COPY="1",
+        env.update(PS2_EE_LIVE="0", PS2_VU_LIVE="0", PS2_VU_LIVE_JOBS=str(min(jobs, 2)),
+                   PS2_GS="cpu", PS2_NO_LOG_COPY="1",
                    PS2_PEEK="101000,4", PS2_WHEEL_FFB="trace")
         runner = build / ("ps2run" + EXE)
         with (stage / "boot.log").open("wb") as stream:
@@ -404,10 +510,17 @@ def check(work, jobs, entries=None):
         for auto in (False, True):
             check_picture(runner, stage, program, env, "--ntsc", 448, auto)
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
+        window_source = (source / "host/window.cpp").read_text(encoding="utf-8")
+        if x11:
+            check_linux_display(build, stage, program, env, x11)
         check_window_cache(runner, stage, program, env)
         check_quick_load(runner, stage, program, env,
                          sound_record="ttspu01" in (source / "runtime/src/iop/spu2.cpp").read_text(encoding="utf-8"))
         check_resume_input(runner, stage, program, env)
+        if "std::erase_if(g_holds, [n]" in window_source:
+            check_reconnect(runner, stage, program, env)
+        else:
+            print("The engine keeps scripted releases of an unplugged virtual pad, see patches/NOT-IN-ORDER.md")
         check_menu_audio(runner, stage, program, env)
         sound_tests = ["Test-AudioResume.cpp"]
         if "pacing_ms" in (source / "host/stretch.hpp").read_text(encoding="utf-8"):
@@ -438,9 +551,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--x11", type=Path, help="run the Linux Xvfb and software adapter checks with this script")
     parser.add_argument("--entries", type=Path, nargs=2, metavar=("IMAGE", "UNPACKED"),
                         help="exercise POSIX package launchers with a synthetic disc reader")
     args = parser.parse_args()
     if args.entries and (os.name == "nt" or not backend.BUNDLE.is_file()):
         parser.error("--entries requires a packaged Linux or macOS runtime")
-    check(args.work.resolve(), args.jobs, [p.resolve(strict=True) for p in args.entries] if args.entries else None)
+    check(args.work.resolve(), args.jobs, [p.resolve(strict=True) for p in args.entries] if args.entries else None,
+          args.x11.resolve(strict=True) if args.x11 else None)

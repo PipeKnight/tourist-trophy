@@ -3,16 +3,19 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
 
 from tools import desktop as app
+from tools.check_runtime import fixture_disc
 from tools.routes import matches_device
 
 
@@ -68,6 +71,77 @@ class Installation(unittest.TestCase):
         ready.write_bytes(b'{"game":')
         self.assertFalse(app.valid(self.slot))
 
+    def test_upgrade_copy_needs_original_logs_receipt_and_independent_files(self):
+        from tools import check_upgrade
+
+        for name in ("warm.log", "motegi.log", "programs.log", "reload.log"):
+            (self.slot / name).write_text(name)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(check_upgrade, "verify_preparation") as check:
+            slot = Path(tmp).resolve() / "copy"
+            shutil.copytree(self.slot, slot)
+            check_upgrade.verify_copy(slot, self.slot)
+            check.assert_called_once_with(self.slot.resolve())
+            with self.assertRaisesRegex(RuntimeError, "separate"):
+                check_upgrade.verify_copy(slot, slot)
+            for name in ("warm.log", "motegi.log", "programs.log", "reload.log", "ready.json"):
+                path = slot / name
+                path.write_bytes(path.read_bytes() + b" ")
+                with self.assertRaisesRegex(RuntimeError, "differs"):
+                    check_upgrade.verify_copy(slot, self.slot)
+                shutil.copyfile(self.slot / name, path)
+            extra = slot / "vu" / ("deadbeef-extra" + app.LIB)
+            extra.write_bytes(b"unexpected")
+            with self.assertRaisesRegex(RuntimeError, "Vector cache"):
+                check_upgrade.verify_copy(slot, self.slot)
+            extra.unlink()
+            unit = slot / self.unit.relative_to(self.slot)
+            unit.write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                check_upgrade.verify_copy(slot, self.slot)
+            unit.unlink()
+            unit.hardlink_to(self.unit)
+            with self.assertRaisesRegex(RuntimeError, "independent"):
+                check_upgrade.verify_copy(slot, self.slot)
+            self.assertTrue(app.valid(self.slot))
+
+    def test_interactive_exit_and_frame_limit_are_distinct(self):
+        log = self.slot / "session.log"
+        for reason in ("window closed", "quit from the quick menu", "Exit", "frame limit reached"):
+            frames = 600 if reason == "frame limit reached" else None
+            report = f"[ee] halted: {reason}\r\n[ee] stopped after 600 frames, 123 cycles: {reason}\r\n".encode()
+            log.write_bytes(b"[run] name with non-UTF8 byte \xff\n" + report)
+            app.check_game_exit(log, frames)
+            for other in (601, None if frames else 600):
+                with self.assertRaises(RuntimeError):
+                    app.check_game_exit(log, other)
+            for invalid in (report * 2, report + b"[ee] stopped after ?", b"", b"[ee] halted: " + reason.encode()):
+                log.write_bytes(invalid)
+                with self.assertRaises(RuntimeError):
+                    app.check_game_exit(log, frames)
+
+    def test_zero_exit_after_missing_ee_code_never_confirms_an_api(self):
+        args = SimpleNamespace(data_dir=self.slot, api="auto", controls="classic", size=None, scale=None,
+                               fullscreen=False, quick_start=False, vsync=None, presentation="standard",
+                               disc="test.iso", widescreen=False, no_card=False, frames=None, known_disc=True)
+        pending = self.slot / "api-retry.txt"
+        pending.write_text("vulkan")
+        for reason in ("missing code at 0x00000000 (ra 0x005048B4)", "missing code at 0x00000000 (ra 0x00000000)",
+                       "deadlock: every thread waits and no event is pending", "a quick load failed and could not be undone"):
+            for end in (reason, "window closed"):
+                def guest(slot, cmd, log, requested, env, cwd, note):
+                    log.write_text(note + "[gpu] graphics API: Vulkan (test)\n[pace] 600 new pictures\n"
+                                   f"[ee] halted: {reason}\n[ee] stopped after 6048 frames, 29730200141 cycles: {end}\n")
+                    return subprocess.CompletedProcess(cmd, 0)
+
+                with (patch.object(app, "run_guest", side_effect=guest) as run,
+                      patch.object(app, "remember_api") as remember,
+                      self.assertRaisesRegex(RuntimeError, r"stopped unexpectedly.*\.log")):
+                    app.play(args, self.slot, "clang++")
+                run.assert_called_once()
+                remember.assert_not_called()
+                self.assertEqual(pending.read_text(), "vulkan")
+                self.assertTrue(app.valid(self.slot))
+
     def test_setup_routes_wait_for_progress(self):
         (self.slot / "ready.json").unlink()
         for program in (app.USA, app.EUROPE):
@@ -77,14 +151,33 @@ class Installation(unittest.TestCase):
 
             def guest(slot, cmd, log, requested, env, cwd, look):
                 frames = int(cmd[cmd.index("--frames") + 1])
+                self.assertEqual(env["PS2_VU_LIVE_JOBS"], "1" if program == app.USA else "6")
                 calls.append(frames)
                 log.write_text(f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
                 return subprocess.CompletedProcess(cmd, 0)
 
             with (patch.object(app, "run_guest", guest),
                   patch.object(app, "check_compiler", side_effect=[(1, None), (1, None), (5, None), (0, None)])):
-                app.warm(self.slot, "test.iso", "clang++", "software")
+                app.warm(self.slot, "test.iso", "clang++", "software", 1 if program == app.USA else 6)
             self.assertEqual(calls, [5100 if program == app.EUROPE else 4500, 6900, 1, 1])
+            self.assertFalse((self.slot / "ready.json").exists())
+
+    def test_fatal_halt_blocks_each_preparation_route_before_remembering_api(self):
+        (self.slot / "ready.json").unlink()
+        for failed in ("warm.log", "motegi.log", "programs.log", "reload.log"):
+            def guest(slot, cmd, log, requested, env, cwd, look):
+                frames = cmd[cmd.index("--frames") + 1]
+                halt = "[ee] halted: missing code at 0x00000000\n" if log.name == failed else ""
+                log.write_text(halt + f"[ee] stopped after {frames} frames, 123 cycles: frame limit reached\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (self.subTest(failed=failed), patch.object(app, "run_guest", side_effect=guest) as run,
+                  patch.object(app, "remember_api") as remember,
+                  patch.object(app, "check_compiler", return_value=(1, None)),
+                  self.assertRaisesRegex(RuntimeError, "EE halt")):
+                app.warm(self.slot, "test.iso", "clang++", "auto")
+            self.assertEqual(run.call_args.args[2].name, failed)
+            self.assertEqual(remember.call_count, run.call_count - 1)
             self.assertFalse((self.slot / "ready.json").exists())
 
     def test_preparation_stops_only_without_progress(self):
@@ -130,38 +223,172 @@ class Installation(unittest.TestCase):
                 launch(active, None)
             self.assertEqual(failure.exception.timeout, app.IDLE_LIMIT)
 
+    def test_laguna_progress_survives_the_old_half_hour_deadline(self):
+        # Windows CPU GS, December 26. The old launcher killed this 69-program
+        # warm-up at 1800.38 s. Replay only the observed writes; the two
+        # endings (normal exit and a hung process) are synthetic.
+        batches = [(114.2, 2), (221.6, 4), (334.5, 24), (391.1, 12), (668.8, 3), (683.8, 2),
+                   (1288.4, 5), (1332.2, 9), (1533.9, 2), (1658.4, 2), (1733.9, 4)]
+        for finish in (1805, None):
+            now = 0
+            log = self.slot / "warm.log"
+            log.write_bytes(b"")
+            pending = batches.copy()
+
+            def wait(timeout):
+                nonlocal now
+                self.assertEqual(timeout, 5)
+                now += timeout
+                if now > 5335:
+                    self.fail("An unchanged log kept a hung runner alive")
+                while pending and pending[0][0] <= now:
+                    at, count = pending.pop(0)
+                    with log.open("a") as out:
+                        print(f"[vu-live +{at}s] {count} new vector programs compiled in 1.0 s, switched in", file=out)
+                if now == finish:
+                    return 0
+                raise subprocess.TimeoutExpired(["runner"], timeout)
+
+            child = SimpleNamespace(args=["runner"], wait=wait)
+            with self.subTest(finish=finish), patch.object(app, "time") as clock:
+                clock.monotonic.side_effect = lambda: now
+                if finish:
+                    self.assertEqual(app.wait_preparation(child, log, self.slot / "vu", lambda: None), 0)
+                    self.assertEqual(now, finish)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        app.wait_preparation(child, log, self.slot / "vu", lambda: None)
+                    self.assertEqual(now, 1735 + 3600)
+                self.assertFalse(pending)
+
     def test_disc_contents_are_compared_once_and_only_warn(self):
         image = self.slot / "disc \u00e4.iso"
         data = bytes(range(256)) * 20
-        record = bytearray(33) + b"TT.VOL;1"
-        record[2:6], record[10:14] = struct.pack("<I", 40), struct.pack("<I", len(data))
-        root = bytearray(34)
-        root[2:6], root[10:14] = struct.pack("<I", 20), struct.pack("<I", 2048)
-        disc = bytearray(50 * 2048)
-        disc[16 * 2048 + 156:16 * 2048 + 190] = root
-        disc[20 * 2048 + 68:20 * 2048 + 68 + len(record)] = record
-        disc[40 * 2048:40 * 2048 + len(data)] = data
+        disc = fixture_disc(data)
+        start = 19 * 2048
         image.write_bytes(disc)
-        self.assertEqual(app.volume(image), (40 * 2048, len(data)))
+        self.assertEqual(app.volume(image), (start, len(data)))
         with patch.dict(app.VOLUMES, {app.USA: app.hashlib.sha256(data).hexdigest()}):
             self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
             self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
+            other = self.slot / "second.iso"
+            other.write_bytes(fixture_disc())
+            self.assertFalse(app.known_disc(self.slot, other, app.EUROPE, True))
             with patch.object(app, "volume", side_effect=AssertionError("read again")):
                 self.assertTrue(app.known_disc(self.slot, image, app.USA, True))
                 self.assertTrue(app.known_disc(self.slot, image, app.USA, False))
-            for damage in (40 * 2048, 40 * 2048 + len(data) - 1):
+                self.assertIs(app.known_disc(self.slot, other, app.EUROPE, False), False)
+            for damage in (start, start + len(data) - 1):
                 broken = bytearray(disc)
                 broken[damage] ^= 1
                 image.write_bytes(broken)
                 os.utime(image, ns=(damage, damage))
                 self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
                 self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
-            image.write_bytes(disc[:40 * 2048 + 100])  # a cut image
-            self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
-            # A disc without the file, like the one the packages are tested with, is unknown but no reason to stop.
-            image.write_bytes(image.read_bytes().replace(b"TT.VOL;1", b"TT.VOX;1"))
-            self.assertEqual(app.volume(image), (0, 0))
-            self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+            image.write_bytes(disc[:start + 100])  # a cut image
+            with self.assertRaisesRegex(RuntimeError, "empty or truncated"):
+                app.known_disc(self.slot, image, app.USA, True)
+            self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
+
+    def test_disc_change_or_short_read_does_not_cache_a_warning(self):
+        image = self.slot / "changing.iso"
+        image.write_bytes(fixture_disc())
+        original = app.volume(image)
+
+        def moved(path):
+            now = path.stat().st_mtime_ns + 2_000_000_000
+            os.utime(path, ns=(now, now))
+            return original
+
+        def shrunk(path):
+            path.write_bytes(path.read_bytes()[:original[0]+1])
+            return original
+
+        for change, message in ((moved, "image changed"), (shrunk, "Incomplete read")):
+            with self.subTest(message=message), patch.object(app, "volume", side_effect=change):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    app.known_disc(self.slot, image, app.USA, True)
+                self.assertFalse(list(self.slot.glob("disc-contents-*")))
+
+    def test_failed_comparison_preserves_other_files_and_can_retry(self):
+        image = self.slot / "test.iso"
+        image.write_bytes(fixture_disc())
+        record = self.slot / f"disc-contents-{app.USA}.json"
+        stale = record.with_suffix(".tmp")
+        stale.write_bytes(b"earlier attempt")
+        record.mkdir()
+        before = set(self.slot.iterdir())
+        with self.assertRaises(OSError):
+            app.known_disc(self.slot, image, app.USA, True)
+        self.assertEqual(set(self.slot.iterdir()), before)
+        self.assertIsNone(app.known_disc(self.slot, image, app.USA, False))
+        record.rmdir()
+        self.assertIs(app.known_disc(self.slot, image, app.USA, True), False)
+        self.assertIs(app.known_disc(self.slot, image, app.USA, False), False)
+        self.assertEqual(stale.read_bytes(), b"earlier attempt")
+        self.assertEqual(set(self.slot.iterdir()), before)
+
+    def test_disc_volume_follows_records_across_sector_padding(self):
+        image = self.slot / "layout.iso"
+        disc = bytearray(fixture_disc())
+        # Match the real reader's refusal of a missing game volume. Synthetic
+        # package tests now include an actual entry, even with a stub reader.
+        image.write_bytes(disc.replace(b"TT.VOL;1", b"TT.VOX;1"))
+        with self.assertRaisesRegex(RuntimeError, "No TT.VOL"):
+            app.known_disc(self.slot, image, app.USA, True)
+        self.assertFalse(list(self.slot.glob("disc-contents-*")))
+        at = 18 * 2048 + 68
+        entry = disc[at:at+42]
+        disc[at+32:at+42] = b"\x09XTT.VOL;1"
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "No TT.VOL"):
+            app.volume(image)
+        # The packaged reader asks for TT.VOL;1 even when a separate
+        # unversioned file comes first.
+        disc[at+32:at+42] = b"\x06TT.VOL\0\0\0"
+        disc[19*2048:19*2048] = bytes(2048)
+        struct.pack_into("<I", disc, 16*2048 + 156 + 10, 4096)
+        struct.pack_into("<I", entry, 2, 20)
+        entry[33:41] = b"tt.vol;1"
+        disc[19*2048:19*2048+42] = entry
+        image.write_bytes(disc)
+        self.assertEqual(app.volume(image), (20 * 2048, len(b"Synthetic volume")))
+        image.write_bytes(disc[:19*2048+42])
+        with self.assertRaisesRegex(RuntimeError, "Truncated ISO root"):
+            app.volume(image)
+        disc[19*2048+25] = 2
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "TT.VOL is a directory"):
+            app.volume(image)
+        disc[19*2048+25] = 0
+        disc[at] = 2
+        image.write_bytes(disc)
+        with self.assertRaisesRegex(RuntimeError, "Invalid ISO root"):
+            app.volume(image)
+
+    def test_disc_read_failure_precedes_build_and_publication(self):
+        setup = self.slot / "setup"
+        setup.mkdir()
+        tool = self.slot / "reader"
+        tool.touch()
+        image = self.slot / "test.iso"
+        image.write_bytes(fixture_disc())
+        args = SimpleNamespace(setup_dir=setup, gt4=None, disc_tool=tool, direct=False, disc=image)
+
+        def reader(cmd, disc, output):
+            self.assertEqual((cmd, disc), (tool, image))
+            (Path(output) / app.USA).write_bytes(b"fixture")
+            (Path(output) / app.DEPENDENCIES).write_text("fixture")
+
+        with (patch.object(app, "run", reader),
+              patch.object(app.shutil, "which", return_value="clang++"),
+              patch.object(app, "volume", side_effect=OSError("test read error")),
+              patch.object(app, "compile_runner") as build, patch.object(app, "publish") as publish):
+            with self.assertRaisesRegex(OSError, "test read error"):
+                app.setup_locked(args)
+            build.assert_not_called()
+            publish.assert_not_called()
+        self.assertEqual(list(setup.iterdir()), [])
 
     def test_play_has_no_limit(self):
         with patch.object(app.subprocess, "run") as launch:

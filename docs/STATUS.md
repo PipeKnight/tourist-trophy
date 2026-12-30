@@ -104,9 +104,11 @@ starts Python without a window and passes output and exit code on. The method co
 **The engine sound.** The game's sound driver switches voices on, reads the levels of all voices six samples later and reports
 them to the game. A voice that has started and reads level 0 has ended for the game: it gives the voice up and starts the sound
 again. The runtime computes 32 samples at a time, so a voice switched on inside such a batch still answered 0, and every
-second refresh the same sounds began anew. Voices that had been given up played on. In a license test the driver switched on
-up to 690 voices a second. [spu2-start-level.patch](../patches/spu2-start-level.patch) works the level of such a voice out for
-the moment of the question: 0 to 3 a second in the same ride, 42 instead of 15,447 in 24 seconds, and the engine is one tone with its overtones. `ps2soundstarttest`
+second refresh the same sounds began anew. Voices that had been given up played on.
+[spu2-start-level.patch](../patches/spu2-start-level.patch) computes the level at the time of the read.
+On the same US license ride, from frame 2600 to 4000, I counted 15,447 voice starts on 0.1.1 and 42 with the change.
+The first second included 746 starts on 0.1.1 and 30 with the change. In each remaining one-second interval
+the corrected build started at most three voices. `ps2soundstarttest`
 plays the game's part without a disc. To look for this in another game, run a race with `PS2_TRACE_KON=1` and count the
 `[kon] ... on` lines per second.
 
@@ -136,8 +138,10 @@ a description of the behaviour. The new sound level rests on my own measurements
 [`de44c37`](https://github.com/exoteric33/ps2-native-recomp/commit/de44c37bf00121d02d042b7f55510b292801ccb5) (MIT): the chip starts a
 voice within one sample. AI sessions that had not been shown the earlier versions wrote both.
 
-**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition once per image, shows its
-progress and warns about a difference; it does not refuse the image. The session log says what it found.
+**The game data on the disc image.** Setup compares `TT.VOL` with the known sum of each edition, shows its
+progress and warns if the contents differ. A readable replacement volume is allowed. As in `tt-disc`, a missing,
+empty or truncated volume prevents setup. The comparison is cached separately for each region by image path,
+size, modification time and expected sum. The session log says whether the comparison matched, differed or is pending.
 
 **Setup without a fixed time limit.** A preparation run ends early only after an hour without a new log line, compiler output
 or vector program.
@@ -339,7 +343,7 @@ held at 0:03.650 and advanced again after Continue. These check game
 audio content separately from device pacing.
 
 The ps2nr v13 checks read each window's `pushes.txt` alongside `chip.wav`.
-Use `--legacy` on the analysis commands only for archived 60 Hz runs.
+Use `--release 0.1` or `--release 1.0` on the analysis commands only for archived 60 Hz runs.
 The v13 race and paused-device checks require independent cycle and audio
 references before they can qualify a retail build. For Music Theater, use
 `--desktop --route music` with a disposable copy of a formatted card. The

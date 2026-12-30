@@ -17,7 +17,7 @@ PROGRAMS = 216
 
 
 def compiled_batches(log):
-    """Count only complete successful reports, including the optional timing detail."""
+    """Return (elapsed time, count) only for complete successful VU reports."""
     return re.findall(r"^\[vu-live \+(\d+(?:\.\d+)?)s\] ([1-9]\d*) new vector programs "
                       r"compiled in \d+(?:\.\d+)? s(?: \(\d+ with jump targets; "
                       r"generate \d+(?:\.\d+)?, compile \d+(?:\.\d+)?, link \d+(?:\.\d+)?\))?, switched in\r?\n",
@@ -25,7 +25,7 @@ def compiled_batches(log):
 
 
 def check_load(log, cache, files, programs=None):
-    """Registration happens once, before the compiler starts."""
+    """A fresh process can load its vector cache only once, before compiling."""
     load = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] loaded ([1-9]\d*) compiled vector programs "
                      r"from ([1-9]\d*) files in ([^\r\n]+)\r?\n", log, re.M | re.ASCII)
     if (log.count("compiled vector programs from") != int(files > 0) or
@@ -33,13 +33,15 @@ def check_load(log, cache, files, programs=None):
         raise RuntimeError(f"Unexpected vector cache load report: {cache}")
     if programs is not None and (not load or int(load[1]) != programs):
         raise RuntimeError(f"Expected all {programs} cold programs on reload: {cache}")
-    worker = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] compiling vector programs [^\r\n]+, into "
+    worker = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] compiling vector programs [^\r\n]+?, into "
                        r"([^\r\n]+)\r?\n", log, re.M | re.ASCII)
-    if log.count("] compiling vector programs ") != int(worker is not None):
+    if log.count("] compiling vector programs ") != int(worker is not None) or (worker and not worker[1].strip()):
         raise RuntimeError(f"Malformed or repeated vector worker report: {cache}")
-    if worker and "new vector programs compiled" in log[:worker.start()]:
+    if worker and log.find("new vector programs compiled", 0, worker.start()) != -1:
         raise RuntimeError(f"Vector compilation preceded the worker: {cache}")
     if load:
+        # vu_live registers the libraries before starting its worker. Compare
+        # paths within this process so a moved installation can still be audited.
         if ((worker and worker.start() < load.start()) or
                 log.find("new vector programs compiled", 0, load.start()) != -1):
             raise RuntimeError(f"Vector compilation preceded the cache load: {cache}")
@@ -91,11 +93,35 @@ def check_capture_times(log, expected):
     return stamps
 
 
-def verify(folder, frames, reference=None, *, captures=True):
+def check_frame_halt(log, *, replay=False):
+    """A later frame limit can replace the original halt in the final report."""
+    allowed = {"[ee] halted: frame limit reached"}
+    if replay:
+        # A successful Laguna recording ends before the frame-limit check
+        # on the very same vblank. The caller also checks all 36 hashes.
+        allowed.add("[ee] halted: the replay is over")
+    if isinstance(log, bytes):
+        # Voice traces can be large. Decode only the runner's halt lines.
+        halts = (line.decode("ascii", errors="replace") for line in re.findall(rb"^\[ee\] halted:.*$", log, re.M))
+    else:
+        halts = re.findall(r"^\[ee\] halted:.*$", log, re.M)
+    for line in halts:
+        if line.rstrip("\r") not in allowed:
+            raise RuntimeError(f"Unexpected EE halt before the frame limit: {line}")
+
+
+def verify(folder, frames, reference=None, *, captures=True, replay=False):
     log = (folder / "boot.log").read_bytes()
     # The donor returns zero even when dispatch stopped on a missing entry.
-    stop = re.search(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: ([^\r\n]+)", log)
-    if not stop or int(stop[1]) != frames or stop[3] != b"frame limit reached":
+    check_frame_halt(log, replay=replay)
+    if replay:
+        reports = re.findall(rb"^\[replay\] same to the end: ([^\r\n]*)\r?$", log, re.M)
+        if reports != [f"frames 4050 to {frames}, 36 checkpoints all equal".encode()]:
+            raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
+    stops = re.findall(rb"^\[ee\] stopped after[^\r\n]*", log, re.M)
+    stop = re.fullmatch(rb"\[ee\] stopped after (\d+) frames, (\d+) cycles: frame limit reached",
+                        stops[0]) if len(stops) == 1 else None
+    if not stop or int(stop[1]) != frames:
         raise RuntimeError(f"Unexpected halt; inspect {folder / 'boot.log'}")
     if (folder / "misses.txt").exists() or b"cannot open disc image" in log:
         raise RuntimeError("Missing EE code or unreadable image")
@@ -162,7 +188,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
     env.update(PS2_VU_INTERPRET="1", PS2_VU_COUNT="1")
     with (folder / "boot.log").open("wb") as log:
-        subprocess.run(command, stdin=subprocess.DEVNULL, cwd=game, env=env, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(command, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
     verify(folder, args.frames, args.reference)
 

@@ -77,27 +77,30 @@ class FieldAudio(unittest.TestCase):
             sound, events = play(fields, fields)
             write(root, sound, events)
             cycles = 22583334276
-            log = ("[state] loaded frame 4050\n"
+            log = ("[run] started with: ps2run SCUS_975.02 --ntsc --load-state checkpoint.state --no-record\n"
+                   "[state] loaded frame 4050\n[pace] 540 new pictures in 540 refreshes\n"
                    f"[ee] stopped after 4590 frames, {cycles} cycles: frame limit reached\n")
             (root/"boot.log").write_text(log)
-            data, offsets, actual = check_race_audio.capture(root, [], legacy=False)
+            data, offsets, actual = check_race_audio.capture(root, [])
             self.assertEqual((data.tobytes(),offsets[4590],actual), (sound,len(sound),cycles))
             with self.assertRaises(RuntimeError):
-                check_race_audio.capture(root, [], legacy=True)
+                check_race_audio.capture(root, [], release="0.1")
             with self.assertRaises(RuntimeError):
-                check_race_audio.capture(root, ["4100:square:480"], legacy=False)
+                check_race_audio.capture(root, ["4100:square:480"])
             sha = hashlib.sha256(sound).hexdigest()
             stats = dict(chip_sha256=sha, chip_s=round(len(sound)/192000,4))
             with patch.dict(check_audio_resume.V13_RIDES, {}, clear=True):
                 with self.assertRaisesRegex(RuntimeError, "Unverified v13"):
-                    check_audio_resume.workload(root,log,stats,legacy=False)
+                    check_audio_resume.workload(root,log,stats)
                 check_audio_resume.V13_RIDES["pressure"] = (cycles,sha)
-                check_audio_resume.workload(root,log,stats,legacy=False)
+                check_audio_resume.workload(root,log,stats)
                 with self.assertRaisesRegex(RuntimeError,"Different guest"):
-                    check_audio_resume.workload(root,log.replace(str(cycles),"22560841697"),stats,legacy=False)
+                    check_audio_resume.workload(root,log.replace(str(cycles),"22560841697"),stats)
+                with self.assertRaisesRegex(RuntimeError,"Different guest"):
+                    check_audio_resume.workload(root,log,stats,reference=check_audio_resume.race_reference("pressure", 12, release="1.0"))
                 for bad in (dict(stats, chip_sha256="bad"),dict(stats, chip_s=9)):
                     with self.assertRaisesRegex(RuntimeError,"Chip recording"):
-                        check_audio_resume.workload(root,log,bad,legacy=False)
+                        check_audio_resume.workload(root,log,bad)
 
     def test_music_windows(self):
         for pal in (False, True):
@@ -164,13 +167,16 @@ class FieldAudio(unittest.TestCase):
                 write(root, samples, events)
                 rate = 50 if pal else 60000/1001
                 (root/"boot.log").write_text(
-                    f"[run] started with: test {program} --disc test.iso {desktop.video_mode(program)} --memcard qa.ps2 --window\n"
+                    f"[run] started with: test {program} --disc test.iso {desktop.video_mode(program)} --frames {frames} --memcard qa.ps2 --no-record --window\n"
+                    "[env] PS2_ variables set: PS2_AUDIO_DUMP=mixed.wav PS2_AUDIO_HEARD=heard.wav PS2_AUDIO_PUSHLOG=pushes.txt "
+                    "PS2_DUMP_AUDIO=chip.wav PS2_EE_LIVE=0 PS2_FRAME_LOG=frames.txt PS2_NO_LIMIT=0 PS2_PRESENT_TRACE=presents.txt\n"
                     "[mc] card in slot 1: qa.ps2\n[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
-                    f"[ipu] commands: 1:0 2:1234567\n[pace] {pictures} new pictures in {frames} refreshes\n"
-                    f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;\n")
+                    f"[ipu] commands: 1:0 2:1234567\n[pace] {pictures} new pictures in {frames} refreshes (one every 1.00); "
+                    f"gaps of 1 refresh {pictures-1}, 2 0, 3 0, 4 or more 0;\n"
+                    f"[ee] stopped after {frames} frames, 123456 cycles: frame limit reached\n")
                 (root/"frames.txt").write_text("frame wall_ms\n" + "".join(
                     f"{n} {1000/rate}\n" for n in range(2, frames+1)))
-                stats = dict(frames=frames, intervals=frames-1, pictures=pictures, chip_sha256="fixture",
+                stats = dict(frames=frames, intervals=frames-1, wall_s=(frames-1)/rate, pictures=pictures, chip_sha256="fixture",
                              underruns=0, shutdown_s=0, presents=0, presenter="SDL")
                 for name in ("mixed", "heard"):
                     (root/f"{name}.wav").write_bytes((root/"chip.wav").read_bytes())

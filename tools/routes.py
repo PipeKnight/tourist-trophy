@@ -224,15 +224,25 @@ def verify_replay(out):
         raise RuntimeError("No substantial scene changes after Play; inspect Replay Theater for errors")
 
 
-def verify_route_card(log, *, saving=False, expected=None):
+def single_card(log):
+    """Return the sole mounted path, rejecting additional slots and malformed reports."""
+    mounts = re.findall(r"^\[mc\] card in slot (.*)$", log, re.M)
+    if len(mounts) != 1 or not mounts[0].startswith("1: ") or not mounts[0][3:]:
+        raise RuntimeError("Expected exactly one mounted card in slot 1")
+    return mounts[0][3:]
+
+
+def verify_route_card(log, *, saving=False, expected=None, folder=None):
     """Require a single session using the disposable copy, even on archived runs."""
     starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
     args = starts[0].split() if len(starts) == 1 else []
     if args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != "qa.ps2":
         raise RuntimeError("Expected one launch with --memcard qa.ps2")
-    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", log, re.M)
     reports = re.findall(r"^\[mc\] card use so far: (.*)$", log, re.M)
-    if mounts != ["qa.ps2"] or len(reports) != 1:
+    allowed = {"qa.ps2"}
+    if folder is not None and not saving:
+        allowed.add(str(folder.resolve() / "qa.ps2"))
+    if single_card(log) not in allowed or len(reports) != 1:
         raise RuntimeError("Expected one mounted qa.ps2 and one card use report")
     usage = re.fullmatch(r"(\d+) page reads, (\d+) page writes, (\d+) block erases", reports[0])
     if not usage:
@@ -667,8 +677,8 @@ def main():
             command.extend(presses(PAL_DRIVE if pal else DRIVE))
         command.extend(presses(args.press))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_")) or
-           k in ("PS2_VU_CXX", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
-                 "PS2_GPU_LOW_POWER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
+            k in ("PS2_VU_CXX", "PS2_VU_LIVE_JOBS", "PS2_GPU_BACKEND", "PS2_SCALE", "PS2_WINDOW_SIZE", "PS2_PRESENT_MODE",
+                 "PS2_GPU_LOW_POWER", "PS2_DX12_COMPILER", "PS2_GS", "PS2_FRAME_TIMER", "PS2_SDL_RENDERER", "PS2_EXACT_GS_READS",
                  "PS2_PREWARM_STANDARD", "PS2_FRAME_LATENCY", "PS2_DECODE", "PS2_PACE",
                  "PS2_AUDIO_WAIT_VIDEO", "PS2_QA_FIRST_PRESENT_STALL", "PS2_VU_CHECK", "PS2_VU_INTERPRET")}
     env.update(PS2_WHEEL_FFB="trace", PS2_EE_LIVE="0", PS2_VU_LIVE="0",
@@ -726,13 +736,10 @@ def main():
             if args.window:
                 env["PS2_AUDIO_PUSHLOG"] = "pushes.txt"
     with (out / "boot.log").open("wb") as log:
-        subprocess.run(command, stdin=subprocess.DEVNULL, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(command, cwd=out, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
-    verify(out, frames, args.reference, captures=not args.timed)
+    verify(out, frames, args.reference, captures=not args.timed, replay=bool(args.replay))
     if args.replay:
-        text = (out / "boot.log").read_text(errors="replace")
-        if f"[replay] same to the end: frames 4050 to {frames}, 36 checkpoints all equal" not in text:
-            raise RuntimeError("Laguna recording did not match all 36 guest checkpoints")
         print("All 36 guest checkpoints matched")
     if not pal and args.route == "tsukuba" and not args.timed and frames >= 13200:
         verify_race_progress(out)

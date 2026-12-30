@@ -67,7 +67,7 @@ jobs:
             echo "CMAKE_PREFIX_PATH=$(brew --prefix sdl2)" >> "$GITHUB_ENV"
           else
             sudo apt-get update
-            sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin
+            sudo apt-get install -y libsdl2-dev ninja-build librsvg2-bin xvfb xauth x11-utils openbox mesa-vulkan-drivers
           fi
       - name: Build Windows x64 tools
         if: runner.os == 'Windows'
@@ -122,7 +122,9 @@ jobs:
           cp tools/check_runtime.py local/support/tools/
           mkdir local/support/tests
           cp tests/Test-Audio*.cpp local/support/tests/
-          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --jobs 2 --entries "${entries[@]}"
+          extra=()
+          if [ "$RUNNER_OS" = Linux ]; then extra=(--x11 tests/x11.sh); fi
+          CXX=clang++ python local/support/tools/check_runtime.py local/desktop --jobs 2 --entries "${entries[@]}" "${extra[@]}"
       - name: Test the packaged Windows runtime with the portable toolchain
         if: runner.os == 'Windows'
         shell: pwsh
