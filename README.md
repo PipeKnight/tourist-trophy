@@ -16,7 +16,7 @@ Supply your own DVD image. The installer reconstructs and statically translates
 the Emotion Engine program on your computer. The game uses a PS2 compatibility
 runtime, with a vector interpreter and locally compiled VU libraries, SDL2,
 sound and WebGPU. Keep the image accessible while playing.
-See [tested routes](docs/STATUS.md) and [open checks](docs/ACCEPTANCE.md).
+See [tested routes](docs/STATUS.md), [open checks](docs/ACCEPTANCE.md) and [slow checks without a disc](docs/LAB.md).
 
 ## Desktop setup
 

@@ -1,0 +1,153 @@
+name: Sound and setup lab
+# Slow checks without game data, started by hand. docs/LAB.md says what each group covers.
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Which checks to run
+        type: choice
+        default: mixer
+        options:
+          - mixer
+          - fields
+          - windows-setup
+      runner:
+        description: Runner for the mixer checks
+        type: choice
+        default: ubuntu-24.04
+        options:
+          - ubuntu-24.04
+          - windows-2022
+          - macos-15
+          - all
+      packages_run:
+        description: "windows-setup: number of a Desktop packages run whose Windows files race each other; empty skips that"
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  mixer:
+    if: inputs.check == 'mixer'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        os: ${{ fromJSON(inputs.runner == 'all' && '["ubuntu-24.04","windows-2022","macos-15"]' || format('["{0}"]', inputs.runner)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    steps:
+      # PalTiming also plays the schedule of an earlier commit.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Read the ps2nr pin
+        id: sdk
+        shell: bash
+        run: python -c "import sys; sys.path.insert(0, 'tools'); import ps2nr_sdk; print('rev=' + ps2nr_sdk.REV)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: ${{ steps.sdk.outputs.rev }}
+          persist-credentials: false
+          path: .ps2nr
+      - name: Prepare the engine source
+        shell: bash
+        run: |
+          export PIPEKNIGHT_PS2_SOURCE="$GITHUB_WORKSPACE/.ps2nr"
+          python tools/backend.py local/runtime --source-only
+      - name: Fetch the compiler that the Windows setup uses
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = 'llvm-mingw-20260908-ucrt-x86_64'
+          $digest = '1bcf74d06b724aeecaa6412ca85f5b26fb1da770e7cdcefa9263c9c5c3ad34b6'
+          $installer = Get-Content -Raw local/runtime/scripts/portable.ps1
+          if (!$installer.Contains("$name.zip") -or !$installer.Contains($digest)) { throw 'Compiler pin changed' }
+          curl.exe -fsSL --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/$name.zip" -o local/compiler.zip
+          if ($LASTEXITCODE -or (Get-FileHash local/compiler.zip).Hash -ne $digest) { throw 'Compiler archive' }
+          tar.exe -xf local/compiler.zip -C local
+          if ($LASTEXITCODE) { throw 'Compiler extraction' }
+          (Resolve-Path "local/$name/bin").Path >> $env:GITHUB_PATH
+      - name: Play synthetic sound against a virtual clock
+        shell: bash
+        run: |
+          clang++ --version
+          failed=()
+          check() {
+            echo "::group::$*"
+            local script=$1; shift
+            python -uB "tests/$script.py" local/runtime/host "$@" || failed+=("$script")
+            echo "::endgroup::"
+          }
+          for script in AudioLimits DoublePause RefillBoundary Feedback Transition LongClock RecoveryClock SlowPause UnevenLoad; do
+            check $script
+          done
+          check PalTiming 32
+          check PalTiming 64
+          check LoadChange --steer
+          if [ "$RUNNER_OS" = Linux ]; then check DeviceSnapshot; fi  # needs ThreadSanitizer
+          if [ ${#failed[@]} != 0 ]; then echo "Failed: ${failed[*]}"; exit 1; fi
+
+  fields:
+    if: inputs.check == 'fields'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CXX: clang++
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the ps2nr pin
+        id: sdk
+        run: python3 -c "import sys; sys.path.insert(0, 'tools'); import ps2nr_sdk; print('rev=' + ps2nr_sdk.REV)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: PipeKnight/ps2nr
+          ref: ${{ steps.sdk.outputs.rev }}
+          persist-credentials: false
+          path: .ps2nr
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+          export PIPEKNIGHT_PS2_SOURCE="$GITHUB_WORKSPACE/.ps2nr"
+          python3 tools/backend.py local/runtime
+      - run: python3 -uB tests/FieldAudio.py local/runtime
+      - run: rm -rf local/field-audio
+        if: ${{ !cancelled() }}
+      - run: python3 -uB tests/RaceFields.py local/runtime
+        if: ${{ !cancelled() }}
+
+  windows-setup:
+    if: inputs.check == 'windows-setup'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Interrupt a setup and look for surviving compilers
+        run: python -uB tests/InterruptTree.py
+      - name: Launch with every combination of the launcher's settings
+        run: python -I -B tests/PackageSettings.py . recomplauncher.json README.md
+      - name: Let both Windows packages install their tools at the same time
+        if: inputs.packages_run != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.packages_run }}
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name TouristTrophy-Windows-X64 --dir packages
+          python -uB tests/Bootstrap.py packages
