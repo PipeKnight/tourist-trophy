@@ -122,7 +122,11 @@ jobs:
           $tools = "$env:RUNNER_TEMP\tt-tools"
           $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
           $launcher = (Get-Item -LiteralPath 'local/packages/TouristTrophy-Windows-x64.exe').FullName
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools -Launcher $launcher
+          # The finished EXE with the mark that Windows gives a file from a browser: the first setup has to work with it.
+          $marked = Join-Path (New-Item -ItemType Directory "$env:RUNNER_TEMP\tt marked").FullName 'TouristTrophy-Windows-x64.exe'
+          Copy-Item -LiteralPath $launcher -Destination $marked
+          Set-Content -LiteralPath $marked -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File local/support/portable.ps1 -Dir $tools -Launcher $marked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [void][Reflection.Assembly]::LoadFile($launcher)
           [ToolIntegrity]::Verify($tools)

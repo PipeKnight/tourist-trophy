@@ -1,4 +1,4 @@
-This version brings **real 16:9**, races without programs that are still being compiled, and a faster first start. If your game runs well and you play in 4:3, you can stay with 1.0.1.
+This version brings **real 16:9**, races without programs that are still being compiled, and a faster first start. It also repairs the first setup on Windows with a program that a browser saved. If your game runs well and you play in 4:3, you can stay with 1.0.1.
 
 ### What it is
 
@@ -9,12 +9,13 @@ Tourist Trophy (Polyphony Digital, 2006) for PlayStation 2, compiled on your com
 - **16:9 in one step:** choose 16:9 under "Picture format" in RecompLauncher, or start with `--widescreen`. The game then draws the wide picture itself, in races and menus, and in races you see more on both sides. You no longer have to change anything in the game, and its own option and your memory card stay as they are. If you leave the setting alone, the window follows the option in the game. A race from a quick save keeps the format it was saved in until you are back in a menu.
 - **No late compiling in races:** the setup now prepares all 216 programs of the PlayStation 2's vector unit. Before, it prepared about 75, and the others were compiled while you played, which could make a new track or camera stutter. The setup takes several minutes longer for this.
 - **Faster first start:** the first picture waits only for the resolution that you use, and the others follow while the game runs. On my test computer the first start took about 13 seconds instead of about 31. Later starts take as long as before.
+- **Windows: the first setup works with the EXE from your browser.** Windows marks files that a browser saved. With such an EXE, versions 0.1.1 to 1.0.1 could stop at the build tools with a message about a "network location". You do not need to unblock the file. The setup also waits when a virus scanner holds the new build tools for a moment.
 - **A second start is refused:** if the game is already running, the new start says so and ends. Before, it waited without a word.
 - **The setup shows how far it is,** in every long step. If you close it, nothing goes on running unseen, and the next setup goes on from there.
 
 The new things in [1.0.1](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.0.1) and [1.0.0](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.0.0) are part of this version too.
 
-**Coming from an earlier version?** Start the new version with the same disc image and let it set the game up once more. That takes several minutes longer than the first time. Your memory cards, quick saves and keys stay. Before you update, also save in the game itself: an older version cannot read new quick saves.
+**Coming from an earlier version?** Start the new version with the same disc image and let it set the game up once more. That can take several minutes longer than the first time. Your memory cards, quick saves and keys stay. Before you update, also save in the game itself: an older version cannot read new quick saves.
 
 ### Start here
 

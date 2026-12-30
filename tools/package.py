@@ -25,6 +25,28 @@ TOOLS = tuple(f"tools/{name}.py" for name in
               ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "probe", "translate"))
 
 
+# The setup script takes its check of the build tools out of the EXE, as bytes: .NET refuses to load a file by its path when
+# Windows marked it as downloaded from the internet. As in my WRC: Rally Evolved port, 4436a1b, like the patience in Move-ToolFolder.
+VERIFIER = """# A virus scanner can hold the files of a folder for a moment. Windows does not move the folder then.
+function Move-ToolFolder([string]$From, [string]$To) {
+    for ($try = 1; ; $try++) {
+        try { [IO.Directory]::Move($From, $To); return }
+        catch [IO.IOException] { if ($try -ge 20) { throw } }
+        catch [UnauthorizedAccessException] { if ($try -ge 20) { throw } }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+[void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes([IO.Path]::GetFullPath($Launcher)))
+[ToolIntegrity]::CheckRoot($Dir)
+[ToolIntegrity]::CheckRoot($archives)
+function Is-Installed($tool) {
+    [ToolIntegrity]::Matches((Join-Path $Dir $tool.Name), $tool.Name)
+}
+
+"""
+
+
 def portable_installer(source):
     # Keep the pinned downloader and archive verification. The game doesn't
     # need the donor's developer shell, Bash, BusyBox or Unix build scripts.
@@ -43,14 +65,7 @@ def portable_installer(source):
     # .installed for old launchers only. Never count it as evidence of integrity.
     script = script.replace("param(", "param(\n    [Parameter(Mandatory=$true)][string]$Launcher,", 1)
     start = script.index("function Is-Installed(")
-    script = script[:start] + """[void][Reflection.Assembly]::LoadFile([IO.Path]::GetFullPath($Launcher))
-[ToolIntegrity]::CheckRoot($Dir)
-[ToolIntegrity]::CheckRoot($archives)
-function Is-Installed($tool) {
-    [ToolIntegrity]::Matches((Join-Path $Dir $tool.Name), $tool.Name)
-}
-
-""" + script[script.index("function Download-File(", start):]
+    script = script[:start] + VERIFIER + script[script.index("function Download-File(", start):]
     replace = script.index("    if (Test-Path -LiteralPath $target)")
     end = script.index("    Set-Content -LiteralPath (Marker $tool)", replace)
     script = script[:replace] + """    if (![ToolIntegrity]::Matches($root, $tool.Name)) {
@@ -59,12 +74,12 @@ function Is-Installed($tool) {
     $backup = $null
     if (Test-Path -LiteralPath $target) {
         $backup = "$target.invalid-$([Guid]::NewGuid().ToString('N'))"
-        [IO.Directory]::Move($target, $backup)
+        Move-ToolFolder $target $backup
         Say "  kept previous tool folder at $backup"
     }
-    try { [IO.Directory]::Move($root, $target) }
+    try { Move-ToolFolder $root $target }
     catch {
-        if ($backup) { [IO.Directory]::Move($backup, $target) }
+        if ($backup) { Move-ToolFolder $backup $target }
         throw
     }
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }

@@ -28,6 +28,11 @@ once with "The game is already running. Close it before you start it again." Dur
 compiler, the hidden races, the vector programs and the check of the disc image. [together.py](../tools/together.py) (from my WRC and Battle Gear 3 ports) and the Windows EXE end the
 compilers and the hidden game when the setup is closed. An editor that was opened from the game stays open after the game ends. `tests/test_windows_end.py` checks this on Windows with made-up programs.
 
+**The first setup on Windows works with an EXE from the browser.** Windows marks files that a browser saved, and .NET refuses to load a marked file by its path. Since 0.1.1 the setup
+script loads its check of the build tools out of the EXE, so with such an EXE it stopped with "An attempt was made to load an assembly from a network location". The EXE is now read as bytes.
+Unpacked tools are moved into place with up to ten seconds of patience for a virus scanner. Both as in my WRC: Rally Evolved port. `tests/test_marked_exe.py` marks the compiled start program and
+starts it on Windows, with made-up tools; the packaging job installs the real build tools with a marked copy of the finished EXE.
+
 **One whole setup** with the American disc, over an installation of 1.0.1, on a busy server and without the graphics card. Its start program was ended by force twice, while compiling and
 in the first hidden race: four seconds later nothing was running any more, and the next start went on from there. The longest silence was 90 seconds, among the vector programs. Card, keys and
 quick saves did not change. Beside the running game a second start and a second setup were refused in under two seconds, also after the start program alone had been ended; once the game was closed, the next
