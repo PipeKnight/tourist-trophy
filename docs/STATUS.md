@@ -33,13 +33,26 @@ script loads its check of the build tools out of the EXE, so with such an EXE it
 Unpacked tools are moved into place with up to ten seconds of patience for a virus scanner. Both as in my WRC: Rally Evolved port. `tests/test_marked_exe.py` marks the compiled start program and
 starts it on Windows, with made-up tools; the packaging job installs the real build tools with a marked copy of the finished EXE.
 
+**The setup works in folders with letters like Ł and И.** Python read and printed in the old code page of Windows, while the translator names its files in UTF-8. So some letters in the path of
+the data folder, such as a user's name, stopped the setup. All parts of the setup now use UTF-8, as in my Rumble Racing port, where a package test on Windows failed without this and passes with it.
+The package test here, `tests/WindowsSetup.py`, now also works in such a folder. A finished setup is not built anew because of this.
+
 **One whole setup** with the American disc, over an installation of 1.0.1, on a busy server and without the graphics card. Its start program was ended by force twice, while compiling and
 in the first hidden race: four seconds later nothing was running any more, and the next start went on from there. The longest silence was 90 seconds, among the vector programs. Card, keys and
 quick saves did not change. Beside the running game a second start and a second setup were refused in under two seconds, also after the start program alone had been ended; once the game was closed, the next
 start had its card. The setup of an earlier build with the same vector programs ran with both discs. `check_runtime.py` passes with the package. This setup still counted 209 vector programs in its progress
 instead of 141, because it included those of the hidden races; that is corrected and was checked with the test program of `check_runtime.py` only.
 
-Not tried: a real setup on Windows or a Mac, RecompLauncher, the window following the game's own option on a real screen.
+**The finished files** (0afcd58, 30 December 2026) were checked on a shared and busy server. Checksums and contents are right: against the packages checked the day before (b09cb72) only `desktop.py` and
+`build.py`, the rebuilt start programs and the disc tool of Windows differ. Over 1.0.1 the setup passes with both discs and leaves the 32 (American) and 16 (European) player files unchanged; the American one was
+stopped by a time limit among the vector programs, and a second run finished it without compiling the game anew, this time without the graphics card. Both installations then ran 600 pictures. The Windows EXE under Wine, with the code page 1252 and its output in a
+pipe, set the American disc up in a folder named "José Ł Ж" in 27 minutes and ran 300 pictures from there, in both cases without a graphics card.
+
+With the packages of b09cb72 on the graphics card: the starts of a race in Laguna Seca (5,460 frames) and Tsukuba (5,100) give the 91 and 85 pictures, the whole sound and the cycle counts of 1.0.1.
+`check_resume_input.py` has the same pictures and sound after loading and after F8, with 216 programs loaded. Quick saves of an earlier version load with F8. Each of the 23 launcher choices was started once with the American
+disc. The window was 1280x720 with 16:9 set, changed from 960x720 to 1280x720 when the option in the game was changed, and stayed 960x720 otherwise. These were not repeated for 0afcd58, because the sources of the game are the same in both packages.
+
+Not tried: a real setup on a Windows PC or a Mac, RecompLauncher itself, the window following the game's own option on a real screen.
 
 ## 2026-12-29 · Version 1.0.1
 

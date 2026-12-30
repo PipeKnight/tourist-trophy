@@ -82,7 +82,7 @@ def main():
     if args.tools_only:
         return
     generated = game / "generated"
-    run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, build / ("eerecomp" + EXE), game, "--desktop")
+    run(sys.executable, "-X", "utf8", "-B", ROOT / "tools/translate.py", gt4, build / ("eerecomp" + EXE), game, "--desktop")
     run(*configure, f"-DPS2_GENERATED={generated}")
     run(*compile_target, "ps2run")
     print("Local boot probe:", build / ("ps2run" + EXE))

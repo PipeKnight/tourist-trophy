@@ -154,7 +154,7 @@ jobs:
           $env:CXX = 'clang++'
           python local/support/tools/check_runtime.py local/desktop --jobs $env:TT_WINDOWS_JOBS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$tools/python/python.exe" -I -B tests/WindowsSetup.py local/support
+          & "$tools/python/python.exe" -I -X utf8 -B tests/WindowsSetup.py local/support
       - name: Attest public main builds
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v4
