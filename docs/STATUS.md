@@ -33,6 +33,10 @@ script loads its check of the build tools out of the EXE, so with such an EXE it
 Unpacked tools are moved into place with up to ten seconds of patience for a virus scanner. Both as in my WRC: Rally Evolved port. `tests/test_marked_exe.py` marks the compiled start program and
 starts it on Windows, with made-up tools; the packaging job installs the real build tools with a marked copy of the finished EXE.
 
+**The setup works in folders with letters like Ł and И.** Python read and printed in the old code page of Windows, while the translator names its files in UTF-8. So some letters in the path of
+the data folder, such as a user's name, stopped the setup. All parts of the setup now use UTF-8, as in my Rumble Racing port, where a package test on Windows failed without this and passes with it.
+The package test here, `tests/WindowsSetup.py`, now also works in such a folder. A finished setup is not built anew because of this.
+
 **One whole setup** with the American disc, over an installation of 1.0.1, on a busy server and without the graphics card. Its start program was ended by force twice, while compiling and
 in the first hidden race: four seconds later nothing was running any more, and the next start went on from there. The longest silence was 90 seconds, among the vector programs. Card, keys and
 quick saves did not change. Beside the running game a second start and a second setup were refused in under two seconds, also after the start program alone had been ended; once the game was closed, the next

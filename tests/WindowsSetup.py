@@ -101,7 +101,7 @@ def check(root):
     env["PATH"] = os.pathsep.join(str(tools / sub) for sub in
                                  ("cmake/bin", "llvm-mingw/bin", "ninja", "python"))
     env["PATH"] += os.pathsep + str(Path(os.environ["SystemRoot"]) / "System32")
-    command = [sys.executable, "-I", "-B", __file__, support, root]
+    command = [sys.executable, "-I", "-X", "utf8", "-B", __file__, support, root]
     profile = profile_commands(root, support.parent / "packages")
     owner_log, waiter_log = root / "owner.log", root / "waiter.log"
     waiting = b"Another Tourist Trophy setup is still running; waiting for it"
@@ -167,7 +167,7 @@ if __name__ == "__main__":
     if os.name != "nt" or not (support / "runtime.zip").is_file():
         raise SystemExit("Pass the support directory extracted from the Windows EXE")
     if len(sys.argv) == 2:
-        with tempfile.TemporaryDirectory(prefix="TT [PAL] ") as folder:
+        with tempfile.TemporaryDirectory(prefix="TT [PAL] \u0141 \u0418 ") as folder:  # letters that the old code pages of Windows lack
             check(Path(folder).resolve())
     else:
         launch(Path(sys.argv[2]), sys.argv[3])

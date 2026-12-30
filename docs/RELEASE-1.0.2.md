@@ -10,6 +10,7 @@ Tourist Trophy (Polyphony Digital, 2006) for PlayStation 2, compiled on your com
 - **No late compiling in races:** the setup now prepares all 216 programs of the PlayStation 2's vector unit. Before, it prepared about 75, and the others were compiled while you played, which could make a new track or camera stutter. The setup takes several minutes longer for this.
 - **Faster first start:** the first picture waits only for the resolution that you use, and the others follow while the game runs. On my test computer the first start took about 13 seconds instead of about 31. Later starts take as long as before.
 - **Windows: the first setup works with the EXE from your browser.** Windows marks files that a browser saved. With such an EXE, versions 0.1.1 to 1.0.1 could stop at the build tools with a message about a "network location". You do not need to unblock the file. The setup also waits when a virus scanner holds the new build tools for a moment.
+- **Windows: the setup works in more folders.** Some letters in the path of the data folder, such as a user's name with Ł, Ж or И, could stop it.
 - **A second start is refused:** if the game is already running, the new start says so and ends. Before, it waited without a word.
 - **The setup shows how far it is,** in every long step. If you close it, nothing goes on running unseen, and the next setup goes on from there.
 

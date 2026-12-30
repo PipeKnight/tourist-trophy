@@ -252,7 +252,7 @@ def compile_runner(src, gt4, slot, compiler, jobs):
         program = program_in(game)
         shutil.copyfile(game / program, stage / program)
         progress(0.05, "Translating the game")
-        run(sys.executable, "-B", ROOT / "tools/translate.py", gt4, translator, stage, "--desktop")
+        run(sys.executable, "-X", "utf8", "-B", ROOT / "tools/translate.py", gt4, translator, stage, "--desktop")
         generated = game / "generated"
         generated.mkdir(exist_ok=True)
         for item in (stage / "generated").iterdir():
