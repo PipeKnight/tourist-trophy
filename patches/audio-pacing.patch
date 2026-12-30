@@ -1,0 +1,54 @@
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -127,6 +127,9 @@
+     }
++    // The overlap search can run ahead of the published input. Preserve
++    // its original timing for the device and frame clock across refills.
++    double pacing_ms() const {
++        return (double(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0);
++    }
+     // The emulation waits while this is true.
+-    bool full() const {
+-        return (double(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0) > pace_limit_ms_;
+-    }
++    bool full() const { return pacing_ms() > pace_limit_ms_; }
+     // The tempo now: 1 plays as made, 0.5 twice as slow.
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -385,3 +385,3 @@
+     if (!held && prime_until_ >= 0.0) {
+-        if (now >= prime_until_ || queued_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
++        if (now >= prime_until_ || pacing_ms() >= std::min(config_.pace_ms, 80.0)) prime_until_ = -1.0;
+         else {
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1680,3 +1680,3 @@
+     // Always release before the queue can reach the clock pacing ceiling.
+-    if (g_audio_start_frames && (--g_audio_start_frames == 0 || g_pipe->queued_ms() >= 135.0)) {
++    if (g_audio_start_frames && (--g_audio_start_frames == 0 || g_pipe->pacing_ms() >= 135.0)) {
+         g_audio_start_frames = 0;
+@@ -1706,3 +1706,3 @@
+         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+-        const double steer = std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
++        const double steer = std::clamp((g_pipe->pacing_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
+         const auto period = static_cast<std::uint64_t>(frequency / (ps2::g_options.pal ? 50.0 : 60.0) * (1.0 + steer));
+@@ -1718,3 +1718,3 @@
+         const double hold = audio_seconds();
+-        const double before = g_pipe->queued_ms();
++        const double before = g_pipe->pacing_ms();
+         // Linux software rendering with a slow SDL sink accumulated 263 ms
+@@ -1726,7 +1726,7 @@
+ #endif
+-        while (g_pipe->queued_ms() > ceiling && audio_seconds() - hold < 0.075) SDL_Delay(1);
++        while (g_pipe->pacing_ms() > ceiling && audio_seconds() - hold < 0.075) SDL_Delay(1);
+         const double waited = audio_seconds() - started;
+         g_pipe->note_wait(waited);
+         note_audio();
+-        if (before > ceiling && g_pipe->queued_ms() >= before) device_stopped();
++        if (before > ceiling && g_pipe->pacing_ms() >= before) device_stopped();
+         return;
+@@ -2102,3 +2102,3 @@
+     // enter this path for a slow or stalled race that can still produce sound.
+-    if (ps2::halted() && (shutdown_fade || g_pipe->queued_ms() <= length / 192.0 + 5.0)) {
++    if (ps2::halted() && (shutdown_fade || g_pipe->pacing_ms() <= length / 192.0 + 5.0)) {
+         shutdown_fade = true;

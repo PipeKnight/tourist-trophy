@@ -223,10 +223,34 @@ def verify_replay(out):
         raise RuntimeError("No substantial scene changes after Play; inspect Replay Theater for errors")
 
 
+def verify_route_card(log, *, saving=False, expected=None):
+    """Require a single session using the disposable copy, even on archived runs."""
+    starts = re.findall(r"^\[run\] started with: (.*)$", log, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    if args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != "qa.ps2":
+        raise RuntimeError("Expected one launch with --memcard qa.ps2")
+    mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", log, re.M)
+    reports = re.findall(r"^\[mc\] card use so far: (.*)$", log, re.M)
+    if mounts != ["qa.ps2"] or len(reports) != 1:
+        raise RuntimeError("Expected one mounted qa.ps2 and one card use report")
+    usage = re.fullmatch(r"(\d+) page reads, (\d+) page writes, (\d+) block erases", reports[0])
+    if not usage:
+        raise RuntimeError("Malformed card use report")
+    counts = tuple(map(int, usage.groups()))
+    if expected is not None and counts != expected:
+        raise RuntimeError(f"Expected card operations {expected}, observed {counts}")
+    reads, writes, erases = counts
+    files = re.findall(r"^\[mc\] card file written: (.*)$", log, re.M)
+    if saving:
+        if not writes or not erases or not files or set(files) != {"qa.ps2"}:
+            raise RuntimeError("Expected a save to the copied card")
+    elif not reads or writes or erases or files:
+        raise RuntimeError("Expected read-only access to the copied card")
+
+
 def verify_save(out, card):
     log = (out / "boot.log").read_text(errors="replace")
-    if not re.search(r"\[mc\] card use so far: \d+ page reads, [1-9]\d* page writes, [1-9]\d* block erases", log):
-        raise RuntimeError("The route never wrote a save")
+    verify_route_card(log, saving=True)
     original = card.read_bytes()
     current = (out / "qa.ps2").read_bytes()
     if len(current) != 528 * 16384 or current == original:
@@ -731,8 +755,7 @@ def main():
         verify_save(out, args.card)
     if read_only:
         text = (out / "boot.log").read_text(errors="replace")
-        if not re.search(r"\[mc\] card use so far: [1-9]\d* page reads, 0 page writes, 0 block erases", text):
-            raise RuntimeError("Expected read-only access to the copied card")
+        verify_route_card(text)
         if args.card.read_bytes() != (out / "qa.ps2").read_bytes():
             raise RuntimeError("Reload changed the copied card")
 

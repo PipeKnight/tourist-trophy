@@ -8,7 +8,7 @@ import wave
 
 from check_timing import interruptions, presentation_fault
 from probe import verify
-from routes import audio_events, audio_gaps, presentation_ns, timing
+from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
 
 
@@ -125,6 +125,7 @@ def movie(folder, *, software=False):
     frames = hz * 46
     pictures = frames - skipped
     verify(folder, frames, captures=False)
+    verify_route_card(log)
     expected = ("8cc1ede82cb24391c71f66ebc044e0fbec47968ab889c907ce0cca1714dba4a0" if pal else
                 "2a0374cdeb08b102b872240e7443e01ddf3af19e08486052582a9c6218f187de")
     if (f" {program} --disc " not in log or f" {video_mode(program)} " not in log or

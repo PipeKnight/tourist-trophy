@@ -64,7 +64,7 @@ def launch(root, role):
 
     desktop.run = extract_or_run
     sys.argv = [desktop.__file__, "--disc-tool", str(root / "fixture-reader"),
-                "--gt4", str(support / "gt4"), *sys.argv[4:], "--jobs", "3",
+                "--gt4", str(support / "gt4"), *sys.argv[4:], "--jobs", os.environ.get("TT_WINDOWS_JOBS", "3"),
                 "--api", "software", "--presentation", "sdl", "--frames", "10", "--no-card"]
     desktop.main()
 

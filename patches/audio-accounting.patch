@@ -1,0 +1,55 @@
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -44,3 +44,4 @@
+     double waiting() const { return static_cast<double>(head()) - position(); }
+     bool stretching() const { return stretching_; }
++    double consumed_position() const { return stretching_ ? stepped_ : double(read_); }
+     // Input frames that must lie beyond position() before every step can be made; with less, pull() may stop short while stretching.
+@@ -61,2 +62,3 @@
+     bool stretching_ = false;
++    double stepped_ = 0.0;        // input available to the last completed overlap
+     double nom_ = 0.0;            // stretching: the nominal read position
+@@ -121,3 +123,6 @@
+     // Sound waiting, in milliseconds of game time (what the title bar shows).
+-    double queued_ms() const { return (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed)) / (kRate / 1000.0); }
++    double queued_ms() const {
++        const double depth = static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed);
++        return depth > 0.0 ? depth / (kRate / 1000.0) : 0.0;
++    }
+     // The emulation waits while this is true.
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -92,3 +92,3 @@
+             cont_ = read_;
+-            nom_ = static_cast<double>(read_);
++            stepped_ = nom_ = static_cast<double>(read_);
+         } else if (tempo >= 1.0) {  // between steps: the sound goes on by itself from cont_, which is a plain copy from there
+@@ -209,3 +209,5 @@
+     cont_ = best + kHop;
+     nom_ += kHop * tempo;
++    // Audio published after this search belongs to a later step.
++    stepped_ = std::min(nom_, double(head));
+     return true;
+@@ -308,3 +310,2 @@
+     flush_.store(false, std::memory_order_relaxed);
+-    const double before = stretcher_.position();
+     stretcher_.flush();
+@@ -317,3 +318,3 @@
+     std::lock_guard<std::mutex> lock(stats_mutex_);
+-    stats_.discarded += stretcher_.position() - before;
++    stats_.discarded = stretcher_.position() - stats_.consumed;
+ }
+@@ -371,3 +372,2 @@
+     if (flush_.exchange(false, std::memory_order_relaxed)) {
+-        const double before = stretcher_.position();
+         stretcher_.flush();
+@@ -376,3 +376,3 @@
+             std::lock_guard<std::mutex> lock(stats_mutex_);
+-            stats_.discarded += stretcher_.position() - before;
++            stats_.discarded = stretcher_.position() - stats_.consumed;
+         }
+@@ -498,3 +498,3 @@
+     stats_.last = now;
+-    stats_.consumed = stretcher_.position() - stats_.discarded;
++    if (made) stats_.consumed = stretcher_.consumed_position() - stats_.discarded;
+ }

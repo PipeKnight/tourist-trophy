@@ -4,17 +4,17 @@ from pathlib import Path
 import re
 
 from PIL import Image, ImageChops, ImageStat
-from routes import TIME_TRIAL, verify_viewport
+from routes import TIME_TRIAL, verify_route_card, verify_viewport
 
 
 def compare(normal, wide):
     cycles = []
     for folder, widescreen in ((normal, False), (wide, True)):
         text = (folder / "boot.log").read_text(errors="replace")
+        verify_route_card(text, expected=(391, 0, 0))
         stop = re.search(r"\[ee\] stopped after 4800 frames, (\d+) cycles: frame limit reached", text)
         if ("--load-state" in text or re.findall(r"--press (\S+)", text) != list(TIME_TRIAL)
                 or "[pace] 4794 new pictures in 4800 refreshes" not in text
-                or "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases" not in text
                 or not stop):
             raise RuntimeError(f"Expected a cold, read-only Time Trial on the initial profile: {folder}")
         verify_viewport(folder, widescreen, False, "1280x720")

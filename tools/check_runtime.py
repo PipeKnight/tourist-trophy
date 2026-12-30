@@ -395,11 +395,14 @@ def check(work, jobs, entries=None):
         check_quick_load(runner, stage, program, env)
         check_resume_input(runner, stage, program, env)
         check_menu_audio(runner, stage, program, env)
-        resume = stage / ("audio-resume" + EXE)
-        run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
-            Path(__file__).resolve().parents[1] / "tests/Test-AudioResume.cpp",
-            source / "host/stretch.cpp", "-o", resume)
-        subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
+        sound_tests = ["Test-AudioResume.cpp"]
+        if "pacing_ms" in (source / "host/stretch.hpp").read_text(encoding="utf-8"):
+            sound_tests.append("Test-AudioAccounting.cpp")  # needs the corrected queue report, see patches/NOT-IN-ORDER.md
+        for name in sound_tests:
+            resume = stage / (Path(name).stem + EXE)
+            run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
+                Path(__file__).resolve().parents[1] / "tests" / name, source / "host/stretch.cpp", "-o", resume)
+            subprocess.run([resume], cwd=stage, env=env, check=True, timeout=30)
         for test in ("ps2eipendingtest", "ps2pacetest", "ps2pacecopytest", "ps2soundstarttest", "ps2floattest", "ps2uploadtest", "ps2formattest", "ps2frameclocktest", "ps2startsdltest"):
             subprocess.run([build / (test + EXE)], cwd=stage, env=env, check=True, timeout=30)
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],

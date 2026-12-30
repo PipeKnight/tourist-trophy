@@ -1,0 +1,49 @@
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -165,3 +165,7 @@
++    std::atomic<std::uint64_t> push_base_{0};
++    std::atomic<double> pending_push_{-1.0};
++    double request_stamp_ = -1.0;  // device thread only
++
+     // emulation thread only
+     struct Mark {
+         double alive;
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -255,10 +255,12 @@
+     wait_since_ = 0.0;
+     last_push_t_ = now;
+-    last_push_.store(now, std::memory_order_relaxed);
+     if (static_cast<double>(stretcher_.head()) - position_.load(std::memory_order_relaxed) > kDropAbove) {
+         dropped_ += frames;
+         return;
+     }
++    push_base_.store(pushed_, std::memory_order_release);
++    pending_push_.store(now, std::memory_order_release);
+     const std::size_t took = stretcher_.push(lr, frames);
++    if (took) last_push_.store(now, std::memory_order_release);
+     pushed_ += took;
+     dropped_ += frames - took;
+@@ -321,5 +323,5 @@
+ double SoundPipe::choose_tempo(double now, double waiting_ms) {
+     const double rate = rate_.load(std::memory_order_relaxed), gap = frame_gap_.load(std::memory_order_relaxed);
+-    const double last = last_push_.load(std::memory_order_relaxed);
++    const double last = request_stamp_;
+     const double deadline = scale_deadline_.load(std::memory_order_relaxed);
+     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
+@@ -405,5 +407,14 @@
+         return;
+     }
+-    const double waiting_ms = stretcher_.waiting() / (kRate / 1000.0);
++    // Retry only on forward progress. This consumer is the only
++    // thread that can free more room in the ring.
++    std::uint64_t request_head;
++    do {
++        request_head = stretcher_.head();
++        const double pending = pending_push_.load(std::memory_order_acquire);
++        const auto base = push_base_.load(std::memory_order_acquire);
++        request_stamp_ = request_head > base ? pending : last_push_.load(std::memory_order_acquire);
++    } while (request_head != stretcher_.head());
++    const double waiting_ms = (double(request_head) - stretcher_.position()) / (kRate / 1000.0);
+     const double dt = last_render_ >= 0.0 ? std::max(0.0, now - last_render_) : 0.0;
+     last_render_ = now;
