@@ -1,12 +1,12 @@
 """Cold install, warm start and damaged-cache repair in a new disposable profile."""
 import argparse
 from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
@@ -15,6 +15,7 @@ import zipfile
 from check_runtime import profile_arguments
 from desktop import EUROPE, LIB, RUNNER, USA, fingerprint, program_in, valid, video_mode
 from probe import PROGRAMS, check_compiler, check_load, compiled_batches
+from retail_clocks import Observations, check_cycles
 from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
@@ -26,8 +27,8 @@ def player_hashes(data):
             for path in ([item] if item.is_file() else item.rglob("*")) if path.is_file()}
 
 
-def check_setup_logs(start, second, reload):
-    """All three boots must come from the same cardless preparation attempt."""
+def check_setup_logs(start, second, reload, cache=None):
+    """All boots must come from the same cardless preparation attempt."""
     attempts = set()
     for phase, text in (("first track", start), ("Motegi", second), ("reload", reload)):
         commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
@@ -36,72 +37,140 @@ def check_setup_logs(start, second, reload):
         if len(commands) != 1 or len(settings) != 1 or len(workers) != 1:
             raise RuntimeError(f"Expected one setup command, environment and VU worker during {phase}")
         # The host logs argument basenames. desktop.warm uses one fresh
-        # temporary directory for the game and quick saves on all three boots.
+        # temporary directory for the game and quick saves on all boots.
         game = re.findall(r"(?:^| )--game-dir (\S+)", commands[0])
         quick = re.findall(r"(?:^| )--quick-dir (\S+)", commands[0])
-        flags = set(settings[0].split())
-        if (len(game) != 1 or game != quick or "--no-record" not in commands[0].split() or
-                not {"PS2_EE_LIVE=0", "PS2_VU_LIVE_DRAIN=1"} <= flags):
+        flags = settings[0].split()
+
+        def exact(key, value):
+            return [f for f in flags if f.startswith(key + "=")] == [key + "=" + value]
+
+        if (len(game) != 1 or game != quick or game[0].startswith("--") or
+                commands[0].split().count("--no-record") != 1 or
+                not exact("PS2_EE_LIVE", "0") or not exact("PS2_VU_LIVE_DRAIN", "1")):
             raise RuntimeError(f"Unexpected setup directories or compilation settings during {phase}")
-        if phase == "reload" and "PS2_GS=cpu" not in flags:
+        if phase == "reload" and not exact("PS2_GS", "cpu"):
             raise RuntimeError("Expected an independent CPU reload")
+        if cache is not None and (not exact("PS2_VU_LIVE", "vu") or Path(workers[0]) != cache):
+            raise RuntimeError(f"Unexpected VU worker directory during {phase}")
         attempts.add((game[0], workers[0]))
     if len(attempts) != 1:
-        raise RuntimeError("Different setup attempts or VU caches across the three boots")
+        raise RuntimeError("Different setup attempts or VU caches across the boots")
 
 
-def verify_preparation(slot):
+def check_route(text, program, frames, pictures, route):
+    """Only one cardless boot can supply the timing and coverage for a route. check_cycles compares its stop."""
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--frames") != 1 or args[-1] == "--frames" or
+            args[args.index("--frames")+1] != str(frames) or
+            "--memcard" in args or "--load-state" in args or "[mc] card in slot" in text or
+            args.count("--press") != len(route) or
+            [v for k, v in zip(args, args[1:]) if k == "--press"] != list(route) or
+            (pictures and (reports != [f"{pictures} new pictures in {frames} refreshes"] or
+                           text.count("new pictures in") != 1))):
+        raise RuntimeError(f"Unexpected {program} setup route at {frames} frames")
+
+
+def verify_preparation(slot, *, release=None, observations=None):
     """Check both v1.00 race warm-ups and the independent CPU reload in a fresh QA slot."""
     program = program_in(slot / "game")
     if program == EUROPE:
-        first = (5100, 30081093167, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
-        motegi, reload_cycles, count, total = (6900, 40697980254, 6895), 5898243, 68, 76  # before the programs of the other tracks
+        first = (5100, 5095, (*PAL_TSUKUBA, *PAL_DRIVE))
+        motegi, count, total = (6900, 6895), 68, 76
     else:
-        first = (4500, 22118473697, 4494, LAGUNA)
-        motegi, reload_cycles, count, total = (6900, 33914983086, 6894), 4915201, 69, 75
+        first = (4500, 4494, LAGUNA)
+        motegi, count, total = (6900, 6894), 69, 75
 
-    def boot(name, frames, cycles, pictures, route):
+    def boot(name, frames, pictures, route):
         text = (slot / name).read_text(encoding="utf-8", errors="replace")
-        if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
-                "--memcard" in text or "--load-state" in text or
-                re.findall(r"--press (\S+)", text) != list(route) or
-                f"[ee] stopped after {frames} frames, {cycles} cycles: frame limit reached" not in text or
-                (pictures and f"[pace] {pictures} new pictures in {frames} refreshes" not in text)):
-            raise RuntimeError(f"Unexpected {program} setup route: {slot / name}")
+        check_route(text, program, frames, pictures, route)
+        check_cycles(text, program, name, frames, release=release, observations=observations)
         return text
 
     start = boot("warm.log", *first)
     second = boot("motegi.log", *motegi, cardless_motegi(program))
-    later = boot("programs.log", 1, reload_cycles, 0, ())
-    reload = boot("reload.log", 1, reload_cycles, 0, ())
-    check_setup_logs(start, second, reload)
-    initial = [int(n) for _, n in compiled_batches(start)]
-    added = [int(n) for _, n in compiled_batches(second)]
-    rest = [int(n) for _, n in compiled_batches(later)]
+    # Up to 1.0.1 the setup compiled only the programs of its two races.
+    later = None if release and not (slot / "programs.log").is_file() else boot("programs.log", 1, 0, ())
+    reload = boot("reload.log", 1, 0, ())
+    for text in filter(None, (second, later)):
+        check_setup_logs(start, text, reload, slot / "vu")
+    initial, added, rest = ([int(n) for _, n in compiled_batches(text or "")] for text in (start, second, later))
+    if observations is not None:
+        # A new SDK can emit a different set of VU programs for the same ride.
+        # Count completed batches, then require the later processes to load
+        # those exact totals. Observation mode never grants acceptance.
+        if not initial or not added:
+            raise RuntimeError("Both preparation routes must compile vector programs")
+        count, total = sum(initial), sum(initial) + sum(added)
+    programs = total if later is None else PROGRAMS if observations is None else total + sum(rest)
     check_load(start, slot / "vu", 0)
     check_load(second, slot / "vu", len(initial), count)
-    check_load(later, slot / "vu", len(initial) + len(added), total)
-    if (sum(initial) != count or sum(added) != total - count or sum(rest) != PROGRAMS - total or
-            start.count("new vector programs compiled") != len(initial) or
-            second.count("new vector programs compiled") != len(added) or
-            later.count("new vector programs compiled") != len(rest) or
+    if later is not None:
+        check_load(later, slot / "vu", len(initial) + len(added), total)
+    if (sum(initial) != count or sum(added) != total - count or sum(rest) != programs - total or
+            any((text or "").count("new vector programs compiled") != len(batches)
+                for text, batches in ((start, initial), (second, added), (later, rest))) or
             len(initial) + len(added) + len(rest) != len(list((slot / "vu").glob(f"????????-*{LIB}"))) or
             list(slot.glob("*.ps2")) or list((slot / "game").glob("*.ps2"))):
         raise RuntimeError(f"Unexpected VU coverage or test card in {slot}")
-    check_compiler(reload, slot / "vu", False, PROGRAMS)
-    print(f"{program}: {count} + {total-count} + {PROGRAMS-total} VU programs, {PROGRAMS} reloaded without a card")
+    check_compiler(reload, slot / "vu", False, programs)
+    verify_libraries(slot)
+    if observations is not None:
+        for row, compiled, loaded in zip(observations.rows[-4:], (count, total-count, programs-total, 0),
+                                         (0, count, total, programs), strict=True):
+            row.update(compiled=compiled, loaded=loaded)
+    print(f"{program}: {count} + {total-count} + {programs-total} VU programs, {programs} reloaded without a card")
+    return count, total, programs
 
 
-def check_launch_cache(log, slot, program, count):
-    """Check each direct start against the libraries present at launch, before repair."""
+def preserve_preparation(slot, destination, observations, launchers):
+    """Keep the original logs and receipt before repair replaces them."""
+    from ps2nr_sdk import GAME, REV
+
+    source, = slot.parent.glob("src-*/.tt-backend")
+    revision = source.read_text(encoding="ascii")
+    if (source.parent.name != "src-" + revision[:12] or
+            not re.fullmatch(r"[a-f0-9]{64}-(win32|darwin|linux)", revision) or
+            (source.parent / "PIPEKNIGHT").read_text().splitlines() != [GAME, REV]):
+        raise RuntimeError("Expected the pinned ps2nr SDK")
+    rows = observations.rows[-4:]
+    if [r["route"] for r in rows] != ["warm.log", "motegi.log", "programs.log", "reload.log"]:
+        raise RuntimeError("Incomplete preparation observations")
+    payloads = {"ready.json": (slot / "ready.json").read_bytes()}
+    for row in rows:
+        name = row["route"]
+        payloads[name] = (slot / name).read_bytes()
+        text = payloads[name].decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != row["log_sha256"]:
+            raise RuntimeError(f"Preparation log changed after observation: {name}")
+    proof = dict(slot=slot.name, sdk=REV, revision=revision, observations=rows,
+                 launchers=[fingerprint(p) for p in launchers],
+                 files={k: hashlib.sha256(v).hexdigest() for k,v in payloads.items()})
+    destination.mkdir()
+    for name, data in payloads.items():
+        target = destination / name
+        target.write_bytes(data)
+        if fingerprint(target) != proof["files"][name]:
+            raise RuntimeError(f"Could not preserve {name}")
+    (destination / "evidence.json").write_text(json.dumps(proof, indent=2), encoding="utf-8")
+    print(f"Preserved setup observations in {destination}", flush=True)
+
+
+def check_launch_cache(log, slot, program, count, *, isolated=True):
+    """Verify the active libraries before another setup or launch can replace them."""
     text = log.read_text(encoding="utf-8", errors="replace")
     commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
     if len(commands) != 1:
         raise RuntimeError(f"Expected one guest launch: {log}")
     args = commands[0].split()
     pal = program == EUROPE
+    quick = ("quick-ps2nr-v13-" + program) if isolated else (program if pal else "player")
     for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
-                        ("--quick-dir", program if pal else "player"), ("--game-dir", "player")):
+                        ("--quick-dir", quick), ("--game-dir", "player")):
         if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
             raise RuntimeError(f"Expected {flag} {value}: {log}")
     loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
@@ -109,46 +178,55 @@ def check_launch_cache(log, slot, program, count):
     if len(loaded) != 1 or Path(loaded[0]) != slot / "vu":
         raise RuntimeError(f"Unexpected vector cache: {log}")
     check_compiler(text, slot / "vu", False, count)
-    # These short QA boots must only use the published warm-up libraries.
-    # A same-count substitution can disappear during the next repair.
+    verify_libraries(slot)
+    return text
+
+
+def verify_libraries(slot):
     try:
         receipt = json.loads((slot / "ready.json").read_bytes())
         actual = {"vu/" + p.name: fingerprint(p) for p in (slot / "vu").glob(f"????????-*{LIB}")}
     except (OSError, ValueError) as err:
-        raise RuntimeError(f"Cannot verify vector cache against receipt: {log}") from err
+        raise RuntimeError(f"Cannot verify vector cache against receipt: {slot}") from err
     if not isinstance(receipt, dict) or actual != {k: v for k, v in receipt.items() if k.startswith("vu/")}:
-        raise RuntimeError(f"Vector cache differs from receipt: {log}")
-    return text
+        raise RuntimeError(f"Vector cache differs from receipt: {slot}")
 
 
-def verify_session(log, program=USA):
+def verify_session(log, program=USA, *, release=None, observations=None):
     """Check the 600-refresh installed-player smoke run, including the output device."""
     text = log.read_text(encoding="utf-8", errors="replace")
-    # The command line only reports the basename. A damaged card can
-    # also cause the guest to open a different file during startup.
     card = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
     expected = log.resolve().parent.parent / card
     mounts = re.findall(r"^\[mc\] card in slot 1: (.*)$", text, re.M)
     if len(mounts) != 1 or Path(mounts[0]) != expected:
         raise RuntimeError(f"Expected exactly one mounted card at {expected}: {log}")
     usage = re.findall(r"^\[mc\] card use so far: (.*)$", text, re.M)
-    if len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0]):
+    if (len(usage) != 1 or not re.fullmatch(r"[1-9]\d* page reads, 0 page writes, 0 block erases", usage[0])
+            or "[mc] card file written:" in text):
         raise RuntimeError(f"Expected read-only card use: {log}")
     if not re.search(r"loaded [1-9]\d* compiled vector programs", text):
         raise RuntimeError(f"Expected precompiled VU libraries: {log}")
-    cycles, pictures, seconds = (3538960588, 595, 11.86) if program == EUROPE else (2949134438, 594, 9.86)
-    if (f" {program} --disc " not in text or f" {video_mode(program)} " not in text or
-            f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached" not in text or
-            f"[pace] {pictures} new pictures in 600 refreshes" not in text):
+    pictures, seconds = (595, 11.86) if program == EUROPE else (594, 9.86)
+    check_cycles(text, program, "card", 600, release=release, observations=observations)
+    starts = re.findall(r"^\[run\] started with: (.*)$", text, re.M)
+    args = starts[0].split() if len(starts) == 1 else []
+    reports = re.findall(r"^\[pace\] (\d+ new pictures in \d+ refreshes)\b", text, re.M)
+    if (args[1:3] != [program, "--disc"] or args.count("--disc") != 1 or "--load-state" in args or
+            [a for a in args if a in ("--ntsc", "--pal")] != [video_mode(program)] or
+            args.count("--frames") != 1 or args[-1] == "--frames" or args[args.index("--frames")+1] != "600" or
+            args.count("--no-record") != 1 or "--press" in args or
+            args.count("--memcard") != 1 or args[-1] == "--memcard" or args[args.index("--memcard")+1] != card or
+            reports != [f"{pictures} new pictures in 600 refreshes"]):
         raise RuntimeError(f"Unexpected game progress on the reference card: {log}")
-    audio = re.search(r"the device got ([\d.]+) s of sound in ([\d.]+) s; the queue ran dry "
-                      r"(\d+) times .*?, (\d+) samples dropped", text)
-    playback = re.search(r"\[audio\] stretching: ([\d.]+) s of game sound played as ([\d.]+) s", text)
-    if (not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
+    audio = re.search(r"^\[audio\] the device got (\d+\.\d+) s of sound in (\d+\.\d+) s; the queue ran dry "
+                      r"0 times \(about 0\.00 s of silence in between\), 0 samples dropped$", text, re.M)
+    playback = re.search(r"^\[audio\] stretching: (\d+\.\d+) s of game sound played as (\d+\.\d+) s(?:, |$)", text, re.M)
+    if (text.count("[audio] the device got ") != 1 or text.count("[audio] stretching:") != 1 or
+            not audio or abs(float(audio[1]) - seconds) > 0.02 or float(audio[2]) <= 0 or
             not playback or not seconds - 0.27 <= float(playback[1]) <= seconds + 0.02 or
             float(playback[2]) < seconds - 0.27 or
             "[audio] discarded" in text or
-            int(audio[3]) or int(audio[4]) or "device stopped consuming" in text or "took no sound" in text):
+            "device stopped consuming" in text or "took no sound" in text):
         raise RuntimeError(f"Missing, interrupted or incomplete device audio: {log}")
     print(f"{pictures} pictures; {audio[1]} s queued, {playback[1]} s played as {playback[2]} s "
           f"in {audio[2]} s, no underruns or drops")
@@ -238,7 +316,10 @@ def main():
                         help="stop the first compilation and require recovery in the same profile")
     parser.add_argument("--concurrent", action="store_true",
                         help="race both Windows installers during tool installation and game preparation")
+    parser.add_argument("--observe-clocks", action="store_true",
+                        help="report v13 stop counts during installation and repair; always exit nonzero")
     args = parser.parse_args()
+    observations = Observations() if args.observe_clocks else None
     root = Path(tempfile.mkdtemp(prefix="TT [QA] ", dir=args.work.resolve()))
     print(root, flush=True)
     data = root / "player"
@@ -287,7 +368,7 @@ def main():
             if not before_logs < after_logs or len(after_logs) != len(before_logs) + 1:
                 raise RuntimeError(f"Expected exactly one new session during {name}")
             session, = after_logs - before_logs
-            boot = check_launch_cache(session, slot, program, PROGRAMS)
+            boot = check_launch_cache(session, slot, program, coverage[-1])
             if "--quick-start" in options and (
                     "PS2_PREWARM_STANDARD=0" not in boot or "[gpu] prepared 2x programs" in boot):
                 raise RuntimeError("The installed player ignored --quick-start")
@@ -301,29 +382,8 @@ def main():
         simultaneous_bootstrap((installed, portable), root, data, actions["--prepare"])
         check_player("concurrent tool installation")
     if args.interrupt:
-        # Only the child created here and its own build processes. Wait for
-        # Ninja's first EE unit, not an arbitrary time after starting setup.
-        with (root / "interrupted.log").open("wb", buffering=0) as stream, subprocess.Popen(
-                command(installed, "--prepare"), cwd=root, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=os.name != "nt") as child:
-            for line in child.stdout:
-                stream.write(line)
-                if b"Building CXX object" in line and b"unit_" in line:
-                    if os.name == "nt":
-                        # Clang workers can exit between taskkill's enumeration
-                        # and termination. Check the launcher and pipe instead
-                        # of failing on an already-exited grandchild (128).
-                        result = subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)])
-                        if result.returncode not in (0, 128):
-                            result.check_returncode()
-                    else:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    break
-            else:
-                raise RuntimeError("Did not reach compilation of the game")
-            if child.wait(timeout=60) == 0:
-                raise RuntimeError("Expected an interrupted process")
-            stream.write(child.communicate(timeout=60)[0])
+        from interrupt_setup import interrupt
+        interrupt(command(installed, "--prepare"), root)
         if list(setup.glob("*/ready.json")):
             raise RuntimeError("Interrupted preparation published a ready marker")
         check_player("interruption")
@@ -344,7 +404,9 @@ def main():
     slot = receipt.parent
     if program_in(slot / "game") != program:
         raise RuntimeError("The installed edition does not match the requested test")
-    verify_preparation(slot)
+    coverage = verify_preparation(slot, observations=observations)
+    if observations is not None:
+        preserve_preparation(slot, root / "initial-setup", observations, (portable, args.archive))
     sessions = []
     before = receipt.stat().st_mtime_ns
     for exe, name, options in [(portable, "warm", ("--prepare",)),
@@ -367,12 +429,19 @@ def main():
     invoke(portable, "repair", "--prepare")
     if not valid(slot) or fingerprint(unit) != inventory[unit.relative_to(slot).as_posix()]:
         raise RuntimeError("Repair did not restore the manifest")
-    verify_preparation(slot)
+    repaired = verify_preparation(slot, observations=observations)
+    if observations is not None:
+        preserve_preparation(slot, root / "repaired-setup", observations, (portable, args.archive))
+    if repaired != coverage:
+        raise RuntimeError(f"Different VU coverage after repair: {coverage} vs {repaired}")
     invoke(portable, "relaunch", "--direct", "--frames", "600", "--controls", "classic")
     if len(sessions) != 2 or set((data / "logs").glob("*.log")) != set(sessions):
         raise RuntimeError("Expected only the direct and post-repair sessions")
     for log in sessions:
-        verify_session(log, program)
+        verify_session(log, program, observations=observations)
+    if observations is not None:
+        observations.finish(program, {("warm.log", 5100 if args.pal else 4500): 2, ("motegi.log", 6900): 2,
+                                      ("programs.log", 1): 2, ("reload.log", 1): 2, ("card", 600): 2})
 
 
 if __name__ == "__main__":

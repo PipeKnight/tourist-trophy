@@ -554,6 +554,12 @@ def setup_locked(args):
         return slot, compiler
 
 
+def quick_directory(data, program):
+    # Public v12 and ps2nr v12 have incompatible SIO2 and SPU2 layouts.
+    # F8 and the 20-save pruning pass both select files across all versions.
+    return data / ("quick-ps2nr-v13-" + program)
+
+
 def play(args, slot, compiler):
     data = args.data_dir
     (data / "logs").mkdir(parents=True, exist_ok=True)
@@ -568,7 +574,7 @@ def play(args, slot, compiler):
     if args.presentation == "sdl":
         env["PS2_SDL_RENDERER"] = "1"
     program = program_in(slot / "game")
-    quick = data / program if program == EUROPE else data
+    quick = quick_directory(data, program)
     quick.mkdir(exist_ok=True)
     # Keep region-specific quick states apart, but share keys and wheel calibration.
     env["PS2_KEYS"] = str(data / "keys.ini")

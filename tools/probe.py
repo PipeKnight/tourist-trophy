@@ -12,15 +12,20 @@ from pathlib import Path
 LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
 
 
+# The vector programs of a finished setup: both discs hold the same vector code, and the setup compiles every program in it.
+PROGRAMS = 216
+
+
 def compiled_batches(log):
-    """Return (elapsed time, count) only for complete successful VU reports."""
+    """Count only complete successful reports, including the optional timing detail."""
     return re.findall(r"^\[vu-live \+(\d+(?:\.\d+)?)s\] ([1-9]\d*) new vector programs "
-                      r"compiled in \d+(?:\.\d+)? s(?: \([^\r\n]*\))?, switched in\r?\n",
+                      r"compiled in \d+(?:\.\d+)? s(?: \(\d+ with jump targets; "
+                      r"generate \d+(?:\.\d+)?, compile \d+(?:\.\d+)?, link \d+(?:\.\d+)?\))?, switched in\r?\n",
                       log, re.M | re.ASCII)
 
 
 def check_load(log, cache, files, programs=None):
-    """A fresh process can load its vector cache only once, before compiling."""
+    """Registration happens once, before the compiler starts."""
     load = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] loaded ([1-9]\d*) compiled vector programs "
                      r"from ([1-9]\d*) files in ([^\r\n]+)\r?\n", log, re.M | re.ASCII)
     if (log.count("compiled vector programs from") != int(files > 0) or
@@ -28,19 +33,18 @@ def check_load(log, cache, files, programs=None):
         raise RuntimeError(f"Unexpected vector cache load report: {cache}")
     if programs is not None and (not load or int(load[1]) != programs):
         raise RuntimeError(f"Expected all {programs} cold programs on reload: {cache}")
+    worker = re.search(r"^\[vu-live \+\d+(?:\.\d+)?s\] compiling vector programs [^\r\n]+, into "
+                       r"([^\r\n]+)\r?\n", log, re.M | re.ASCII)
+    if log.count("] compiling vector programs ") != int(worker is not None):
+        raise RuntimeError(f"Malformed or repeated vector worker report: {cache}")
+    if worker and "new vector programs compiled" in log[:worker.start()]:
+        raise RuntimeError(f"Vector compilation preceded the worker: {cache}")
     if load:
-        # vu_live registers the libraries before starting its worker. Compare
-        # paths within this process so a moved installation can still be audited.
-        worker = re.search(r"^\[vu-live [^\]\r\n]+\] compiling vector programs [^\r\n]+", log, re.M)
         if ((worker and worker.start() < load.start()) or
                 log.find("new vector programs compiled", 0, load.start()) != -1):
             raise RuntimeError(f"Vector compilation preceded the cache load: {cache}")
-        if worker and not worker[0].endswith(", into " + load[3]):
+        if worker and worker[1] != load[3]:
             raise RuntimeError(f"Different vector load and compilation directories: {cache}")
-
-
-# The vector programs of a finished setup: both discs hold the same vector code, and the setup compiles every program in it.
-PROGRAMS = 216
 
 
 def check_compiler(log, cache, cold, expected_programs=None, *, expanding_from=None):

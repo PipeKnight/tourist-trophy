@@ -22,7 +22,7 @@ LAUNCH = ROOT / "packaging"
 ART = ROOT / "store-art"
 # The tools that run on the player's computer: desktop.py and everything it imports or starts.
 TOOLS = tuple(f"tools/{name}.py" for name in
-              ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "probe", "translate"))
+              ("desktop", "together", "backend", "build", "picture_format", "vectors", "routes", "field_audio", "probe", "translate"))
 
 
 # The setup script takes its check of the build tools out of the EXE, as bytes: .NET refuses to load a file by its path when

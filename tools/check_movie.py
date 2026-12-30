@@ -7,9 +7,14 @@ import re
 import wave
 
 from check_timing import interruptions, presentation_fault
+from field_audio import movie_positions
 from probe import verify
 from routes import audio_events, audio_gaps, presentation_ns, timing, verify_route_card
 from translate import EUROPE, USA, video_mode
+
+
+# Add a digest only after separate retail captures of the ps2nr build agree.
+V13_MOVIES = {}
 
 
 def check_presenter(log, stats, pictures, software):
@@ -74,7 +79,7 @@ def device_silence(mixed, heard):
                 resumed_frame=(start + extra) // 4, matching_suffix_frames=(len(mixed) - start) // 4)
 
 
-def audio_alignment(chip, mixed, anchors, hz):
+def audio_alignment(chip, mixed, anchors, hz, *, positions=None):
     """Separate sample changes from a clock slip between two PCM matches."""
     # WSOLA can select the natural continuation for every hop even when
     # the runtime reports stretching. Compare the actual shared prefix.
@@ -82,7 +87,8 @@ def audio_alignment(chip, mixed, anchors, hz):
     for a, b in zip(anchors, anchors[1:]):
         # A missing anchor can span several guest seconds. Positions come
         # from exact stereo sample indices converted to ms at 48 kHz.
-        guest = (b[0] - a[0]) * (48000 // hz)
+        # NTSC fields of ps2nr have no whole number of samples: use the measured byte positions.
+        guest = (positions[b[0]] - positions[a[0]]) // 4 if positions else (b[0] - a[0]) * (48000 // hz)
         mix = round(b[2] * 48) - round(a[2] * 48)
         heard = round(b[3] * 48) - round(a[3] * 48)
         intervals.append(dict(previous_frame=a[0], frame=b[0], mix_extra_frames=mix-guest,
@@ -118,7 +124,7 @@ def marker_drift(path, anchors, frames, hz, *, samples=None):
     return drift_metrics(timed, hz)
 
 
-def movie(folder, *, software=False):
+def movie(folder, *, software=False, legacy=False):
     log = (folder / "boot.log").read_text(errors="replace")
     pal = f" {EUROPE} --disc " in log
     program, hz, skipped = (EUROPE, 50, 5) if pal else (USA, 60, 6)
@@ -149,32 +155,36 @@ def movie(folder, *, software=False):
         with wave.open(str(folder / f"{tap}.wav")) as wav:
             taps.append(wav.readframes(wav.getnframes()))
     chip, mixed, heard = taps
-    # 800 stereo frames per NTSC refresh, 960 for PAL. The SPU2 starts after boot and
-    # emits batches of 32. Use differences, not an absolute scan-out time.
+    if legacy:
+        positions = {n: len(chip) - (frames-n)*(48000//hz)*4 for n in range(10*hz, frames, hz)}
+    else:
+        with (folder / "pushes.txt").open() as events:
+            positions = movie_positions(events, chip, pal=pal)
+        expected = V13_MOVIES.get(program)
     anchors = []
-    for frame in range(10 * hz, frames, hz):
-        offset = len(chip) - (frames - frame) * (48000 // hz) * 4
+    for frame, offset in positions.items():
         snippet = chip[offset:offset+512*4]
         if len(snippet) != 512*4 or len(set(snippet)) < 32:
             continue
-        positions = [tap.find(snippet) for tap in (mixed, heard)]
+        matches = [tap.find(snippet) for tap in (mixed, heard)]
         if any(pos < 0 or pos % 4 or tap.find(snippet, pos+1) >= 0
-               for tap, pos in zip((mixed, heard), positions)):
+               for tap, pos in zip((mixed, heard), matches)):
             continue
-        anchors.append((frame, clock[frame], *(pos / 192 for pos in positions)))
+        anchors.append((frame, clock[frame], *(pos / 192 for pos in matches)))
     if len(anchors) < 30 or anchors[-1][0] - anchors[0][0] < 30 * hz:
         raise RuntimeError("Insufficient unique, sample-exact audio matches across 30 seconds")
     span, drift = drift_metrics(anchors, hz)
     print(f"{len(anchors)} exact PCM anchors, frame {anchors[0][0]} to {anchors[-1][0]}, "
           f"device vs frame-clock drift range {span:.3f} ms")
-    alignment = audio_alignment(chip, mixed, anchors, hz)
+    alignment = audio_alignment(chip, mixed, anchors, hz, positions=None if legacy else positions)
     if stats["underruns"] == 1 and not stats["shutdown_s"]:
         silence = device_silence(mixed, heard)
         if silence:
             alignment["device_silence"] = silence
             print("Single silent interval in device output (zero-based stereo frames):", silence)
     report = {"anchors_frame_wall_mixed_heard_ms": anchors, "range_ms": span, "timing": stats,
-              "audio_alignment": alignment}
+              "field_rate": hz if legacy or pal else 60000/1001, "chip_offset_bytes": positions,
+              "expected_chip_sha256": expected, "audio_alignment": alignment}
     print(f"Chip/mix identical prefix: {alignment['matching_prefix_frames']} of "
           f"{alignment['compared_frames']} shared stereo frames; "
           f"{len(alignment['sample_shifts'])} anchor intervals with sample shifts")
@@ -182,7 +192,8 @@ def movie(folder, *, software=False):
     # counter just before FrameLog and records absolute times to 1 us.
     # The two observations need not coincide, especially during a stall.
     if (folder / "pushes.txt").is_file():
-        marker_span, crossing = marker_drift(folder / "pushes.txt", anchors, frames, hz, samples=len(chip)//4)
+        marker_span, crossing = marker_drift(folder / "pushes.txt", anchors, frames, hz,
+                                             samples=len(chip)//4 if legacy else None)
         report["marker_range_ms"] = marker_span
         if crossing:
             report["marker_first_drift"] = crossing
@@ -207,6 +218,10 @@ def movie(folder, *, software=False):
         report["present_range_ms"] = round((max(offsets) - min(offsets)) / 3_000_000, 3)
         print(f"Device vs presentation return drift range {report['present_range_ms']:.3f} ms")
     (folder / "movie.json").write_text(json.dumps(report, indent=2) + "\n")
+    if expected is None:
+        raise RuntimeError(f"Unverified v13 opening movie for {program}: {stats['chip_sha256']}; see movie.json")
+    if not legacy and len(anchors) != 36:
+        raise RuntimeError("Missing one or more v13 movie landmarks; see movie.json")
     if drift or interruptions(stats) or stats["chip_sha256"] != expected:
         raise RuntimeError("Boot or playback fault; see movie.json for anchors and session totals")
 
@@ -215,5 +230,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--software", action="store_true", help="require CPU GS and one SDL return per picture")
-    args = parser.parse_args()
-    movie(args.folder, software=args.software)
+    parser.add_argument("--legacy", action="store_true", help="check an archived capture of a version with the old engine")
+    movie(**vars(parser.parse_args()))

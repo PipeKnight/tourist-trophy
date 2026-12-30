@@ -29,6 +29,8 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       TT_WINDOWS_JOBS: "3"
+      CARGO_BUILD_JOBS: "2"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
     steps:
       - uses: actions/checkout@v7
       - name: Check out ps2nr game SDK

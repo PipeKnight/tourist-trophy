@@ -13,6 +13,7 @@ import tempfile
 import time
 
 from probe import check_compiler
+from field_audio import race_reference, verify_race
 from translate import EUROPE, USA, fingerprint, program_in
 
 
@@ -34,6 +35,10 @@ CONTINUOUS_PCM = {
     "wheel": "c1ef151662d7781174c9fe2aa89efb2ffb47b67753eb77b01be3e864afa3c9b4",
     "tsukuba": "eef307b347549b828847f23ce38f5769db2c874d5010a5c92713412103d668e2",
 }
+
+# Populate only after independent retail runs agree on the absolute cycles and digest.
+# Matching a restore to its own uninterrupted run is a separate comparison.
+V13_RIDES = {}
 
 
 def checkpoint_version(state):
@@ -155,8 +160,7 @@ def main():
         route = ["--route", "idle", *presses(PAL_DRIVE)]
         first, last, cycles, height = 4290, 5090, 30022110767, 512
     else:
-        recording = laguna_recording(args.state, args.input)
-        route = ["--replay", recording]
+        route = ["--replay", laguna_recording(args.state, args.input)]
         first, last, cycles, height = 4050, 4590, 22560841697, 448
     frames = last - first
     version = checkpoint_version(args.state)
@@ -183,12 +187,21 @@ def main():
         trials.extend((i+1, "warm", case) for case in (reversed(matrix) if i % 2 else matrix))
     # Replay latched values: the SDL script is sampled asynchronously in threaded play.
     _, reference_audio, raster, decode = WORKLOADS[args.input]
-    if version >= 12:
+    output_failures = []
+    if version == 12:
         reference_audio = CONTINUOUS_PCM[args.input]
+    elif version == 13:
+        if args.state.name != "checkpoint.state":
+            p.error("Use checkpoint.state alongside the uninterrupted v13 chip recording and push log")
+        recording = race_reference(args.state.parent, first, last, pal)
+        cycles = recording[0]
+        reference_audio = hashlib.sha256(recording[1]).hexdigest()
+        print(f"Measured v13 {args.input}: {cycles} cycles, PCM {reference_audio}", flush=True)
+        if (cycles, reference_audio) != V13_RIDES.get(args.input):
+            output_failures.append(f"Unverified absolute v13 reference for {args.input}")
     columns = None
     built = {}
     interrupted_runs = []
-    output_failures = []
     for number, phase, (device, api, presenter, mode, sampling, quick) in trials:
         run = f"{number}-{device}-{api}-{presenter}-{mode}-{sampling}-{phase}"
         if quick:
@@ -271,6 +284,8 @@ def main():
             raise RuntimeError(f"High resolution timer active during fallback test: {out}")
         if stats["chip_sha256"] != reference_audio:
             raise RuntimeError(f"Different guest sound at matched input: {out}")
+        if version == 13:
+            verify_race(out, recording, first, last, window=True)
         if (stats["presenter"] != ("SDL" if presenter == "sdl" else "WebGPU") or
                 stats["pictures"] != frames or stats["intervals"] != frames - 1 or
                 (phase != "cold" and stats["interpreted"])):
@@ -300,7 +315,7 @@ def main():
                 writer.writeheader()
             writer.writerow(record)
     if output_failures:
-        print("Presentation failures:\n" + "\n".join(output_failures))
+        print("Output or reference failures:\n" + "\n".join(output_failures))
     if interrupted_runs:
         print("Continuity failures:\n" + "\n".join(interrupted_runs))
     if output_failures or (args.require_continuity and interrupted_runs):

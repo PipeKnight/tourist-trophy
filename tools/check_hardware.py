@@ -8,19 +8,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import wave
 
 from check_install import verify_preparation
-from check_timing import CONTINUOUS_PCM, WORKLOADS, check_adapter, check_geometry, checkpoint_version, laguna_recording
+from check_timing import WORKLOADS, check_adapter, check_geometry, checkpoint_version, laguna_recording
 from desktop import EUROPE, RUNNER, environment, fingerprint, program_in, valid
+from field_audio import race_reference, verify_race
 from probe import PROGRAMS, check_compiler
 from routes import PAL_DRIVE, presses
 
 
 def check_reference(out, first, last, workload):
     log = (out / "boot.log").read_text(errors="replace")
-    # Headless Tsukuba is silent about absent cards. The windowed US
-    # route prints --memcard as a usage hint, outside the command line.
+    # Windowed runs print --memcard in a usage hint outside the command line.
     commands = re.findall(r"^\[run\] started with: (.+)$", log, re.M)
     if (len(commands) != 1 or "--memcard" in commands[0].split() or
             "[mc] card in slot" in log or "[mc] card use" in log or any(out.rglob("*.ps2")) or
@@ -28,24 +27,15 @@ def check_reference(out, first, last, workload):
         raise RuntimeError("Expected a cardless race checkpoint")
     if not re.search(r"\[gpu\] .*dispatches: .* decode [1-9]\d*", log):
         raise RuntimeError("Expected texture predecode on the continuous ride")
-    if checkpoint_version(out / "checkpoint.state") != 12:
-        raise RuntimeError("The installed build did not save a v12 checkpoint")
-    count = (last - first) * (960 if workload == "tsukuba" else 800)
-    check_audio(out, count, workload, continuous=True)
-    print(f"Continuous ride: {count} matched stereo frames. Inspect the ride in {out}", flush=True)
+    if checkpoint_version(out / "checkpoint.state") != 13:
+        raise RuntimeError("The installed build did not save a ps2nr v13 checkpoint")
+    cycles, tail, lengths = race_reference(out, first, last, workload == "tsukuba")
+    print(f"Continuous {workload}: {cycles} cycles, {len(tail)//4} stereo frames, "
+          f"SHA-256 {hashlib.sha256(tail).hexdigest()}. Inspect the ride in {out}", flush=True)
+    return cycles, tail, lengths
 
 
-def check_audio(out, count, workload, *, continuous=False):
-    with wave.open(str(out / "chip.wav")) as audio:
-        if ((audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2) or
-                (audio.getnframes() <= count if continuous else audio.getnframes() != count)):
-            raise RuntimeError(f"Unexpected audio format or duration: {out}")
-        audio.setpos(audio.getnframes() - count)
-        if hashlib.sha256(audio.readframes(count)).hexdigest() != CONTINUOUS_PCM[workload]:
-            raise RuntimeError(f"Guest audio differs from the race reference: {out}")
-
-
-def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload):
+def verify_restore(stage, reference, runner, disc, env, api, adapter, first, last, step, workload, recording):
     """Compare direct sampling after reload with uninterrupted predecoded gameplay."""
     pal = workload == "tsukuba"
     state = reference / "checkpoint.state"
@@ -71,7 +61,7 @@ def verify_restore(stage, reference, runner, disc, env, api, adapter, first, las
         name = f"frame_{frame:05d}.ppm"
         if fingerprint(reference / name) != fingerprint(out / name):
             raise RuntimeError(f"Restored direct-sampling image differs: {out / name}")
-    check_audio(out, (last - first) * (960 if pal else 800), workload)
+    verify_race(out, recording, first, last, window=False)
     print(f"Restored direct sampling matched {len(frames)} images and all guest audio", flush=True)
 
 
@@ -114,7 +104,7 @@ def main():
     # the same timed button presses as the no-card setup route.
     command = [sys.executable, "-B", Path(__file__).with_name("routes.py"), runner, args.disc, stage,
                "--desktop", "--route", track, "--save", str(first), "--frames", str(last),
-               "--every", str(step), "--cache", stage / "vu", "--capture-audio"]
+               "--every", str(step), "--cache", stage / "vu", "--capture-audio", "--window"]
     if not pal:
         # Laguna retains a console clock reading in the RAM slice checked at
         # frame 4110. Recreate the original checkpoint at guest second 67.
@@ -124,9 +114,9 @@ def main():
     log = (out / "boot.log").read_text(errors="replace")
     print(check_adapter(log, args.api, args.adapter))
     check_compiler(log, stage / "vu", False, PROGRAMS)
-    check_reference(out, first, last, workload)
+    recording = check_reference(out, first, last, workload)
     verify_restore(stage, out, runner, args.disc, env, args.api, args.adapter,
-                   first, last, step, workload)
+                   first, last, step, workload, recording)
     result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("check_timing.py"),
                              runner, args.disc, stage, out / "checkpoint.state", slot / "vu",
                              "--input", workload, "--adapter", args.adapter, "--apis", args.api,

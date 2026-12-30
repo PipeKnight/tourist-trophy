@@ -16,6 +16,9 @@ from tools.probe import PROGRAMS
 from tools import check_motegi, check_movie, check_quick_saves, check_upgrade
 from tools.check_timing import checkpoint_version, laguna_recording
 from tools.routes import audio_gaps, diagnostic_frames, presentation, timing, verify_route_card, verify_save
+from check_install import preserve_preparation, verify_preparation
+from retail_clocks import Observations, V13_CYCLES, check_cycles
+from routes import LAGUNA, PAL_DRIVE, PAL_TSUKUBA, cardless_motegi
 
 
 class PackageEntries(unittest.TestCase):
@@ -29,7 +32,7 @@ class PackageEntries(unittest.TestCase):
                     (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 3538960588, 595, "11.86")):
                 mounted = f"[mc] card in slot 1: {data / card}\n"
                 reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
-                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card}\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card} --frames 600 --no-record\n"
                         f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
                         f"{mounted}[pace] {pictures} new pictures in 600 refreshes\n"
                         f"[ee] stopped after 600 frames, {cycles} cycles: frame limit reached\n"
@@ -37,20 +40,20 @@ class PackageEntries(unittest.TestCase):
                         "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
                         f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
                 log.write_text(text, encoding="utf-8")
-                verify_session(log, program)
+                verify_session(log, program, release="0.1")
                 other = "TouristTrophy.ps2" if program == desktop.EUROPE else "TouristTrophy-PAL.ps2"
                 for bad in ("", mounted*2, mounted.replace(card, other),
                             mounted.replace(str(data), str(data.parent / "other")),
                             mounted.replace(".ps2", ".fresh.ps2"), mounted.rstrip()+" (new, unformatted)\n"):
                     log.write_text(text.replace(mounted, bad), encoding="utf-8")
                     with self.subTest(program=program, mount=bad), self.assertRaisesRegex(RuntimeError, "mounted card"):
-                        verify_session(log, program)
+                        verify_session(log, program, release="0.1")
                 for usage in ("", reads*2, reads.replace("391", "0"),
                               reads+reads.replace("0 page writes", "1 page writes"),
                               reads.replace("0 block erases", "1 block erases")+reads):
                     log.write_text(text.replace(reads, usage), encoding="utf-8")
                     with self.subTest(program=program, usage=usage), self.assertRaisesRegex(RuntimeError, "read-only"):
-                        verify_session(log, program)
+                        verify_session(log, program, release="0.1")
 
     def test_windows_install_commands(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"
@@ -95,6 +98,215 @@ class PackageEntries(unittest.TestCase):
                 flag: [flag, "--disc", str(disc), "--data-dir", str(data), "--setup-dir", f"{data}/cache/setup"]
                 for flag in ("--prepare", "--direct")})
 
+    def test_setup_evidence_survives_repair(self):
+        import ps2nr_sdk as sdk
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / ("src-" + "a"*12)
+            source.mkdir()
+            (source / ".tt-backend").write_text("a"*64 + "-linux")
+            (source / "PIPEKNIGHT").write_text(f"{sdk.GAME}\n{sdk.REV}\n")
+            path = source / "test.cpp"
+            path.write_bytes(b"fixture")
+            slot = root / "slot"
+            slot.mkdir()
+            receipt = slot / "ready.json"
+            receipt.write_bytes(b"{}")
+            capture = Observations()
+            if True:
+                for stage in ("initial", "repaired"):
+                    for name in ("warm.log", "motegi.log", "programs.log", "reload.log"):
+                        log = slot / name
+                        log.write_bytes(stage.encode() + b"\r\n")
+                        capture.record(log.read_text(), desktop.USA, name, 1, 7)
+                    preserve_preparation(slot, root / stage, capture, (path, receipt))
+                    with self.assertRaises(FileExistsError):
+                        preserve_preparation(slot, root / stage, capture, (path, receipt))
+                    receipt.write_bytes(b'{"new": 1}')
+                self.assertEqual((root / "initial/ready.json").read_bytes(), b"{}")
+                self.assertEqual((root / "initial/reload.log").read_bytes(), b"initial\r\n")
+                proof = json.loads((root / "repaired/evidence.json").read_text())
+                self.assertEqual(proof["observations"], capture.rows[4:])
+                self.assertEqual(proof["files"]["reload.log"], desktop.fingerprint(log))
+                log.write_bytes(b"changed")
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    preserve_preparation(slot, root / "bad", capture, (path,))
+                (source / "PIPEKNIGHT").write_text(f"{sdk.GAME}\n{chr(48)*40}\n")
+                with self.assertRaisesRegex(RuntimeError, "pinned"):
+                    preserve_preparation(slot, root / "bad", capture, (path,))
+                self.assertFalse((root / "bad").exists())
+
+    def test_clock_observations(self):
+        for program, first, inputs, count, total in (
+                (desktop.USA, 4500, LAGUNA, 69, 75),
+                (desktop.EUROPE, 5100, (*PAL_TSUKUBA, *PAL_DRIVE), 68, 76)):
+            with self.subTest(program=program), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(V13_CYCLES, {}, clear=True):
+                slot = Path(tmp)
+                (slot / "game").mkdir()
+                (slot / "game" / program).touch()
+                vu = slot / "vu"
+                vu.mkdir()
+                for n in (1, 2, 3):
+                    (vu / f"0000000{n}-batch{desktop.LIB}").write_bytes(b"fixture")
+                (slot / "ready.json").write_text(json.dumps({
+                    "vu/" + p.name: desktop.fingerprint(p) for p in vu.iterdir()}))
+                for name, frames, route, loaded, built, files in (
+                        ("warm.log", first, inputs, 0, count, 0),
+                        ("motegi.log", 6900, cardless_motegi(program), count, total-count, 1),
+                        ("programs.log", 1, (), total, PROGRAMS-total, 2),
+                        ("reload.log", 1, (), PROGRAMS, 0, 3)):
+                    cmd = f"ps2run {program} --disc test.iso {desktop.video_mode(program)} --frames {frames}"
+                    cmd += " --game-dir tmp123 --quick-dir tmp123 --no-record"
+                    text = f"[run] started with: {cmd}" + "".join(f" --press {x}" for x in route) + "\n"
+                    text += "[env] PS2_ variables set: PS2_EE_LIVE=0 PS2_VU_LIVE_DRAIN=1 PS2_VU_LIVE=vu PS2_GS=cpu\n"
+                    if loaded:
+                        text += (f"[vu-live +0.2s] loaded {loaded} compiled vector programs "
+                                  f"from {files} files in {vu}\n")
+                    text += f"[vu-live +0.2s] compiling vector programs with clang, into {vu}\n"
+                    if built:
+                        text += (f"[vu-live +0.3s] {built} new vector programs compiled in 0.1 s, switched in\n"
+                                 f"[pace] {frames-(6 if program==desktop.USA else 5)} new pictures in {frames} refreshes\n")
+                    text += f"[ee] stopped after {frames} frames, {frames*7} cycles: frame limit reached\n"
+                    (slot / name).write_text(text)
+                capture = Observations()
+                expected = {("warm.log", first):2, ("motegi.log", 6900):2, ("programs.log", 1):2, ("reload.log", 1):2}
+                self.assertEqual(verify_preparation(slot, observations=capture), (count, total, PROGRAMS))
+                self.assertEqual([(r["compiled"], r["loaded"]) for r in capture.rows],
+                                 [(count, 0), (total-count, count), (PROGRAMS-total, total), (0, PROGRAMS)])
+                with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                    capture.finish(program, expected)
+                verify_preparation(slot, observations=capture)
+                with self.assertRaises(SystemExit) as end:
+                    capture.finish(program, expected)
+                self.assertEqual(end.exception.code, 3)
+                self.assertFalse(V13_CYCLES)
+                capture.rows[-1]["loaded"] += 1
+                with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                    capture.finish(program, expected)
+                capture.rows[-1]["loaded"] -= 1
+                warm, second, later, reload = [slot / name for name in ("warm.log", "motegi.log", "programs.log", "reload.log")]
+                originals = {p: p.read_bytes() for p in (warm, second, later, reload)}
+                try:
+                    warm.write_text(warm.read_text().replace(f"{count} new", f"{count+3} new"))
+                    with self.assertRaisesRegex(RuntimeError, "cold programs"):
+                        verify_preparation(slot, observations=Observations())
+                    second.write_text(second.read_text().replace(f"loaded {count} ", f"loaded {count+3} "))
+                    with self.assertRaisesRegex(RuntimeError, "cold programs"):
+                        verify_preparation(slot, observations=Observations())
+                    later.write_text(later.read_text().replace(f"loaded {total} ", f"loaded {total+3} "))
+                    with self.assertRaisesRegex(RuntimeError, "cold programs"):
+                        verify_preparation(slot, observations=Observations())
+                    reload.write_text(reload.read_text().replace(f"loaded {PROGRAMS} ", f"loaded {PROGRAMS+3} "))
+                    self.assertEqual(verify_preparation(slot, observations=Observations()), (count+3, total+3, PROGRAMS+3))
+                    with patch.dict(V13_CYCLES, {(program, route, frames):frames*7 for route, frames in expected}):
+                        with self.assertRaises(RuntimeError):
+                            verify_preparation(slot)
+                    second.write_text("".join(line for line in second.read_text().splitlines(True)
+                                              if "new vector programs" not in line))
+                    with self.assertRaisesRegex(RuntimeError, "Both preparation routes"):
+                        verify_preparation(slot, observations=Observations())
+                finally:
+                    for p, content in originals.items():
+                        p.write_bytes(content)
+                with self.assertRaisesRegex(RuntimeError, "Unverified"):
+                    verify_preparation(slot)
+                capture.rows[-1]["cycles"] += 1
+                with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                    capture.finish(program, expected)
+                with self.assertRaisesRegex(ValueError, "released"):
+                    check_cycles(text, program, "reload.log", 1, release="0.1", observations=capture)
+                V13_CYCLES[program,"reload.log",1] = 8
+                with self.assertRaisesRegex(RuntimeError, "Unexpected"):
+                    verify_preparation(slot, observations=Observations())
+                V13_CYCLES.clear()
+                for library in vu.iterdir():
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        verify_preparation(slot, observations=Observations())
+                    library.write_bytes(b"fixture")
+                for name in ("warm.log", "motegi.log", "programs.log", "reload.log"):
+                    report = slot / name
+                    good = report.read_text()
+                    report.unlink()
+                    with self.assertRaises(FileNotFoundError):
+                        verify_preparation(slot, observations=Observations())
+                    corrupt = [good.replace("--frames", "--pal --frames"),
+                               good.replace("tmp123", "tmp321"),
+                               good.replace("--quick-dir tmp123", "--quick-dir other"),
+                               good.replace("--no-record", "--memcard other.ps2"),
+                               good.replace("PS2_EE_LIVE=0", "PS2_EE_LIVE=1"),
+                               good.replace("PS2_VU_LIVE_DRAIN=1", "PS2_VU_LIVE_DRAIN=1 PS2_VU_LIVE_DRAIN=0"),
+                               good.replace("into ", "into wrong-"),
+                               good+"[mc] card in slot 1: other.ps2\n"]
+                    if name == "programs.log":
+                        corrupt.append(good+"[vu-live +0.3s] 2 new vector programs compiled in 0.1 s\n")
+                    elif name != "reload.log":
+                        corrupt += [good+"[pace] 1 new pictures in 2 refreshes\n",
+                                    good.replace("--press", "--other", 1) + "--press " + inputs[0] + "\n",
+                                    good+"[vu-live +0.3s] 2 new vector programs compiled in 0.1 s\n",
+                                    good.replace("0.1 s, switched in", "broken, switched in")]
+                    else:
+                        corrupt.append(good.replace("PS2_GS=cpu", "PS2_GS=gpu"))
+                    if name != "warm.log":
+                        loaded, = [s for s in good.splitlines() if "compiled vector programs from" in s]
+                        corrupt += [good+loaded+"\n", good.replace(str(vu), "other"),
+                                    good.replace(loaded+"\n", "") + loaded+"\n"]
+                    for bad in corrupt:
+                        report.write_text(bad)
+                        with self.assertRaises(RuntimeError):
+                            verify_preparation(slot, observations=Observations())
+                    report.write_text(good)
+                for bad in (text*2, text.replace("--frames 1","--frames 2"),
+                            text.replace("--disc","--disc test.iso --disc"),
+                            text.replace("--disc","--load-state newest --disc"),
+                            text.replace("frame limit reached","dispatch miss")):
+                    (slot / "reload.log").write_text(bad)
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        verify_preparation(slot, observations=Observations())
+
+    def test_installed_session(self):
+        with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp, patch.dict(V13_CYCLES, {}, clear=True):
+            data = Path(tmp).resolve() / "player"
+            log = data / "logs/session.log"
+            log.parent.mkdir(parents=True)
+            for program, card, mode, pictures, seconds in (
+                    (desktop.USA, "TouristTrophy.ps2", "--ntsc", 594, "9.86"),
+                    (desktop.EUROPE, "TouristTrophy-PAL.ps2", "--pal", 595, "11.86")):
+                V13_CYCLES[program,"card",600] = 123456
+                mount = f"[mc] card in slot 1: {data / card}\n"
+                reads = "[mc] card use so far: 391 page reads, 0 page writes, 0 block erases\n"
+                text = (f"[run] started with: ps2run {program} --disc test.iso {mode} --memcard {card} --frames 600 --no-record\n"
+                        f"[vu-live +0.0s] loaded {76 if program == desktop.EUROPE else 75} compiled vector programs from 1 files in vu\n"
+                        f"{mount}[pace] {pictures} new pictures in 600 refreshes\n"
+                        "[ee] stopped after 600 frames, 123456 cycles: frame limit reached\n"
+                        f"{reads}[audio] the device got {seconds} s of sound in {seconds} s; "
+                        "the queue ran dry 0 times (about 0.00 s of silence in between), 0 samples dropped\n"
+                        f"[audio] stretching: {seconds} s of game sound played as {seconds} s\n")
+                log.write_text(text, encoding="utf-8")
+                verify_session(log, program)
+                with self.assertRaises(RuntimeError):
+                    verify_session(log, program, release="0.1")
+                lines = text.splitlines(keepends=True)
+                for bad in (text + mount, text.replace(mount, mount.replace(card,"other.ps2")),
+                            text.replace(mount, mount.replace(str(data),str(data.parent))),
+                            text + reads.replace("0 page writes","1 page writes"),
+                            text + f"[mc] card file written: {data / card}\n",
+                            text + lines[0], text.replace(mode, "--ntsc --pal"),
+                             text.replace(mode, mode + " --load-state newest"),
+                             text.replace("--frames 600", "--frames 599"),
+                             text.replace("--frames 600", "--frames 600 --frames 600"),
+                             text.replace("--no-record", "--press 400:cross:12"),
+                            text.replace("--memcard " + card, "--memcard other.ps2"),
+                            text + lines[3].replace("600 refreshes", "599 refreshes"),
+                            text + lines[4].replace("600 frames", "599 frames"),
+                            text + lines[-2].replace("dry 0 times", "dry 1 times"),
+                            text + lines[-1].replace(seconds, "0.01"),
+                            text.replace("0.00 s of silence", "0.25 s of silence")):
+                    log.write_text(bad, encoding="utf-8")
+                    with self.subTest(program=program, report=bad), self.assertRaises((RuntimeError, ValueError)):
+                        verify_session(log, program)
+
     def test_upgrade_checks_regional_paths_and_complete_cache(self):
         with tempfile.TemporaryDirectory(prefix="TT [archive] ") as tmp:
             slot = Path(tmp)
@@ -117,9 +329,11 @@ class PackageEntries(unittest.TestCase):
             library.write_bytes(b"fixture")
             (slot / "ready.json").write_text(json.dumps({"vu/" + library.name: desktop.fingerprint(library)}))
             log = slot / "session.log"
-            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500\n"
-                    "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
-                    "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
+            warm = (f"[run] started with: ps2run {desktop.USA} --disc test.iso --ntsc --frames 4500"
+                + "".join(f" --press {x}" for x in LAGUNA) + "\n"
+                "[vu-live +8.2s] 69 new vector programs compiled in 3.0 s, switched in\n"
+                "[pace] 4494 new pictures in 4500 refreshes\n"
+                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached\n")
             (slot / "warm.log").write_text(warm)
             for program, count, card, quick in (
                     (desktop.USA, 69, "TouristTrophy.ps2", "player"),
@@ -127,6 +341,7 @@ class PackageEntries(unittest.TestCase):
                     (desktop.EUROPE, 76, "TouristTrophy-PAL.ps2", desktop.EUROPE),
                     (desktop.USA, PROGRAMS, "TouristTrophy.ps2", "player"),
                     (desktop.EUROPE, PROGRAMS, "TouristTrophy-PAL.ps2", desktop.EUROPE)):
+                release = "0.1" if count == 69 else "1.0"
                 if count == PROGRAMS:
                     owner = f"Verified reuse of {count} compiled vector programs\n"
                     wait = "progress 0.00 Another Tourist Trophy setup is still running; waiting for it\n"
@@ -147,31 +362,66 @@ class PackageEntries(unittest.TestCase):
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
-                    check_upgrade.verify_launch(log, slot, program)
-                    verify.assert_called_once_with(log, program)
+                    check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                    verify.assert_called_once_with(log, program, release=release)
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        check_upgrade.verify_launch(log, slot, program)  # the own folders of a build with ps2nr
                     if count == 69:
                         for broken in (warm.replace("3.0 s", "error"), warm.replace("switched in", "failed"),
-                                       warm.replace("4500 frames", "4400 frames"), warm.replace("69 new", "68 new")):
+                                       warm.replace("4500 frames", "4400 frames"), warm.replace("69 new", "68 new"),
+                                       warm.replace("4494 new", "4493 new"), warm.replace("--press", "--other", 1)):
                             (slot / "warm.log").write_text(broken)
-                            with self.assertRaises(RuntimeError):
-                                check_upgrade.verify_launch(log, slot, program)
+                            with self.assertRaises((RuntimeError, ValueError)):
+                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
                         (slot / "warm.log").write_text(warm)
                     else:
                         for name in ("reload.log", "motegi.log"):
                             (slot / name).unlink()
                             with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
-                                check_upgrade.verify_launch(log, slot, program)
+                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
                             (slot / name).touch()
                     for bad in (command.replace(card, "other.ps2") + loaded,
                                 command.replace("--quick-dir " + quick, "--quick-dir wrong") + loaded,
                                 command.replace("--game-dir player", "--game-dir tmp1") + loaded,
                                 command + command + loaded,
                                 command.rstrip() + " --memcard other.ps2\n" + loaded,
-                                command + loaded * 2, command + loaded.replace(str(cache), "elsewhere"),
+                                command * 2 + loaded, command + loaded * 2,
+                                command + loaded.replace(str(cache), "elsewhere"),
                                 command + loaded.replace(f"loaded {count}", "loaded 68")):
                         log.write_text(bad, encoding="utf-8")
                         with self.assertRaises(RuntimeError):
-                            check_upgrade.verify_launch(log, slot, program)
+                            check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                    log.write_text(command + loaded, encoding="utf-8")
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                    library.write_bytes(b"fixture")
+                    with self.assertRaises(ValueError):
+                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=True)
+                    if count == 69:
+                        for bad in (warm.replace("--ntsc", "--pal"), warm.replace("4500", "4499", 1),
+                                    warm + warm.splitlines()[0] + "\n", warm + warm.splitlines()[-1] + "\n"):
+                            (slot / "warm.log").write_text(bad)
+                            with self.assertRaises((RuntimeError, ValueError)):
+                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                        (slot / "warm.log").write_text(warm)
+                        with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
+                            check_upgrade.verify_launch(log, slot, program, isolated=False)
+                        continue
+                    check_upgrade.verify_launch(log, slot, program, isolated=False)
+                    verify.assert_called_with(log, program, release=None)
+                    isolated = f"quick-ps2nr-v13-{program}"
+                    self.assertEqual(desktop.quick_directory(slot, program), slot / isolated)
+                    log.write_text(command.replace(f"--quick-dir {quick}", f"--quick-dir {isolated}") + loaded,
+                                   encoding="utf-8")
+                    check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    verify.assert_called_with(log, program, release=None)
+                    library.write_bytes(b"changed")
+                    with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
+                        check_upgrade.verify_launch(log, slot, program, isolated=True)
+                    library.write_bytes(b"fixture")
+                    with self.assertRaises(RuntimeError):
+                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
 
     def test_archive_launch_arguments(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"

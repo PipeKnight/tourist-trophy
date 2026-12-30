@@ -6,28 +6,35 @@ import tempfile
 import time
 
 from desktop import EUROPE, fingerprint, program_in, valid
-from check_install import check_launch_cache, player_hashes, verify_preparation, verify_session
+from check_install import check_launch_cache, check_route, player_hashes, verify_preparation, verify_session
 from probe import PROGRAMS, check_compiler
+from retail_clocks import RELEASED, check_cycles
+from routes import LAGUNA
 
 
-def verify_launch(log, slot, program):
-    """A read-only boot can succeed with the wrong card or a partially loaded cache."""
+def verify_launch(log, slot, program, *, release=None, isolated=True):
+    """A read-only boot can succeed with the wrong card or a partially loaded cache.
+
+    release: a key of retail_clocks.RELEASED, or None for a build with ps2nr. isolated: it has its own quick save folders."""
+    if release and isolated:
+        raise ValueError("The released versions share the public quick save folders")
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
     # Up to 1.0.1 the setup compiled only the programs of its two races.
     count = PROGRAMS if (slot / "programs.log").is_file() else 76 if pal else 75
     motegi = (slot / "motegi.log").is_file()
     reload = (slot / "reload.log").is_file()
-    if not pal and not motegi and not reload:
+    if release == "0.1" and not pal and not motegi and not reload:
         warm = (slot / "warm.log").read_text(encoding="utf-8", errors="replace")
         count, _ = check_compiler(warm, slot / "vu", True)
-        if (count != 69 or f" {program} --disc " not in warm or
-                "[ee] stopped after 4500 frames, 22118473697 cycles: frame limit reached" not in warm):
+        check_route(warm, program, 4500, 4494, LAGUNA)
+        check_cycles(warm, program, "warm.log", 4500, release=release)
+        if count != 69:
             raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
-    check_launch_cache(log, slot, program, count)
-    verify_session(log, program)
+    check_launch_cache(log, slot, program, count, isolated=isolated)
+    verify_session(log, program, release=release)
 
 
 def main():
@@ -39,6 +46,8 @@ def main():
     parser.add_argument("--api", default="auto")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--previous-slot", help="existing setup slot name when the profile has multiple builds")
+    parser.add_argument("--previous-build", choices=(*RELEASED, "ps2nr", "ps2nr-shared"), default="1.0",
+                        help="version of the previous package; ps2nr-shared still used the public quick save folders")
     reuse = parser.add_mutually_exclusive_group()
     reuse.add_argument("--reuse", action="store_true",
                        help="require a packaging-only update to reuse the existing installation")
@@ -94,9 +103,11 @@ def main():
             log, = added
             # A later preparation or launch can change the set of libraries.
             # Capture failures now, but still exercise rollback and forward.
+            build = args.previous_build if name in ("before", "rollback") else "ps2nr"
             try:
-                verify_launch(log, expected.parent, program)
-            except RuntimeError as error:
+                verify_launch(log, expected.parent, program, release=build if build in RELEASED else None,
+                              isolated=build == "ps2nr")
+            except (RuntimeError, ValueError) as error:
                 failures.append(f"{name}: {error}")
         print(f"{name}: {time.monotonic()-start:.1f}s, {len(protected)} hashes intact", flush=True)
 
@@ -119,6 +130,7 @@ def main():
     run(args.candidate, "forward", new)
     if set(setup.glob("*/ready.json")) != expected or not all(valid(s.parent) for s in expected):
         raise RuntimeError("Unexpected or invalid setup slots after rollback and forward")
+    # Always exercise rollback and forward even if e.g. an audio sink stalled.
     if failures:
         raise RuntimeError("Upgrade launch checks failed:\n" + "\n".join(failures))
     print(f"Upgrade and rollback passed: {old.parent.name} -> {new.parent.name}")

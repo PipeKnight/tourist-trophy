@@ -31,6 +31,9 @@ COMMON = {*TOOLS, "LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runti
 def sources(payload):
     with zipfile.ZipFile(io.BytesIO(payload)) as runtime:
         names = runtime.namelist()
+        for name, digest in ps2nr_sdk.SOUND_SOURCES.items():
+            if hashlib.sha256(runtime.read(name)).hexdigest() != digest:
+                raise RuntimeError(f"Wrong v13 sound state implementation: {name}")
         if len(set(names)) != len(names) or not {"CMakeLists.txt", "LICENSE", "runtime/src/ipu/ipu.cpp",
                                                 "PIPEKNIGHT", "host/rcheevos-LICENSE.txt",
                                                 "host/main.cpp", "host/window.cpp"} <= set(names):

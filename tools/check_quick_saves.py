@@ -11,17 +11,29 @@ import sys
 import tempfile
 import wave
 
-from check_timing import check_adapter
-from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, valid, video_mode
+from check_timing import check_adapter, checkpoint_version
+from desktop import EUROPE, RUNNER, USA, environment, fingerprint, program_in, quick_directory, valid, video_mode
+from field_audio import chip as pcm, field_offsets, quick_pcm, verify_quick
 from probe import PROGRAMS, check_capture_times, check_compiler, verify
+from retail_clocks import check_cycles
 from routes import matches_device, presentation
 
 
-def pcm(folder, name="chip"):
-    with wave.open(str(folder / f"{name}.wav")) as audio:
-        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
-            raise RuntimeError(f"Unexpected audio format: {folder}/{name}.wav")
-        return audio.readframes(audio.getnframes())
+def verify_chip(folder, action, start, pal):
+    """Measure batch positions once on the continuous run, before comparing each load."""
+    before = folder.parent / "save"
+    reference = pcm(before)
+    with (before / "pushes.txt").open() as events:
+        offsets = field_offsets(events, reference, first=0, last=600)
+    if action == "save":
+        quick_pcm(reference, offsets, start=start, pal=pal)
+        print("Stereo frames through save, F8 and end:", *(offsets[n] // 4 for n in (start, 480, 600)))
+    elif action == "load":
+        verify_quick(reference, offsets, pcm(folder), start=start, pal=pal, action=action)
+    else:
+        with (folder / "pushes.txt").open() as events:
+            verify_quick(reference, offsets, pcm(folder), start=start, pal=pal, action=action, events=events)
+    return offsets
 
 
 def check_taps(folder, log, *, require_handoff=False):
@@ -94,7 +106,7 @@ def refresh_sequence(action, start):
     return frames
 
 
-def check_trace(out, log, action, start, samples, *, captures=None):
+def check_trace(out, log, action, start, samples, *, captures=None, offsets=None):
     """Verify both frame sequences, including the repeated section after a successful load."""
     frames = refresh_sequence(action, start)
     with (out / "frames.txt").open() as stream:
@@ -124,7 +136,9 @@ def check_trace(out, log, action, start, samples, *, captures=None):
                 raise RuntimeError(f"Trailing audio trace event: {line}")
             target = frames[index]
             if size == "100000":
-                expected = regular if target > first_audio else initial if target == first_audio else 0
+                # ps2nr: NTSC fields alternate between 25 and 26 batches. Compare with the measured continuous run.
+                expected = ((offsets[target] - offsets[target-1]) // 128 if offsets else
+                            regular if target > first_audio else initial if target == first_audio else 0)
                 if int(frame) != target or blocks != expected:
                     raise RuntimeError(f"Bad audio trace at refresh {index+1}: frame {frame}, "
                                        f"{blocks} pushes; expected frame {target}, {expected} pushes")
@@ -225,23 +239,23 @@ def main(argv=None, *, before_launch=None):
     compiler = shutil.which(os.environ.get("CXX", "clang++"))
     if not compiler:
         parser.error("Add the runner's Clang++ to PATH")
-    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300, 2949134438),
-                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360, 3538960588)}
-    for program, (slot, _, card, _, _) in editions.items():
+    editions = {USA: (args.usa_slot, args.usa_disc, args.usa_card, 300),
+                EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360)}
+    for program, (slot, _, card, _) in editions.items():
         if not valid(slot) or program_in(slot / "game") != program:
             parser.error(f"Expected a verified {program} slot")
         temp = root / program
         shutil.copytree(slot / "vu", temp / "vu", ignore=shutil.ignore_patterns("work-*"))
-        quick = data / program if program == EUROPE else data
+        quick = quick_directory(data, program)
         quick.mkdir(exist_ok=True)
         name = "TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2"
         shutil.copyfile(card, data / name)
         protected[data / name] = fingerprint(card)
 
     def run(program, action):
-        slot, disc, _, start, cycles = editions[program]
+        slot, disc, _, start = editions[program]
         temp = root / program
-        quick = data / program if program == EUROPE else data
+        quick = quick_directory(data, program)
         card = data / ("TouristTrophy-PAL.ps2" if program == EUROPE else "TouristTrophy.ps2")
         out = temp / action
         out.mkdir()
@@ -252,10 +266,9 @@ def main(argv=None, *, before_launch=None):
         env.update(PS2_SCALE="1", PS2_PREWARM_STANDARD="0", PS2_NO_LOG_COPY="1",
                    PS2_KEYS=str(keys), PS2_DUMP_AUDIO="chip.wav", PS2_NO_BEEP="1")
         if action != "load":
-            env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav")
+            env.update(PS2_AUDIO_DUMP="mixed.wav", PS2_AUDIO_HEARD="heard.wav", PS2_AUDIO_PUSHLOG="pushes.txt")
             if args.trace:
-                env.update(PS2_FRAME_LOG="frames.txt", PS2_AUDIO_PUSHLOG="pushes.txt",
-                           PS2_PRESENT_TRACE="presents.txt")
+                env.update(PS2_FRAME_LOG="frames.txt", PS2_PRESENT_TRACE="presents.txt")
         if args.trace and (args.api != "software" or args.require_capture_timing):
             env["PS2_READBACK_LOG"] = "1"
         if action == "rollback":
@@ -313,11 +326,11 @@ def main(argv=None, *, before_launch=None):
             if uploads != int(action == "load"):
                 raise RuntimeError(f"Unexpected startup submissions during {action}: {out}")
         check_compiler(log, temp / "vu", False, PROGRAMS)
-        state, = ((data / program if program == EUROPE else data) / "states").glob("quick_*.state")
+        state, = (quick_directory(data, program) / "states").glob("quick_*.state")
         snapshot = state.with_suffix(".state.ps2")
         frame = int(re.search(r"_f(\d+)\.state$", state.name)[1])
-        if (frame != start or fingerprint(snapshot) != protected[card] or
-                f"[ee] stopped after 600 frames, {cycles} cycles:" not in log):
+        check_cycles(log, program, "card", 600)
+        if frame != start or checkpoint_version(state) != 13 or fingerprint(snapshot) != protected[card]:
             raise RuntimeError(f"Incorrect quick state, card or game progress: {out}")
         if action == "save":
             if f"[state] quick save {state}" not in log or "the quick menu closes (Quick save)" not in log:
@@ -342,23 +355,11 @@ def main(argv=None, *, before_launch=None):
                     if fingerprint(out / image) != fingerprint(before / image):
                         raise RuntimeError(f"Different picture after quick load: {out / image}")
 
-            count = (600 - frame) * (960 if program == EUROPE else 800)
-
-            reference = pcm(before)
-            expected = reference[-4 * count:]
-            if len(expected) != 4 * count or not any(expected):
-                raise RuntimeError(f"Missing guest audio before quick load: {before}")
-            if action in ("rewind", "threaded"):
-                # The dump also contains the uninterrupted play up to the menu.
-                expected = reference[:-4 * 120 * (960 if program == EUROPE else 800)] + expected
-            elif action == "rollback":
-                expected = reference
-            if pcm(out) != expected:
-                raise RuntimeError(f"Different guest audio after quick load: {out}")
+        offsets = verify_chip(out, action, start, program == EUROPE)
         if action != "load":
             with wave.open(str(out / "chip.wav")) as audio:
                 if args.trace:
-                    check_trace(out, log, action, start, audio.getnframes(), captures=captures)
+                    check_trace(out, log, action, start, audio.getnframes(), captures=captures, offsets=offsets)
                 check_audio(log, action, audio.getnframes())
             check_taps(out, log, require_handoff=args.require_menu_hold and action in ("save", "rewind"))
         for path, digest in protected.items():

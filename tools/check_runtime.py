@@ -131,34 +131,47 @@ def check_window_cache(runner, stage, program, env):
     print("Threaded SDL: VU caller and JR target reused without interpretation")
 
 
-def check_quick_load(runner, stage, program, env):
+def check_quick_load(runner, stage, program, env, *, sound_record):
     """Prove that a rewind repeats four refreshes and a failed load repeats none."""
     for mode, cycles in (("--ntsc", ntsc_cycles(10)), ("--pal", 10 * PAL_FIELD)):
         quick = stage / mode[2:]
         quick.mkdir()
-        for damaged in (False, True):
+        cases = [("save", None), ("iop", "state section mismatch at iop")]
+        if sound_record:
+            cases[1:1] = [("legacy", None), ("flag", "invalid SPU2 block flag")]
+        for case, reason in cases:
+            if case != "save":
+                with state.open("wb") as stream:
+                    stream.write(original[:-576] if case == "legacy" else original)
+                    if reason:
+                        stream.seek(-568 if case == "flag" else original.rindex(b"iop\0\0\0\0\0"),
+                                    os.SEEK_END if case == "flag" else os.SEEK_SET)
+                        stream.write(b"X")
             window = dict(env, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
                           PS2_SDL_RENDERER="1", PS2_IOP_LIVE="0",
-                          PS2_TEST_KEYS="7:load" if damaged else "3:save,7:load")
+                          PS2_TEST_KEYS="3:save,7:load" if case == "save" else "7:load")
             result = subprocess.run([runner, program.name, "--window", mode, "--frames", "10",
                                      "--no-record", "--game-dir", quick, "--quick-dir", quick],
                                     cwd=stage, env=window, timeout=60, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT)
             log = result.stdout.decode(errors="replace")
-            marker = ("[state] quick load failed: state section mismatch at iop" if damaged
-                      else "[state] quick load ")
-            if (result.returncode or marker not in log or "[peek] 00101000: 00005AA5" not in log or
+            marker = f"[state] quick load failed: {reason}" if reason else "[state] quick load "
+            if (result.returncode or marker not in log or (not reason and "(frame 3)" not in log) or
+                    "[peek] 00101000: 00005AA5" not in log or
                     f"[ee] stopped after 10 frames, {cycles} cycles:" not in log or
-                    f"in {10 if damaged else 14} refreshes" not in log):
-                raise RuntimeError(f"Quick load regression ({mode}, damaged={damaged}): {log[-4000:]}")
-            if not damaged:
+                    f"in {10 if reason else 14} refreshes" not in log):
+                raise RuntimeError(f"Quick load regression ({mode}, {case}): {log[-4000:]}")
+            if case == "save":
                 state, = (quick / "states").glob("quick_*.state")
-                with state.open("r+b") as stream:
-                    if stream.read(12) != b"PS2STATE" + struct.pack("<I", 13):
-                        raise RuntimeError("Unexpected quick save version")
-                    stream.seek(stream.read().rindex(b"iop\0\0\0\0\0") + 12)
-                    stream.write(b"X")
+                original = state.read_bytes()
+                end = b"end" + bytes(5)
+                if original[:12] != b"PS2STATE" + struct.pack("<I", 13) or original[-8:] != end:
+                    raise RuntimeError("Unexpected quick save version or end")
+                if (original[-584:-568] == end + b"ttspu01\0") != sound_record:
+                    raise RuntimeError("Expected the optional v13 sound record after the original end tag")
     print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
+    print("Both regions loaded legacy v13 and rejected a damaged SPU2 flag with rollback" if sound_record else
+          "The engine keeps no sound flags in a quick save, see patches/NOT-IN-ORDER.md")
 
 
 def check_resume_input(runner, stage, program, env):
@@ -297,10 +310,10 @@ def check_entries(stage, disc, jobs, entries):
         log = session.read_text(errors="replace")
         check_compiler(log, slot / "vu", False, SYNTHETIC)
         cycles = 10 * PAL_FIELD if program == desktop.EUROPE else ntsc_cycles(10)
-        # The runner quotes basenames containing spaces on the [run] line.
-        quick = program if program == desktop.EUROPE else f'"{data.name}"'
+        quick = "quick-ps2nr-v13-" + program
         if ("Reusing verified EE build and warmed VU cache" not in result or
                 f" {program} --disc " not in log or f" --quick-dir {quick} " not in log or
+                not (data / quick).is_dir() or f' --game-dir "{data.name}" ' not in log or
                 f" files in {slot / 'vu'}\n" not in log or
                 f"[ee] stopped after 10 frames, {cycles} cycles: frame limit reached" not in log or
                 "[window] presenting through SDL" not in log or list(data.rglob("*.ps2")) or
@@ -392,7 +405,8 @@ def check(work, jobs, entries=None):
             check_picture(runner, stage, program, env, "--ntsc", 448, auto)
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
         check_window_cache(runner, stage, program, env)
-        check_quick_load(runner, stage, program, env)
+        check_quick_load(runner, stage, program, env,
+                         sound_record="ttspu01" in (source / "runtime/src/iop/spu2.cpp").read_text(encoding="utf-8"))
         check_resume_input(runner, stage, program, env)
         check_menu_audio(runner, stage, program, env)
         sound_tests = ["Test-AudioResume.cpp"]

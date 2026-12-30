@@ -15,6 +15,7 @@ import tempfile
 import wave
 
 from probe import verify
+from field_audio import measured_audio
 from translate import EUROPE, program_in, video_mode
 
 
@@ -505,29 +506,27 @@ def timing(out):
     return stats
 
 
-def verify_music(out, frames, hz=60):
-    """Play the second library entry, then use Stop. Work backwards from the last vblank."""
-    with wave.open(str(out / "chip.wav")) as audio:
-        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
-            raise RuntimeError("Unexpected Music Theater audio format")
-        def second(frame):
-            audio.setpos(audio.getnframes() - (frames - frame) * (48000 // hz))
-            samples = array.array("h", audio.readframes(48000))
-            if len(samples) != 96000:
-                raise RuntimeError("Truncated Music Theater audio")
-            return samples
+def verify_music(out, frames, *, pal):
+    """Use actual VBlank positions for the quiet windows and 12 consecutive seconds of sound."""
+    data, offsets = measured_audio(out, first=0, last=frames, pal=pal, active_from=3120)
 
-        for frame in (3120, 3180, 4320, 4380):
-            if max(map(abs, second(frame))) > 8:
-                raise RuntimeError(f"Expected a quiet music player at {frame}")
-        levels = []
-        for frame in range(3360, 3360 + 12 * hz, hz):
-            samples = second(frame)
-            left, right = samples[::2], samples[1::2]
-            rms = [math.sqrt(sum(v*v for v in channel) / len(channel)) for channel in (left, right)]
-            if min(rms) < 100 or left == right:
-                raise RuntimeError(f"Missing stereo music at {frame}")
-            levels.extend(rms)
+    def second(start):
+        samples = array.array("h", data[start:start+48000*4])
+        if len(samples) != 96000:
+            raise RuntimeError("Truncated Music Theater audio")
+        return samples
+
+    for frame in (3120, 3180, 4320, 4380):
+        if max(map(abs, second(offsets[frame]))) > 8:
+            raise RuntimeError(f"Expected a quiet music player at {frame}")
+    levels = []
+    for index in range(12):
+        samples = second(offsets[3360]+index*48000*4)
+        left, right = samples[::2], samples[1::2]
+        rms = [math.sqrt(sum(v*v for v in channel) / len(channel)) for channel in (left, right)]
+        if min(rms) < 100 or left == right:
+            raise RuntimeError(f"Missing stereo music at second {index+1}")
+        levels.extend(rms)
     print(f"Music Theater: quiet before/after, 12 s stereo, RMS {min(levels):.1f}–{max(levels):.1f}")
 
 
@@ -607,7 +606,7 @@ def main():
     if args.route != "idle" and bool(args.card) != (args.route not in no_card):
         parser.error(f"Provide --card for all routes except {' and '.join(no_card)}; optional for idle")
     virtual = args.triggers or args.wheel or args.classic
-    args.window |= args.timed or virtual or args.fullscreen or args.check_viewport
+    args.window |= args.timed or virtual or args.fullscreen or args.check_viewport or args.route == "music"
     if (args.window or args.cache) and not args.desktop:
         parser.error("Use --desktop for SDL and VU cache tests")
     if virtual and args.route != track:
@@ -724,6 +723,8 @@ def main():
         command.extend(["--frame-every", str(args.every), "--frames-dir", "."])
         if args.capture_audio or args.route == "music":
             env["PS2_DUMP_AUDIO"] = "chip.wav"
+            if args.window:
+                env["PS2_AUDIO_PUSHLOG"] = "pushes.txt"
     with (out / "boot.log").open("wb") as log:
         subprocess.run(command, stdin=subprocess.DEVNULL, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                        check=True, timeout=args.timeout)
@@ -742,7 +743,7 @@ def main():
     if args.timed:
         (out / "timing.json").write_text(json.dumps(timing(out), indent=2) + "\n")
     if args.route == "music" and frames >= 4560:
-        verify_music(out, frames, 50 if pal else 60)
+        verify_music(out, frames, pal=pal)
     if args.check_viewport:
         verify_viewport(out, args.widescreen, args.fullscreen, env.get("PS2_WINDOW_SIZE"))
     if args.save and not (out / "checkpoint.state").stat().st_size:

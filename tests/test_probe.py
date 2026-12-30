@@ -63,7 +63,8 @@ class BootChecks(unittest.TestCase):
                 "(4 with jump targets; generate 1.1, compile 71.2, link 2.6), switched in\r\n")
         self.assertEqual(check_compiler(line, self.folder, True), (4, 1733.9))
         for bad in (line.replace("75.1 s", "error"), line.replace("1733.9", "1.2.3"),
-                    line.replace("4 new", "0 new"), line[:-1], line + line):
+                    line.replace("4 new", "0 new"), line[:-1], line + line,
+                    line.replace("link 2.6", "link failed")):
             with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "incomplete vector compilation"):
                 check_compiler(bad, self.folder, True)
         loaded = "[vu-live +0.0s] loaded 4 compiled vector programs from 1 files in vu\r\n"
@@ -105,9 +106,10 @@ class BootChecks(unittest.TestCase):
         self.assertEqual(count, 6)
         worker = "[vu-live +0.0s] compiling vector programs the build does not know with clang++, into vu\r\n"
         check_compiler(loaded + worker + added, self.folder, False, 69, expanding_from=previous)
-        for bad in (added + loaded, worker + loaded + added,
+        for bad in (added + loaded, worker + loaded + added, loaded + added + worker,
+                    loaded + worker + worker + added, loaded + worker.replace("+0.0s", "+x") + added,
                     loaded + worker.replace("into vu", "into other/vu") + added):
-            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "preceded|directories"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "preceded|directories|worker"):
                 check_compiler(bad, self.folder, False, 69, expanding_from=previous)
         with self.assertRaises(RuntimeError):
             check_compiler(loaded, self.folder, False, 69, expanding_from=previous)
