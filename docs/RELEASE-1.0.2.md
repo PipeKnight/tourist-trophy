@@ -46,7 +46,19 @@ For a wide picture, choose 16:9 under "Picture format" in RecompLauncher or laun
 
 I test with programs that press the buttons, on Linux with an NVIDIA card.
 
-**Shortly before the finished files, with the same code:**
+**With the finished files:**
+
+- **Updating from 1.0.1, both discs:** the setup passes, also after an interruption, and memory card, keys and quick saves stay unchanged.
+- **The Windows program,** under Wine on Linux and without a graphics card: a whole setup with the American disc in a folder named "José Ł Ж", then a start of 300 pictures.
+
+**With files built the same day, which differ only in how the setup starts Python:**
+
+- **Races:** the start of a race in Laguna Seca (American disc) and Tsukuba (European disc) shows the same 91 and 85 pictures as 1.0.1, with exactly the same sound.
+- **Quick saves:** a save made with an earlier version loads with F8, with both discs. After loading, pictures and sound go on exactly as without it.
+- **Settings:** one start with every choice of every setting that RecompLauncher offers, with the American disc.
+- **The window's format,** on a simulated screen: it is wide with the new setting, and it follows the option in the game without it.
+
+**Shortly before that, with the same code of the game:**
 
 - **16:9:** a time trial and a ride on another bike with mirrors show the same pictures as with 16:9 set in the game. Without the setting the pictures are those of 1.0.1, with both discs. I looked at the menus and at two players, and the proportions are right.
 - **Quick saves:** an older 4:3 race looks as before when it is loaded with 16:9 on, with both discs. Back in the menu the picture is wide again (American disc).
@@ -58,7 +70,6 @@ I test with programs that press the buttons, on Linux with an NVIDIA card.
 
 **With 1.0.1:**
 
-- **Settings:** one start with every choice of every setting that RecompLauncher offered, with the American disc.
 - **The start on Windows:** the start with an input that cannot be used works, on Windows 11 with a stand-in for the game.
 - **No usable sound driver:** both discs start and show the opening.
 
