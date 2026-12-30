@@ -39,13 +39,11 @@ def verify_copy(slot, origin):
     verify_libraries(slot)
 
 
-def verify_launch(log, slot, program, *, release=None, isolated=True, compared=True, api="auto",
+def verify_launch(log, slot, program, *, release=None, compared=True, api="auto",
                   presentation="standard"):
     """A read-only boot can succeed with the wrong card or a partially loaded cache.
 
-    release: a key of retail_clocks.RELEASED, or None for a build with ps2nr. isolated: it has its own quick save folders."""
-    if release and isolated:
-        raise ValueError("The released versions share the public quick save folders")
+    release: a key of retail_clocks.RELEASED, or None for a build with ps2nr."""
     pal = program == EUROPE
     # The US-only v0.1.0 installer warmed Laguna and had no Motegi or reload step.
     # Up to 1.0.1 the setup compiled only the programs of its two races.
@@ -61,7 +59,7 @@ def verify_launch(log, slot, program, *, release=None, isolated=True, compared=T
             raise RuntimeError(f"Expected a complete US-only Laguna warm-up: {slot}")
     elif not motegi or not reload:
         raise RuntimeError(f"Incomplete regional preparation logs: {slot}")
-    boot = check_launch_cache(log, slot, program, count, isolated=isolated)
+    boot = check_launch_cache(log, slot, program, count)
     check_play_settings(boot, api, presentation, "classic")
     verify_session(log, program, release=release, compared=compared)
 
@@ -170,7 +168,7 @@ def main():
                 build = args.previous_build if previous else "ps2nr"
                 compared = not (previous and args.previous_shared_other)
                 verify_launch(log, expected.parent, program, release=build if build in RELEASED else None,
-                              isolated=build == "ps2nr", compared=compared,
+                              compared=compared,
                               api=args.api, presentation=args.presentation)
             except (RuntimeError, ValueError) as error:
                 failures.append(f"{name}: {error}")

@@ -379,12 +379,12 @@ def check_entries(stage, disc, jobs, entries):
         log = session.read_text(errors="replace")
         check_compiler(log, slot / "vu", False, SYNTHETIC)
         cycles = 10 * PAL_FIELD if program == desktop.EUROPE else ntsc_cycles(10)
-        quick = "quick-ps2nr-v13-" + program
+        quick = program if program == desktop.EUROPE else f'"{data.name}"'
         if ("Reusing verified EE build and warmed VU cache" not in result or
                 result.count(desktop.DAMAGED) != 1 or "Checking the game data" in result or
                 log.count("[setup] disc contents: differ from the known disc") != 1 or
                 f" {program} --disc " not in log or f" --quick-dir {quick} " not in log or
-                not (data / quick).is_dir() or f' --game-dir "{data.name}" ' not in log or
+                not desktop.quick_directory(data, program).is_dir() or f' --game-dir "{data.name}" ' not in log or
                 f" files in {slot / 'vu'}\n" not in log or
                 f"[ee] stopped after 10 frames, {cycles} cycles: frame limit reached" not in log or
                 "[window] presenting through SDL" not in log or list(data.rglob("*.ps2")) or

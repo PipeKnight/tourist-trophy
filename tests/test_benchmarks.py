@@ -891,10 +891,8 @@ class PackageEntries(unittest.TestCase):
                 loaded = f"[vu-live +0.0s] loaded {count} compiled vector programs from 1 files in {cache}\n"
                 log.write_text(command + loaded, encoding="utf-8")
                 with patch.object(check_upgrade, "verify_session") as verify:
-                    check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                    check_upgrade.verify_launch(log, slot, program, release=release)
                     verify.assert_called_once_with(log, program, release=release, compared=True)
-                    with self.assertRaises((RuntimeError, ValueError)):
-                        check_upgrade.verify_launch(log, slot, program)  # the own folders of a build with ps2nr
                     if count == 69:
                         with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
                             check_upgrade.verify_launch(log, slot, program)
@@ -904,13 +902,13 @@ class PackageEntries(unittest.TestCase):
                                        warm.replace("--press", "--other", 1)):
                             (slot / "warm.log").write_text(broken)
                             with self.assertRaises((RuntimeError, ValueError)):
-                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                                check_upgrade.verify_launch(log, slot, program, release=release)
                         (slot / "warm.log").write_text(warm)
                     else:
                         for name in ("reload.log", "motegi.log"):
                             (slot / name).unlink()
                             with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
-                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                                check_upgrade.verify_launch(log, slot, program, release=release)
                             (slot / name).touch()
                     for bad in (command.replace(card, "other.ps2") + loaded,
                                 command.replace("--quick-dir " + quick, "--quick-dir wrong") + loaded,
@@ -922,38 +920,29 @@ class PackageEntries(unittest.TestCase):
                                 command + loaded.replace(f"loaded {count}", "loaded 68")):
                         log.write_text(bad, encoding="utf-8")
                         with self.assertRaises(RuntimeError):
-                            check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                            check_upgrade.verify_launch(log, slot, program, release=release)
                     log.write_text(command + loaded, encoding="utf-8")
                     library.write_bytes(b"changed")
                     with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
-                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                        check_upgrade.verify_launch(log, slot, program, release=release)
                     library.write_bytes(b"fixture")
-                    with self.assertRaises(ValueError):
-                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=True)
                     if count == 69:
                         for bad in (warm.replace("--ntsc", "--pal"), warm.replace("4500", "4499", 1),
                                     warm + warm.splitlines()[0] + "\n", warm + warm.splitlines()[-1] + "\n"):
                             (slot / "warm.log").write_text(bad)
                             with self.assertRaises((RuntimeError, ValueError)):
-                                check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
+                                check_upgrade.verify_launch(log, slot, program, release=release)
                         (slot / "warm.log").write_text(warm)
                         with self.assertRaisesRegex(RuntimeError, "Incomplete regional"):
-                            check_upgrade.verify_launch(log, slot, program, isolated=False)
+                            check_upgrade.verify_launch(log, slot, program)
                         continue
-                    check_upgrade.verify_launch(log, slot, program, isolated=False)
+                    check_upgrade.verify_launch(log, slot, program)
                     verify.assert_called_with(log, program, release=None, compared=True)
-                    isolated = f"quick-ps2nr-v13-{program}"
-                    self.assertEqual(desktop.quick_directory(slot, program), slot / isolated)
-                    log.write_text(command.replace(f"--quick-dir {quick}", f"--quick-dir {isolated}") + loaded,
-                                   encoding="utf-8")
-                    check_upgrade.verify_launch(log, slot, program, isolated=True)
-                    verify.assert_called_with(log, program, release=None, compared=True)
+                    self.assertEqual(desktop.quick_directory(slot / "player", program).name, quick)
                     library.write_bytes(b"changed")
                     with self.assertRaisesRegex(RuntimeError, "differs from receipt"):
-                        check_upgrade.verify_launch(log, slot, program, isolated=True)
+                        check_upgrade.verify_launch(log, slot, program)
                     library.write_bytes(b"fixture")
-                    with self.assertRaises(RuntimeError):
-                        check_upgrade.verify_launch(log, slot, program, release=release, isolated=False)
 
     def test_archive_launch_arguments(self):
         source = Path(__file__).resolve().parents[1] / "recomplauncher.json"

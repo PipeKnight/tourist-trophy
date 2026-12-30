@@ -595,9 +595,8 @@ def setup_locked(args):
 
 
 def quick_directory(data, program):
-    # Public v12 and ps2nr v12 have incompatible SIO2 and SPU2 layouts.
-    # F8 and the 20-save pruning pass both select files across all versions.
-    return data / ("quick-ps2nr-v13-" + program)
+    # The folders of 1.0: its quick saves stay loadable, the profile of ps2nr reads their SIO2 and SPU2 layout.
+    return data / program if program == EUROPE else data
 
 
 def check_game_exit(log, frames):

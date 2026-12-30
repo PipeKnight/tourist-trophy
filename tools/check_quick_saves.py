@@ -118,8 +118,7 @@ def check_session(log, program, action, card, state, start, *, trace=False, rele
     """Tie the state event and regional card to one invocation of the Quick test."""
     pal = program == EUROPE
     loading = action == "load"
-    quick = ("damaged" if action == "rollback" else quick_directory(card.parent, program).name if release is None else
-             program if pal else "player")
+    quick = "damaged" if action == "rollback" else program if pal else "player"
     args, flags = run_flags(log)
     expected = [video_mode(program), "--memcard", card.name, "--game-dir", "player", "--quick-dir", quick,
                 "--no-record", "--frames", "600", "--misses", "misses.txt"]
@@ -310,8 +309,6 @@ def main(argv=None, *, before_launch=None):
                 EUROPE: (args.pal_slot, args.pal_disc, args.pal_card, 360)}
 
     def states(program):
-        if args.release:
-            return data / program if program == EUROPE else data
         return quick_directory(data, program)
 
     for program, (slot, _, card, _) in editions.items():

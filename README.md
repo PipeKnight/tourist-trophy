@@ -91,10 +91,9 @@ and the compiled vector libraries after each test launch.
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
   quick state. "F1: menu and quit" appears for five seconds at each start.
-  Quick saves of this build are in `quick-ps2nr-v13-SCUS_975.02/states` (US) and
-  `quick-ps2nr-v13-SCES_533.72/states` (Europe). Older quick saves stay in their
-  folders and load only in the version that made them: save to the in-game
-  memory card before you change versions.
+  Quick saves of the versions before this one still load. The other way round
+  they do not: before you go back to an older version, save to the in-game
+  memory card.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (the

@@ -297,7 +297,7 @@ class UpgradeEvidence(unittest.TestCase):
                             extra.write_bytes(b"changed")
                     (logs / f"{len(calls)}.log").write_text(
                         f"[run] started with: ps2run {desktop.USA} --game-dir player "
-                        f"--memcard TouristTrophy.ps2 --quick-dir {'player' if calls[-1] == 'previous' else 'quick-ps2nr-v13-' + desktop.USA}\n"
+                        f"--memcard TouristTrophy.ps2 --quick-dir player\n"
                         f"[vu-live +0.0s] loaded 75 compiled vector programs from 1 files in {cache}\n" + DEFAULT_PLAY,
                         encoding="utf-8")
                 else:

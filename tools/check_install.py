@@ -190,7 +190,7 @@ def verify_preparation(slot, *, release=None, observations=None):
     return count, total, programs
 
 
-def check_launch_cache(log, slot, program, count, *, isolated=True):
+def check_launch_cache(log, slot, program, count):
     """Verify the active libraries before another setup or launch can replace them."""
     text = log.read_text(encoding="utf-8", errors="replace")
     commands = re.findall(r"^\[run\] started with: (.+)$", text, re.M)
@@ -198,9 +198,8 @@ def check_launch_cache(log, slot, program, count, *, isolated=True):
         raise RuntimeError(f"Expected one guest launch: {log}")
     args = commands[0].split()
     pal = program == EUROPE
-    quick = ("quick-ps2nr-v13-" + program) if isolated else (program if pal else "player")
     for flag, value in (("--memcard", "TouristTrophy-PAL.ps2" if pal else "TouristTrophy.ps2"),
-                        ("--quick-dir", quick), ("--game-dir", "player")):
+                        ("--quick-dir", program if pal else "player"), ("--game-dir", "player")):
         if args.count(flag) != 1 or args[-1] == flag or args[args.index(flag) + 1] != value:
             raise RuntimeError(f"Expected {flag} {value}: {log}")
     loaded = re.findall(r"^\[vu-live [^]]+\] loaded \d+ compiled vector programs from \d+ files in (.+)$",
