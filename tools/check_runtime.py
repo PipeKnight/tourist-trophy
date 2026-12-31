@@ -535,8 +535,9 @@ def check(work, jobs, entries=None, x11=None):
         mix = subprocess.check_output([build / ("ps2spu2mixrandomtest" + EXE), "120"],
                                       cwd=stage, env=env, timeout=90, text=True)
         print(mix, end="")
-        # The ps2nr mixer has a different reverb filter, routing and timed ENVX reads.
-        if "1873728 samples (1205072 not quiet), fingerprint DCBFFF28DB87C1E7" not in mix:
+        # The ps2nr mixer has a different reverb filter, routing and timed ENVX reads. Its commit 960eee8 keeps the sign of a loud reverb;
+        # with that one line undone the same engine still gives the sum before it, 1205072 not quiet and DCBFFF28DB87C1E7.
+        if "1873728 samples (1205118 not quiet), fingerprint A261C4D570719CC8" not in mix:
             raise RuntimeError("Unexpected sound-chip output or guest memory")
         if "SPU2 rewind: sample-exact in memory" not in mix or "SPU2 disk reload: repeatable" not in mix:
             raise RuntimeError("Missing SPU2 save and rewind check")

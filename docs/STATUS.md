@@ -144,6 +144,9 @@ The fingerprint of `ps2spu2mixrandomtest` changed from `64EFDF5544AA83C0` to `F8
 levels in the middle of a batch. With these reads left out of the fingerprint, the sound chip gives `908748B4800E27E8` with and without the
 patch: 120 random set-ups, 1,873,728 samples.
 
+With the ps2nr engine the fingerprint is `A261C4D570719CC8`. Its reverb has another filter and another way through the mixer, and since ps2nr
+960eee8 a loud reverb keeps its sign where it wrapped around before. Undoing only that line gives `DCBFFF28DB87C1E7`, the value before it.
+
 The arithmetic was tested with all 120 demonstration rides on the two discs (80 American, 40 European), 1,051,980 products and quotients
 that feed one another. Each file holds a checksum: all 120 are right, and none is with the runtime's old rounding.
 
