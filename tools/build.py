@@ -71,7 +71,7 @@ def main():
     game = work / "game"
     if args.disc:
         run(disc_tool, args.disc.resolve(strict=True), game)
-    build = work / revision / ("win" if os.name == "nt" else sys.platform)
+    build = work / ps2nr_sdk.REV[:12] / ("win" if os.name == "nt" else sys.platform)
     compiler = os.environ.get("CXX", "clang++")
     configure = ["cmake", "-S", donor, "-B", build, "-G", "Ninja",
                  "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_CXX_COMPILER={compiler}",
