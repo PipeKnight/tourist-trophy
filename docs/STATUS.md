@@ -2,6 +2,9 @@
 
 ## 2026-12-30 · Version 1.0.2
 
+**Published on 31 December 2026** as [v1.0.2](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.0.2), built from `0afcd58`. The checksums of the published files are those of the
+tested ones.
+
 **16:9 in one step.** `--widescreen`, or the new launcher setting "Picture format", makes the game itself draw 16:9, with more to see on both sides. Until now the option only
 stretched the picture, and the game's own option was shown squeezed at 4:3. [picture_format.py](../tools/picture_format.py) changes the game's code during the setup so that it
 reads its picture format from a copy, and [picture-format.patch](../patches/picture-format.patch) fills that copy before every picture. The option in the game and the memory card
