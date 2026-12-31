@@ -8,8 +8,8 @@ import tempfile
 import zipfile
 
 GAME = "tourist-trophy"
-REV = "4814ac0986bfa44f2387a50639f03c59c9d61b11"
-SHA256 = "46d0b6677c5a4628ab05e50d31cb53e8c424e8c4fe9cd9916439a2ecb5a5e1ae"
+REV = "367a3e4eac9ebfcb786f2622e134d563fc0723c9"
+SHA256 = "195db773aa72c9eb572460318d29fb87902729cf205dab5aa9cb7179f2ba38dd"
 ROOT = Path(__file__).resolve().parents[1]
 NAME = f"ps2-native-recomp-{REV}"
 
@@ -26,11 +26,14 @@ def obtain(path):
     src = Path(os.environ.get("PIPEKNIGHT_PS2_SOURCE", ROOT.parent / "ps2nr")).resolve()
     if not (src / ".git").exists():
         raise RuntimeError("Clone PipeKnight/ps2nr beside the game or set PIPEKNIGHT_PS2_SOURCE")
-    # Execute the pinned exporter even when the working tree is ahead.
-    code = subprocess.check_output(["git", "-C", src, "show", REV + ":scripts/export_backend.py"], stdin=subprocess.DEVNULL)
-    subprocess.run([sys.executable, "-I", "-c",
-                    "__file__='scripts/export_backend.py';exec(compile(" + repr(code) +
-                    ",__file__,'exec'))", GAME, REV, path, "--sha256", SHA256], cwd=src, check=True)
+    # Execute the pinned exporter even when the working tree stands elsewhere, with the profile reader that belongs to it.
+    with tempfile.TemporaryDirectory() as temp:
+        for name in ("export_backend", "game_profile"):
+            code = subprocess.check_output(["git", "-C", src, "show", f"{REV}:scripts/{name}.py"], stdin=subprocess.DEVNULL)
+            (Path(temp) / f"{name}.py").write_bytes(code)
+        run = ("import sys;sys.path.insert(0,sys.argv.pop(1));import game_profile;code=open(sys.path[0]+'/export_backend.py','rb').read();"
+               "__file__='scripts/export_backend.py';exec(compile(code,__file__,'exec'))")
+        subprocess.run([sys.executable, "-I", "-B", "-c", run, temp, GAME, REV, path, "--sha256", SHA256], cwd=src, check=True)
     if hashlib.sha256(path.read_bytes()).hexdigest() != SHA256:
         raise RuntimeError("ps2nr archive verification failed")
     return path
