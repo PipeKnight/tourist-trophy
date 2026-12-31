@@ -20,6 +20,8 @@ Other tracks, cameras and pages start more, and each was interpreted until the c
 start ([vectors.py](../tools/vectors.py), the method of my Kaido Racer port) and compiles all of them, 216 on each disc. None had to be compiled in 18 drives and menu tours
 afterwards. This takes several minutes more. On a computer without a usable graphics card the hidden races draw only every 500th picture
 ([test-skip-draw.patch](../patches/test-skip-draw.patch), from my Wangan Midnight port).
+With the ps2nr engine the setup has 227 programs on each disc: its races start 86 instead of 75, and 141 more come from the vector code as before. Why there are eleven
+more was not looked into. In long drives of Laguna Seca, Motegi and Tsukuba with finished setups none was missing.
 
 **Faster first start.** [programs-later.patch](../patches/programs-later.patch) prepares only the graphics programs of the chosen resolution before the first picture; the others follow while the game runs.
 With an empty cache of the graphics driver, picture 120 is reached after 12 to 13 seconds instead of 29 to 34 (three starts each by turns, Linux, NVIDIA, a busy server).

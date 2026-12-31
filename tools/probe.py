@@ -13,7 +13,8 @@ LIB = {"win32": ".dll", "linux": ".so", "darwin": ".dylib"}[sys.platform]
 
 
 # The vector programs of a finished setup: both discs hold the same vector code, and the setup compiles every program in it.
-PROGRAMS = 216
+# 1.0.2 counted 216. With ps2nr the races of the setup start 86 programs instead of 75; the other 141 are the same number as before.
+PROGRAMS = 227
 
 
 def compiled_batches(log):
