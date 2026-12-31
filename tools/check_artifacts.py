@@ -31,21 +31,18 @@ COMMON = {*TOOLS, "LICENSE", "patches/LICENSE", "gt4/LICENSE", "VERSION", "runti
 def sources(payload):
     with zipfile.ZipFile(io.BytesIO(payload)) as runtime:
         names = runtime.namelist()
-        for name, digest in ps2nr_sdk.SOUND_SOURCES.items():
-            if hashlib.sha256(runtime.read(name)).hexdigest() != digest:
-                raise RuntimeError(f"Wrong v13 sound state implementation: {name}")
         if len(set(names)) != len(names) or not {"CMakeLists.txt", "LICENSE", "runtime/src/ipu/ipu.cpp",
                                                 "PIPEKNIGHT", "host/rcheevos-LICENSE.txt",
                                                 "host/main.cpp", "host/window.cpp"} <= set(names):
             raise RuntimeError("Incomplete or duplicate runtime inputs")
-        # This SDK exports its own MIT IPU implementation. Check the game
-        # marker and both license texts against the verified SDK archive.
+        # Nothing changes the engine after its export: every packed file is the one of the verified SDK archive.
         source = ps2nr_sdk.obtain(ROOT / "local/downloads" / (ps2nr_sdk.NAME + ".zip"))
         with zipfile.ZipFile(source) as sdk:
-            for name in ("PIPEKNIGHT", "LICENSE", "host/rcheevos-LICENSE.txt"):
-                expected = sdk.read(f"{ps2nr_sdk.NAME}/{name}").replace(b"\r\n", b"\n")
-                if runtime.read(name) != expected:
-                    raise RuntimeError(f"Unexpected SDK input: {name}")
+            exported = set(sdk.namelist())
+            for name in names:
+                file = f"{ps2nr_sdk.NAME}/{name}"
+                if file not in exported or runtime.read(name) != sdk.read(file).replace(b"\r\n", b"\n"):
+                    raise RuntimeError(f"Not the file of the pinned ps2nr: {name}")
         for name in names:
             path = Path(name)
             if (path.anchor or ".." in path.parts or "\\" in name or
