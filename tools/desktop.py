@@ -363,8 +363,8 @@ def wait_preparation(child, log, cache, look):
             return child.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
-        look()
-        current = written(log, cache)
+        # A race that has all its programs already writes nothing but pictures.
+        current = look(), written(log, cache)
         if current != previous:
             previous, since = current, time.monotonic()
         elif time.monotonic() - since >= IDLE_LIMIT:
@@ -472,6 +472,7 @@ def warm(slot, disc, compiler, api, jobs=2):
                 if now > shown:
                     shown = now
                     progress(begin + share * now / total, f"{text} {now} of {total}")
+                return shown
 
             if inputs:
                 seen.mkdir()

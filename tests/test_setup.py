@@ -223,6 +223,34 @@ class Installation(unittest.TestCase):
                 launch(active, None)
             self.assertEqual(failure.exception.timeout, app.IDLE_LIMIT)
 
+    def test_pictures_count_as_progress(self):
+        # Under Wine on a busy computer, 1 January 2027: 3,800 pictures of the race in Motegi took an hour. No program was
+        # missing any more, so the log stayed as it was, and the setup gave up at picture 5,800 of 6,900.
+        for last, finish in ((6900, 7300), (5800, None)):
+            now = 0
+            log = self.slot / "motegi.log"
+            log.write_bytes(b"all programs are there\n")
+
+            def wait(timeout):
+                nonlocal now
+                now += timeout
+                if now > 20000:
+                    self.fail("A race that stands still kept the setup alive")
+                if now == finish:
+                    return 0
+                raise subprocess.TimeoutExpired(["runner"], timeout)
+
+            child = SimpleNamespace(args=["runner"], wait=wait)
+            with self.subTest(last=last), patch.object(app, "time") as clock:
+                clock.monotonic.side_effect = lambda: now
+                reached = lambda: min(now // 100 * 100, last)
+                if finish:
+                    self.assertEqual(app.wait_preparation(child, log, self.slot / "vu", reached), 0)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        app.wait_preparation(child, log, self.slot / "vu", reached)
+                    self.assertEqual(now, last + 3600)
+
     def test_laguna_progress_survives_the_old_half_hour_deadline(self):
         # Windows CPU GS, December 26. The old launcher killed this 69-program
         # warm-up at 1800.38 s. Replay only the observed writes; the two
