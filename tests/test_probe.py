@@ -100,6 +100,14 @@ class BootChecks(unittest.TestCase):
                     loaded[:-1], loaded.replace("in vu", "in "), loaded.replace("in vu", "in   ")):
             with self.subTest(bad=bad), self.assertRaisesRegex(RuntimeError, "cache load report"):
                 check_compiler(bad, self.folder, False, 4)
+        # A work folder that Windows did not let go of, beside its finished library, and one of a batch that never ended.
+        (self.folder / "work-vector/src").mkdir(parents=True)
+        self.assertEqual(check_compiler(line, self.folder, True), (4, 1733.9))
+        self.assertEqual(check_compiler(loaded, self.folder, False, 4), (0, None))
+        (self.folder / "work-other").mkdir()
+        with self.assertRaisesRegex(RuntimeError, "Incomplete vector cache"):
+            check_compiler(line, self.folder, True)
+        (self.folder / "work-other").rmdir()
         for name in (f"12345678-folder{LIB}", f"badstamp-batch{LIB}"):
             entry = self.folder / name
             if "folder" in name:

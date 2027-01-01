@@ -53,7 +53,10 @@ def check_load(log, cache, files, programs=None):
 def check_compiler(log, cache, cold, expected_programs=None, *, expanding_from=None):
     """Compare completed VU builds with the files on disk and the next process's load report."""
     libraries = set(cache.glob(f"????????-*{LIB}"))
-    if not libraries or any(cache.glob("work-*")) or any(
+    # The runner moves a finished library out of its work folder and then deletes the folder. Windows may keep that for a while, for example because
+    # a virus scanner still reads in it; the next start deletes it. Only a folder whose library never arrived is an unfinished batch.
+    finished = {p.stem[9:] for p in libraries}
+    if not libraries or any(p.name[5:] not in finished for p in cache.glob("work-*")) or any(
             not p.is_file() or not p.stat().st_size or not re.fullmatch(r"[0-9a-fA-F]{8}", p.name[:8])
             for p in libraries):
         raise RuntimeError(f"Incomplete vector cache: {cache}")
