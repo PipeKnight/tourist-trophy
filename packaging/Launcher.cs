@@ -15,8 +15,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Tourist Trophy Recomp")]
 [assembly: AssemblyProduct("Tourist Trophy Recomp")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyInformationalVersion("1.0.2")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 
 class Launcher {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

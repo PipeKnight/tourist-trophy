@@ -1,5 +1,36 @@
 # Tourist Trophy — development status
 
+## 2027-01-01 · Version 1.1.0
+
+Not published yet. **The engine is now [ps2nr](https://github.com/PipeKnight/ps2nr)**, pinned in [ps2nr_sdk.py](../tools/ps2nr_sdk.py). The patches in `patches/order.txt` belong to 1.0.2 and are no longer applied; the
+game's own changes are in ps2nr's profile for it.
+
+**Compared with 1.0.2** on Linux with an NVIDIA card, the same saved moment and the same button presses in both:
+
+| | Result |
+|---|---|
+| Processor time a picture, Laguna Seca, 1x, two slow cores | 39.1 to 34.8 ms |
+| The same with eight slow cores, 1x and 2x | 42.0 to 37.4 ms and 51.3 to 45.8 ms |
+| Slowest 5 % of the pictures | 5 to 6 % less time, but 5 % more at 1x with eight cores (one round) |
+| Picture | 1 to 2 % darker because the texture filter is the console's; 0.07 to 0.20 % of the pixels clearly differ, at edges |
+| Sound | echo about half as loud (1.0.2 read its volume wrongly), less above 6 kHz because of the sound chip's four-point filter, no clipped values instead of 616 in a replay |
+| Whole race in Motegi, 18,840 pictures | race time 2:42.877 in both, 84 of 84 pictures the same apart from the filter |
+| Memory card, replays | read by each version from the other. Loading a replay takes 0.13 s longer |
+| Quick saves | those of 1.0.1 load. 1.0.2 refuses the new ones |
+
+**Setup.** It prepares 227 vector programs on each disc, 1.0.2 had 216. In Laguna Seca, Tsukuba and Motegi, 6,000 and 9,000 pictures, none was missing.
+That count covers vector unit 1, which prepares the picture. Programs of unit 0 were not counted, in 1.0.2 either.
+
+**A setup that gave up for nothing.** Under Wine the setup with the European disc ended after 98 minutes with "Incomplete vector cache". All libraries were there, but one
+work folder whose library was finished could not be deleted in time. The check took every such folder for an unfinished batch, in 1.0.2 as well. Now only a folder without its
+library counts ([probe.py](../tools/probe.py)); the corrected check accepts what that run left behind.
+
+**Open for the finished files:** the whole setup under Wine and the start after it with each disc, the update over the public 1.0.2 with each disc, and F1. An earlier setup
+under Wine with the American disc passed, but its start did not count: the test had laid a link in the tool folder, which the launcher refuses on purpose.
+
+**Checked at `eb2501b`**, before that correction: the whole setup on Linux with the American disc and two drives after it, the update in the folder of a 1.0.2 installation with
+an old quick save, and 47 pictures and the sound of a race, bit for bit as with the engine commit before.
+
 ## 2026-12-30 · Version 1.0.2
 
 **Published on 31 December 2026** as [v1.0.2](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.0.2), built from `0afcd58`. The checksums of the published files are those of the

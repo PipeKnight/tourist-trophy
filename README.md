@@ -1,4 +1,4 @@
-An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) and European (SCES-53372) discs. See [what is new in version 1.0.2](docs/RELEASE-1.0.2.md).
+An independent port of Tourist Trophy for PS2. It supports the US (SCUS-97502) and European (SCES-53372) discs. See [what is new in version 1.1.0](docs/RELEASE-1.1.0.md).
 
 Each region has its own memory card and quick states. Keep an in-game card save before updating: an older version cannot read new quick states. On Windows the program checks the installed build tools before use. If it finds damage, run setup again to restore them from verified archives.
 
@@ -86,8 +86,14 @@ and the compiled vector libraries after each test launch.
   Existing key files take priority.
 - **Racing triggers** map RT to Cross and LT to Square with analog pressure.
   The face buttons still work. Hold Back and press LB/RB for L2/R2.
-- **Wheel**: `--controls wheel`, then F6 to calibrate. Center steering and
-  release pedals before driving. A combined axis cannot give independent
+- **Wheel**: `--controls wheel`, then F6. The page "Steering wheel" opens and
+  the game waits. Press Enter on "Ask for all, one after the other" and keep
+  hands and feet off until it asks. Then turn fully left and right, and press
+  the accelerator and the brake. Hold each for about a second. A button,
+  paddle or pedal for each other line follows; Space skips one, Esc ends the
+  questions and keeps what you have set. F6 closes the page. To change one
+  line later, choose it and press Enter; Delete empties it. `wheel.ini` of
+  older versions still counts. A combined axis cannot give independent
   simultaneous gas and brake. Motor output is off.
 - **F1** opens the quick menu; F11 toggles fullscreen. F5/F8 save and load a
   quick state. "F1: menu and quit" appears for five seconds at each start.
