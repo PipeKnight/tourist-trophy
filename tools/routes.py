@@ -158,13 +158,13 @@ def shift_pad(out, offset):
 def verify_input(out, wheel, classic=False, offset=0):
     text = (out / "boot.log").read_text(errors="replace")
     pattern = (r"\[pad\] frame (\d+) port 1 buttons (\w+) .*?, left stick (\d+) 128,"
-               r" right stick 128 128, lt (\d+) rt (\d+)")
+               r" right stick 128 128, (?:lt|l2) (\d+) (?:rt|r2) (\d+)")
     events = [" ".join([str(int(frame) - offset), *values]) for frame, *values in re.findall(pattern, text)
               if int(frame) >= 4100 + offset]
     if classic:
         # SDL unplug while holding Cross must release it before the new
         # controller navigates Pause, resumes the ride and brakes.
-        bindings = re.findall(r"\[pad\] ps2run virtual controller 0 (.*?) port 1$", text, re.M)
+        bindings = re.findall(r"\[pad\] ps2run virtual controller 0 (.*?) port 1(?: again)?$", text, re.M)
         if bindings != ["(virtual) in", "unplugged from", "(virtual) in"]:
             raise RuntimeError(f"Unexpected classic pad hotplug sequence: {bindings}")
         wanted = [f"{frame} {buttons} 128 0 0" for frame, buttons in (

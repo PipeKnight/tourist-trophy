@@ -161,14 +161,12 @@ def check_window_cache(runner, stage, program, env):
     print("Threaded SDL: VU caller and JR target reused without interpretation")
 
 
-def check_quick_load(runner, stage, program, env, *, sound_record):
+def check_quick_load(runner, stage, program, env):
     """Prove that a rewind repeats four refreshes and a failed load repeats none."""
     for mode, cycles in (("--ntsc", ntsc_cycles(10)), ("--pal", 10 * PAL_FIELD)):
         quick = stage / mode[2:]
         quick.mkdir()
-        cases = [("save", None), ("iop", "state section mismatch at iop")]
-        if sound_record:
-            cases[1:1] = [("legacy", None), ("flag", "invalid SPU2 block flag")]
+        cases = [("save", None), ("legacy", None), ("flag", "invalid SPU2 block flag"), ("iop", "state section mismatch at iop")]
         for case, reason in cases:
             if case != "save":
                 with state.open("wb") as stream:
@@ -197,11 +195,10 @@ def check_quick_load(runner, stage, program, env, *, sound_record):
                 end = b"end" + bytes(5)
                 if original[:12] != b"PS2STATE" + struct.pack("<I", 13) or original[-8:] != end:
                     raise RuntimeError("Unexpected quick save version or end")
-                if (original[-584:-568] == end + b"ttspu01\0") != sound_record:
+                if original[-584:-568] != end + b"ttspu01\0":
                     raise RuntimeError("Expected the optional v13 sound record after the original end tag")
     print("Threaded SDL: NTSC and PAL quick load and partial-state rollback passed")
-    print("Both regions loaded legacy v13 and rejected a damaged SPU2 flag with rollback" if sound_record else
-          "The engine keeps no sound flags in a quick save, see patches/NOT-IN-ORDER.md")
+    print("Both regions loaded legacy v13 and rejected a damaged SPU2 flag with rollback")
 
 
 def check_resume_input(runner, stage, program, env):
@@ -257,8 +254,8 @@ def check_reconnect(runner, stage, program, env):
                                 cwd=stage, env=window, timeout=40, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace")
         log = result.stdout
-        plugs = re.findall(r"^\[pad\] ps2run virtual controller 0 (.*?) port 1$", log, re.M)
-        events = re.findall(r"^\[pad\] frame (\d+) port ([12]) buttons (\w+) .*, lt 0 rt (\d+)$", log, re.M)
+        plugs = re.findall(r"^\[pad\] ps2run virtual controller 0 (.*?) port 1(?: again)?$", log, re.M)
+        events = re.findall(r"^\[pad\] frame (\d+) port ([12]) buttons (\w+) .*, (?:lt|l2) 0 (?:rt|r2) (\d+)$", log, re.M)
         # Port two must still release on schedule. Clearing all pending
         # holds on either disconnect would leave its Cross button down.
         def changes(port):
@@ -510,22 +507,14 @@ def check(work, jobs, entries=None, x11=None):
         for auto in (False, True):
             check_picture(runner, stage, program, env, "--ntsc", 448, auto)
             check_picture(runner, stage, pal, env, "--pal", 512, auto)
-        window_source = (source / "host/window.cpp").read_text(encoding="utf-8")
         if x11:
             check_linux_display(build, stage, program, env, x11)
         check_window_cache(runner, stage, program, env)
-        check_quick_load(runner, stage, program, env,
-                         sound_record="ttspu01" in (source / "runtime/src/iop/spu2.cpp").read_text(encoding="utf-8"))
+        check_quick_load(runner, stage, program, env)
         check_resume_input(runner, stage, program, env)
-        if "std::erase_if(g_holds, [n]" in window_source:
-            check_reconnect(runner, stage, program, env)
-        else:
-            print("The engine keeps scripted releases of an unplugged virtual pad, see patches/NOT-IN-ORDER.md")
+        check_reconnect(runner, stage, program, env)
         check_menu_audio(runner, stage, program, env)
-        sound_tests = ["Test-AudioResume.cpp"]
-        if "pacing_ms" in (source / "host/stretch.hpp").read_text(encoding="utf-8"):
-            sound_tests.append("Test-AudioAccounting.cpp")  # needs the corrected queue report, see patches/NOT-IN-ORDER.md
-        for name in sound_tests:
+        for name in ("Test-AudioResume.cpp", "Test-AudioAccounting.cpp"):
             resume = stage / (Path(name).stem + EXE)
             run(os.environ.get("CXX", "clang++"), "-std=c++20", "-O2", "-I", source / "host",
                 Path(__file__).resolve().parents[1] / "tests" / name, source / "host/stretch.cpp", "-o", resume)
