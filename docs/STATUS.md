@@ -41,6 +41,9 @@ and the signature of the Mac app. The updates below ran with `af642ba`.
 | Windows setup under Wine: the game compiled by the `af642ba` program, both races and all vector programs by the corrected setup in the same folder | passed, 9,389 s for the second part | passed, 9,839 s for the second part |
 | `TouristTrophy.exe` under Wine: second setup, start of the game, a disc of another game is refused | passed | passed |
 
+The two drives were repeated after the release. In the first ones the game had stayed at its question about a memory card, which I saw only from pictures: at least three of the four never reached a race. The repeated ones take the
+setup's own way without a card. Their pictures show races in Laguna Seca, Tsukuba and, with both discs, Motegi, without a call of a missing vector program.
+
 16:9 in F1 was tried with `eb2501b`, whose game code is the same: it switches at once, is saved and is still there after a restart. The start program was started on Windows 11 in nine ways, without a game. With output handles that
 are broken on purpose, `--prepare` fails there; I know of no program that starts it like that.
 
