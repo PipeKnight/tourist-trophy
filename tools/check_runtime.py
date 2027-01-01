@@ -481,7 +481,7 @@ def check(work, jobs, entries=None, x11=None):
             run(build / ("eerecomp" + EXE), program, "--out", stage / "generated")
             run(*configure, f"-DPS2_GENERATED={stage / 'generated'}", "-DPS2_REQUIRE_SDL2=ON")
         run("cmake", "--build", build, "-j", str(jobs), "--target",
-            "ps2run", "ps2padtest", "ps2savetest", "ps2eipendingtest",
+            "ps2run", "ps2padtest", "ps2wheelpagetest", "ps2savetest", "ps2eipendingtest",
             "ps2pacetest", "ps2pacecopytest", "ps2spu2mixrandomtest", "ps2soundstarttest", "ps2floattest",
             "ps2uploadtest", "ps2formattest", "ps2frameclocktest", "ps2startsdltest")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GT4_", "PS2_"))}
@@ -544,6 +544,8 @@ def check(work, jobs, entries=None, x11=None):
         for profile in ("classic", "racing-triggers", "wheel"):
             subprocess.run([build / ("ps2padtest" + EXE)], cwd=stage, check=True, timeout=90,
                            env=dict(env, PS2_PAD_PROFILE=profile))
+        # wheels and pedals that tremble, stay down or never come back: the page must not wait for ever
+        subprocess.run([build / ("ps2wheelpagetest" + EXE)], cwd=stage, env=env, check=True, timeout=60)
         subprocess.run([build / ("ps2savetest" + EXE), stage / "cards"], cwd=stage,
                        env=env, check=True, timeout=180)
 
