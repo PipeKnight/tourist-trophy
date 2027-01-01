@@ -103,7 +103,7 @@ and the compiled vector libraries after each test launch.
 - **Sound**: F1 → Mix headroom starts at 0 dB. Use 3, 6, 9 or 12 dB to lower
   the mix before clipping. The choice is saved in `keys.ini`.
 - **Display**: `--size 2560x1440`, `--fullscreen`, `--widescreen` (the
-  game draws 16:9), `--scale 1` or `--scale 2`, `--vsync on|off`. `--scale auto` can
+  game draws 16:9, also in F1 under "Picture format"), `--scale 1` or `--scale 2`, `--vsync on|off`. `--scale auto` can
   drop from 2× to 1×. Higher fixed scales need more GPU memory and time.
   Use `--presentation sdl` for compatibility. On Windows `--api vulkan` or
   `--api dx12` overrides automatic selection for one launch.

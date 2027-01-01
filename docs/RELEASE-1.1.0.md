@@ -11,8 +11,10 @@ Tourist Trophy (Polyphony Digital, 2006) for PlayStation 2, compiled on your com
 - **The picture is 1 to 2 % darker.** The filter for surfaces now works like the console's. Single points at edges differ too; the rest of the picture is the same.
 - **The sound is closer to the console.** The echo is about half as loud as in 1.0.2, where it was too loud, and the very highest tones are a little softer. Very loud moments are no longer cut off.
 - **A page for your steering wheel:** start with the wheel layout and press F6. The page asks for left, right, accelerator, brake and the buttons one after the other. It shows what arrives, and it goes on even if a pedal trembles or a lever stays in gear.
-- **More in F1:** pages for the display, the sound, and sticks and triggers, for example the volume, the sound device, the picture look and the edge of the picture.
+- **16:9 in F1:** the line "Picture format" switches at once and stays for the next start. Until now this needed an option at the start.
+- **More in F1:** VSync, less input lag, full screen, window size and a speed display under "Display settings", then pages for the sound, for example the volume and the sound device, and for sticks and triggers.
 - **Quick saves keep the end of the echo,** so the sound goes on unchanged after loading.
+- **The setup does not give up on a slow computer any more** while it still moves forward. Before, it could stop during the race that it plays unseen, and stop there again at every new try.
 - **Windows: the setup no longer gives up near its end** because a folder it has finished with cannot be deleted at once, for example while a virus scanner reads in it.
 - **Windows: a save waits up to five seconds** when a virus scanner holds the file. A memory card file that is read-only is reported at once.
 
@@ -46,22 +48,18 @@ You need a graphics card with Direct3D 12 or Vulkan, on a Mac with Metal. Window
 
 The quick menu holds quick saves, picture, resolution, sound, keys and quit. For analog triggers, launch with `--controls racing-triggers`: right trigger for the accelerator, left trigger for the brake. For a wheel use `--controls wheel` and press F6 to set it up. Its motor stays off.
 
-For a wide picture, choose 16:9 under "Picture format" in RecompLauncher or launch with `--widescreen`.
+For a wide picture, choose 16:9 under "Picture format" in F1 or in RecompLauncher, or launch with `--widescreen`. It is best to switch before a race: I have not tried it during one.
 
 ### What I tested
 
 I test with programs that press the buttons, on Linux with an NVIDIA card.
 
-**With the finished files: still open.** The results will stand here before the release:
+**With the finished files and both discs.** The two updates ran with the files before the last correction of the setup; only that one file of the setup is different:
 
-- the whole setup under Wine and the start after it, with each disc,
-- the update over the public 1.0.2, with each disc,
-- the quick menu on F1.
-
-**With the version before the last fix of the setup, on Linux, American disc:**
-
-- **The whole setup** and two drives after it, in Laguna Seca and Motegi: none of the programs for the picture was missing.
-- **The update** in the folder of a 1.0.2 installation: all memory cards, keys and quick saves were unchanged, and an old quick save loaded with F8.
+- **The update** in the folder of a 1.0.2 installation, on Linux: all memory cards, keys and quick saves were unchanged, and an old quick save loaded with F8. The quick menu and its new pages opened with F1, and the game went on afterwards.
+- **Two drives** after each update, in Laguna Seca or Tsukuba and in Motegi: none of the programs for the picture was missing.
+- **The Windows version under Wine,** which runs Windows programs on Linux: the setup, a second setup that reused everything, and the start of the game. The build tools lay there already, because Wine cannot unpack them. My first try ran into the old one-hour limit; the corrected setup then went on in the same folder.
+- **On Windows 11** I only tried the start program, without a game.
 
 **With the new engine shortly before, compared with 1.0.2:**
 
@@ -79,7 +77,7 @@ The packages for all three systems are built and started on GitHub's machines wi
 - Not played: a whole career or License School from beginning to end.
 - Now and then the picture can stop for a moment, and the sound with it. If that happens often on Windows, try `--api vulkan` or `--api dx12`, or `--presentation sdl`.
 - At 2x and more the race itself is mostly only enlarged. That was the same in 1.0.2.
-- 60 Hz with the European disc, and 16:9 as a line in the F1 menu, are not in this version.
+- The European disc runs at 50 Hz. 60 Hz is not in this version.
 - Replays do not move between this port and PCSX2, in either direction. Licence results do.
 - The mirrors of some bikes show blurred bands instead of the road behind. Circle gives a clear view back.
 

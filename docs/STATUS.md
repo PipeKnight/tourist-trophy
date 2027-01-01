@@ -2,7 +2,7 @@
 
 ## 2027-01-01 · Version 1.1.0
 
-Not published yet. **The engine is now [ps2nr](https://github.com/PipeKnight/ps2nr)**, pinned in [ps2nr_sdk.py](../tools/ps2nr_sdk.py). The patches in `patches/order.txt` belong to 1.0.2 and are no longer applied; the
+Released as [v1.1.0](https://github.com/PipeKnight/tourist-trophy/releases/tag/v1.1.0), built from `62ea1ea`. **The engine is now [ps2nr](https://github.com/PipeKnight/ps2nr)**, pinned in [ps2nr_sdk.py](../tools/ps2nr_sdk.py). The patches in `patches/order.txt` belong to 1.0.2 and are no longer applied; the
 game's own changes are in ps2nr's profile for it.
 
 **Compared with 1.0.2** on Linux with an NVIDIA card, the same saved moment and the same button presses in both:
@@ -25,10 +25,26 @@ That count covers vector unit 1, which prepares the picture. Programs of unit 0 
 work folder whose library was finished could not be deleted in time. The check took every such folder for an unfinished batch, in 1.0.2 as well. Now only a folder without its
 library counts ([probe.py](../tools/probe.py)); the corrected check accepts what that run left behind.
 
-**Open for the finished files:** the whole setup under Wine and the start after it with each disc, the update over the public 1.0.2 with each disc, and F1. An earlier setup
-under Wine with the American disc passed, but its start did not count: the test had laid a link in the tool folder, which the launcher refuses on purpose.
+**A setup that gave up while it was moving.** On a very busy computer the setup under Wine ended with "Setup made no progress for 60 minutes" at picture 5,800 of 6,900 of the race in Motegi. It counted the log, the compiler's
+output and the vector programs as progress, but not the pictures; once all programs are there, a race writes nothing else. 1.0.2 has the same limit. A stopped setup keeps the compiled game, but plays both races again, so a
+computer that is too slow would have failed every time. Now every new picture counts ([desktop.py](../tools/desktop.py), `test_pictures_count_as_progress`).
 
-**Checked at `eb2501b`**, before that correction: the whole setup on Linux with the American disc and two drives after it, the update in the folder of a 1.0.2 installation with
+**Results of the finished files** (built from `62ea1ea`, signed, checked on 1 January 2027). All checksums are right. Against the signed files of `af642ba` only `desktop.py` with that correction is different, apart from time stamps
+and the signature of the Mac app. The updates below ran with `af642ba`.
+
+| | American disc | European disc |
+|---|---|---|
+| Linux package over a 1.0.2 installation, setup on a busy computer | passed, 6,530 s | passed, 6,511 s |
+| Files of the player before and after | 31, unchanged, with 15 memory cards | 17, unchanged, with 8 memory cards |
+| F8 loads a quick save of an older version; F1 with Display settings, Sound, Sticks and triggers | passed | passed |
+| Two drives of 6,000 and 9,000 pictures | 227 programs, none missing | 227 programs, none missing |
+| Windows setup under Wine: the game compiled by the `af642ba` program, both races and all vector programs by the corrected setup in the same folder | passed, 9,389 s for the second part | passed, 9,839 s for the second part |
+| `TouristTrophy.exe` under Wine: second setup, start of the game, a disc of another game is refused | passed | passed |
+
+16:9 in F1 was tried with `eb2501b`, whose game code is the same: it switches at once, is saved and is still there after a restart. The start program was started on Windows 11 in nine ways, without a game. With output handles that
+are broken on purpose, `--prepare` fails there; I know of no program that starts it like that.
+
+**Checked at `eb2501b`**, before both corrections of the setup: the whole setup on Linux with the American disc and two drives after it, the update in the folder of a 1.0.2 installation with
 an old quick save, and 47 pictures and the sound of a race, bit for bit as with the engine commit before.
 
 ## 2026-12-30 · Version 1.0.2
